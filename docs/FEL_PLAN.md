@@ -117,7 +117,7 @@ share is scored on blocks that were held out of the fit; the RMS rows are in-sam
 | RMS error of (b), authored mapping | same as (a) | 3.10 to 16.38 |
 | RMS error left by the ideal luma function, bound for (c) | about 1.8 to 3.0 (derived) | 1.01 to 2.54 |
 
-- Title A: the mapping was read on 1193 frames at 25 points and the luma mapping is the identity on
+- Title A: the mapping was read on 1193 frames at 25 points. The luma mapping is the identity on
   all of them, so (a) and (b) are equal. The 3% to 9% is almost all the constant half-code offset.
   A function of luma and chroma value explains no more than one of luma alone. In the slice viewed
   as an image, the residual is grain and fine detail, uncorrelated with BL luma (0.008). Title A
