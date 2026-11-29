@@ -101,12 +101,14 @@ reconstruction of section 6 and passes no gate of section 7.
 Method: `dovi_tool` 2.3.4 `demux` and `export`, both layers decoded with FFmpeg, up to 3 frames per
 slice. The EL was enlarged 2x by sample repetition (not Annex B), and one EL step was taken as 0.25
 codes. The reconstruction is the authored luma curve plus the residual. The bound is the best free
-function of the BL value per frame, so an 8-piece curve scores the same or worse.
+function of the BL value per frame. On this reconstruction an 8-piece curve scores the same or worse.
+Each table cell is the minimum to maximum over slices of a mean of up to 3 frames. The explained
+share is scored on blocks that were held out of the fit; the RMS rows are in-sample.
 
 | | Title A (detail type) | Title B (level type) |
 |---|---|---|
 | Slices | 6 | 5 |
-| Luma mapping | identity | 8 linear pieces, real curve |
+| Luma mapping | identity | 8 linear pieces; identity on 4 of 15 scored frames |
 | Chroma mapping | one polynomial piece (identity where read) | order-3 MMR |
 | Residual RMS | 1.89 to 3.06 | 3.10 to 16.38 |
 | Mean change, BL to reconstruction | about +0.5 | +4.2 to +15.9 |
@@ -120,13 +122,22 @@ function of the BL value per frame, so an 8-piece curve scores the same or worse
   A function of luma and chroma value explains no more than one of luma alone. In the slice viewed
   as an image, the residual is grain and fine detail, uncorrelated with BL luma (0.008). Title A
   resembles the control cut.
-- Title B: the residual raises luma by 2.7 to 15.9 codes on average, beyond the authored curve. On
-  four of five slices (b) keeps 73% to 100% of the RMS error of (a). The bound for (c) is 1.9 to
-  7 times lower than (b) on all five.
-- Limits: chroma was not measured on title B, and not as a reconstruction on either title. The bound
-  is fitted per frame, so its stability between frames is unknown. The BL-to-EL frame alignment
-  check was inconclusive on title A (equal frame counts, flat correlation); on title B it peaked
-  clearly at shift 0 on three of five slices.
+- Title B: the residual raises luma by 2.7 to 15.9 codes on average, on top of the authored curve.
+  - On four of five slices (b) keeps 73% to 100% of the RMS error of (a). The 100% slice has an
+    identity curve, so there (b) equals (a).
+  - On the fifth slice (b) keeps 26%: the curve adds 8.9 of the 11.7 codes.
+  - The bound for (c) is 1.9 to 7 times lower than (b) on all five slice means. A constant per frame
+    alone leaves an RMS of about 1.0 to 4.3 codes.
+  - Single frames range wider. The in-sample explained share is 52% to 99%, the RMS left by the luma
+    function is 0.78 to 3.58, and (b) is 1.4 to 9.9 times that.
+- Limits:
+  - Chroma was not measured on title B, and not as a reconstruction on either title.
+  - The bound is fitted per frame, so its stability between frames is unknown.
+  - Sample repetition overstates the RMS floor. Centred bilinear enlargement lowered it on all 15
+    title B frames, by 5% to 27%. So the bound holds for the sample-repetition reconstruction
+    only. Title A was not measured again.
+  - The BL-to-EL frame alignment check was inconclusive on title A (equal frame counts, flat
+    correlation). On title B it peaked clearly at shift 0 on three of five slices.
 
 ## 5. Candidate designs
 
@@ -168,10 +179,13 @@ from the BL to the reference reconstruction.
 
 - Principled limit: the 8.1 mapping is a function of pixel value and the residual is spatial. Two
   pixels with the same BL value that need different outputs cannot be separated (the "collision"
-  test of the old notes). The disc encoder fitted a global part, so the possible gain
-  over (b) is only what a refit can still capture. That gain depends on the title: on title A of
-  section 4 a refit has almost nothing to capture, on title B the authored curve left most of the
-  level change in the residual. Classify a title with (d) before any refit.
+  test of the old notes). Where the disc encoder fitted a global part, the possible gain
+  over (b) is only what a refit can still capture.
+- The gain depends on the title and the scene (section 4, luma only). On title A a luma refit has
+  almost nothing to capture, if the layers are aligned; chroma was not measured. On four of five
+  title B slices the authored curve left most of the level change in the residual. On the fifth it
+  carried most of it. The share of the residual that a function of the BL value explains is what
+  separated the two titles.
 - Measure first: explained variance of the refit over (b), before and after coefficient
   quantisation.
 - Device risk: as (b), plus fitted coefficients outside what authored streams use.
