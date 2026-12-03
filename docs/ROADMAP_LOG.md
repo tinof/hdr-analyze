@@ -6,6 +6,44 @@ detail that used to sit inside the roadmap items. `ROADMAP.md` keeps the open wo
 
 ## Progress log
 
+### 2026-12-03: P10.3 Decide whether to write L1 in-process (PR #171)
+
+Step text:
+
+- [P10.3][corpus] Decide whether to write L1 in-process so sub-100-nit maxima reach the RPU (the
+  minimum is P10.5); raising the average floor to 1229 is not planned. Gate: the WS7 simulator
+  shows that unclamped L1 is better (owner, 2026-10-17: WS7 first, no playback test). Needs: WS7.1.
+  Outcome (owner, 2026-12-03): not met; P10.3 closes and the generator's 100-nit max floor stays.
+
+Evidence:
+
+- `tools/display_sim` (libplacebo 7.387.0; spline, st2094-10, bt2390) on three development cuts
+  analysed with `hdr_analyzer_mvp` 0.9.0+cuda `--dump-pq-hist`: per-frame measured L1
+  (`l1_diff --export-reference`) against the same L1 with max raised to 2081 codes. 2,446 of
+  5,738 frames measure below 2081. Displayed light moves by at most 0.08% per frame (run: 0.03%)
+  on 100-, 600- and 1000-nit panels. Per-frame L1 is a lower bound on the per-scene max, so
+  delivered scenes have fewer sub-2081 values.
+- Synthetic sweep (shots peaking at 10 to 99 nits): -0.06% light on a 100-nit panel (spline,
+  st2094-10), 0 on bt2390 and on 600 and 1000 nits. On a 48-nit panel, which no Dolby Vision TV
+  has, -13% light and up to -38% at the peak: the renderer raises the input peak to the panel
+  peak (`tools/display_sim/src/tm_shim.c:132`), so the floor shows only below 100 nits.
+- With every generator clamp (min 12, max 2081, avg 819) the worst frame moves +15.7% (spline,
+  100-nit panel; +1.7% on 600 nits): the 819 avg floor causes it. Retail RPU averages sit at 819
+  on most shots ([`CM_ANALYZE_PARITY.md`](CM_ANALYZE_PARITY.md)), so no step opens.
+- Local evidence: `~/mkvdovi-work/p10-3-2026-12-03/RESULT.md`.
+
+- **Checked 2026-12-03 @c0902f8:** P10.3's gate is not met. On three development cuts (2,446 of
+  5,738 frames below 2081 codes), raising L1 max to 2081 moves displayed light by at most 0.08% per
+  frame on all curves and 100/600/1000-nit panels; it shows only on panels below 100 nits, which no
+  Dolby Vision TV has (`tm_shim.c:132`). The 819 avg floor shows (up to +15.7%, spline, 100 nits),
+  but retail RPU averages sit at 819 on most shots, so no step.
+
+Owner decision (2026-12-03): the gate is not met; close P10.3 and keep the generator's 100-nit
+max floor.
+
+Resolution: `dovi_tool generate` keeps writing L1; `docs/CM_ANALYZE_PARITY.md` records the result.
+Open in P10: P10.5.
+
 ### 2026-11-27: E12.3 Make the hue bin match between CPU and CUDA (PR #165)
 
 Step text:

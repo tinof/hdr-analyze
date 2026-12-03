@@ -54,20 +54,20 @@ confirms the block instead of re-ranking unless something changed (its ready que
 Only IDs inside an owner-list entry's bold lead count as waiting for the owner.
 
 ### Next up (checked 2026-12-03 at main@c0902f8)
-<!-- roadmap-next: rev=7 scope=all config=a28435c45caf probes=gpu:ok,corpus:ok ready=0cbf36c9244f -->
+<!-- roadmap-next: rev=7 scope=all config=a28435c45caf probes=gpu:ok,corpus:ok ready=c528edc3e6bd -->
 
 Order: the ready queue; the Focus (2026-11-18) names only finished steps, so nothing in it can start.
 
-1. **P10.3 Decide whether to write L1 in-process** (priority 3). Gate: the WS7 simulator shows
-   that unclamped L1 is better. Why: the first startable row; its Checked bullet says to look for
-   a scenario where the 2081-code clamp shows, else hand the gate back to the owner.
-   Branch: `docs/p10-3-unclamped-l1`. Release: none
-2. **P10.5 Decide whether the measured L1 minimum reaches the RPU** (priority 3). Gate: blinded
-   C9 A/B of four cuts: 6 of 8 picks and both showings of 3 cuts. Why: the C9 reacts to L1 min (WS6.11); the agent builds the A/B
-   files, the viewing is the owner's. Branch: `feat/p10-5-l1-min-ab`. Release: none
-3. **P6.4 Warn on HDR Vivid input** (priority 4). Gate: warns on a clip with CUVA T.35 SEI, silent
+1. **P10.5 Decide whether the measured L1 minimum reaches the RPU** (priority 3). Gate: blinded
+   C9 A/B of four cuts: 6 of 8 picks and both showings of 3 cuts. Why: the C9 reacts to L1 min
+   (WS6.11); the agent builds the A/B files, the viewing is the owner's.
+   Branch: `feat/p10-5-l1-min-ab`. Release: none
+2. **P6.4 Warn on HDR Vivid input** (priority 4). Gate: warns on a clip with CUVA T.35 SEI, silent
    on one without, RPU baselines byte-identical. Branch: `feat/p6-4-hdr-vivid-warning`.
    Release: patch
+
+**Reassess:** owner-decision (P10.3, PR #171): the owner closed P10.3 with the 100-nit max floor
+kept; priority 3 has only P10.5 left.
 
 ### Waiting for the owner
 
@@ -132,10 +132,10 @@ call, so unblock priority 3: the simulator five steps wait on, and the pulse fil
    metadata is never used silently.
    Gate: met; the priority ended on 2026-11-17 (owner).
 3. **Deliver what was measured** (P10): source range and the measured-against-delivered report
-   landed 2026-10-04; open: write L1 in-process (P10.3, max) and the measured minimum (P10.5).
+   landed 2026-10-04; the max floor stays (P10.3, 2026-12-03); open: the measured minimum (P10.5).
    Outcome: the brightness values in the delivered file are the measured ones; where the
    generator changes one, the tool reports it.
-   Gate: the WS7 simulator decides P10.3 (owner, 2026-10-17); a blinded C9 A/B decides P10.5.
+   Gate: a blinded C9 A/B decides P10.5.
 4. **Narrow code defects** (E8, P6, E7): histogram percentile reader, `--pre-denoise`
    values.
    Outcome: options and readouts do what they say, and a source that contradicts its own
@@ -269,18 +269,13 @@ call, so unblock priority 3: the simulator five steps wait on, and the pulse fil
 
 ### P10: measured against delivered
 
-- **Status:** Partial. Steps 1 and 2 (2026-10-04) and step 4 (2026-10-17) done; history in
-  [the log](docs/ROADMAP_LOG.md) (2026-10-29). Open: P10.3, which waits for WS7.1 (owner,
-  2026-10-17: WS7 first, no playback test), and P10.5 (L1 minimum, blinded C9 A/B).
+- **Status:** Partial. Steps 1, 2 and 4 and P10.3 (max floor kept) are done
+  ([log](docs/ROADMAP_LOG.md), PR #171); open: P10.5 (L1 minimum, blinded C9 A/B).
 - `dovi_tool generate` clamps L1 (minimum ≤ 12, maximum ≥ 2081, average ≥ 819). Numbers:
   [`docs/CM_ANALYZE_PARITY.md`](docs/CM_ANALYZE_PARITY.md).
-- **Gate:** the P10.3 and P10.5 gates (priority 3). Step 4's gate, done 2026-10-17: a blinded
+- **Gate:** the P10.5 gate (priority 3). Step 4's gate, done 2026-10-17: a blinded
   A/B on the LG OLED C9 of `ms_weight` 2048 against 512; no visible difference closes the step
   with 2048 unchanged.
-- [P10.3][corpus] Decide whether to write L1 in-process so sub-100-nit maxima reach the RPU (the
-  minimum is P10.5); raising the average floor to 1229 is not planned. Gate: the WS7 simulator
-  shows that unclamped L1 is better (owner, 2026-10-17: WS7 first, no playback test). Needs: WS7.1.
-  Outcome (owner, 2026-12-03): not met; P10.3 closes and the generator's 100-nit max floor stays.
 - [P10.5][corpus] Decide whether the measured L1 minimum reaches the RPU (`dovi_tool generate`
   writes at most 12; the C9 reacts to L1 min, WS6.11). The agent builds the A/B files; the viewing
   is the owner's, on "Waiting for the owner" once delivered. Gate: a blinded A/B on the C9 of four
@@ -289,11 +284,6 @@ call, so unblock priority 3: the simulator five steps wait on, and the pulse fil
   order (8 pairs, "which looks better", no difference allowed). Measured wins with at least 6 of 8
   picks and both showings of at least 3 cuts; else the cap stays. A win makes it the default, in
   its own step (owner, 2026-11-26).
-- **Checked 2026-12-03 @c0902f8:** P10.3's gate is not met. On three development cuts (2,446 of
-  5,738 frames below 2081 codes), raising L1 max to 2081 moves displayed light by at most 0.08% per
-  frame on all curves and 100/600/1000-nit panels; it shows only on panels below 100 nits, which no
-  Dolby Vision TV has (`tm_shim.c:132`). The 819 avg floor shows (up to +15.7%, spline, 100 nits),
-  but retail RPU averages sit at 819 on most shots, so no step.
 
 ### P12: L6 mastering display fidelity
 
