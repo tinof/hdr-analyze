@@ -280,6 +280,7 @@ call, so unblock priority 3: the simulator five steps wait on, and the pulse fil
 - [P10.3][corpus] Decide whether to write L1 in-process so sub-100-nit maxima reach the RPU (the
   minimum is P10.5); raising the average floor to 1229 is not planned. Gate: the WS7 simulator
   shows that unclamped L1 is better (owner, 2026-10-17: WS7 first, no playback test). Needs: WS7.1.
+  Outcome (owner, 2026-12-03): not met; P10.3 closes and the generator's 100-nit max floor stays.
 - [P10.5][corpus] Decide whether the measured L1 minimum reaches the RPU (`dovi_tool generate`
   writes at most 12; the C9 reacts to L1 min, WS6.11). The agent builds the A/B files; the viewing
   is the owner's, on "Waiting for the owner" once delivered. Gate: a blinded A/B on the C9 of four
@@ -288,11 +289,11 @@ call, so unblock priority 3: the simulator five steps wait on, and the pulse fil
   order (8 pairs, "which looks better", no difference allowed). Measured wins with at least 6 of 8
   picks and both showings of at least 3 cuts; else the cap stays. A win makes it the default, in
   its own step (owner, 2026-11-26).
-- **Checked 2026-12-03 @c0902f8:** P10.3's gate is not met. `tools/display_sim` on three
-  development cuts (2,446 of 5,738 frames measure below 2081): measured L1 max against max raised
-  to 2081, avg unchanged, moves displayed light by at most 0.08% per frame on all three curves and
-  100/600/1000-nit panels; the floor shows only below 100 nits (`tm_shim.c:132`). The 819 avg floor
-  does show (up to +15.7% per frame, spline, 100 nits); Dolby's own output sits there, so no step.
+- **Checked 2026-12-03 @c0902f8:** P10.3's gate is not met. On three development cuts (2,446 of
+  5,738 frames below 2081 codes), raising L1 max to 2081 moves displayed light by at most 0.08% per
+  frame on all curves and 100/600/1000-nit panels; it shows only on panels below 100 nits, which no
+  Dolby Vision TV has (`tm_shim.c:132`). The 819 avg floor shows (up to +15.7%, spline, 100 nits),
+  but retail RPU averages sit at 819 on most shots, so no step.
 
 ### P12: L6 mastering display fidelity
 
