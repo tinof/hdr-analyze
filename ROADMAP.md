@@ -63,7 +63,7 @@ Order: the ready queue; the Focus (2026-11-18) names only finished steps, so not
    a scenario where the 2081-code clamp shows, else hand the gate back to the owner.
    Branch: `docs/p10-3-unclamped-l1`. Release: none
 2. **P10.5 Decide whether the measured L1 minimum reaches the RPU** (priority 3). Gate: blinded
-   C9 A/B of four cuts, 6 of 8. Why: the C9 reacts to L1 min (WS6.11); the agent builds the A/B
+   C9 A/B of four cuts: 6 of 8 picks and both showings of 3 cuts. Why: the C9 reacts to L1 min (WS6.11); the agent builds the A/B
    files, the viewing is the owner's. Branch: `feat/p10-5-l1-min-ab`. Release: none
 3. **P6.4 Warn on HDR Vivid input** (priority 4). Gate: warns on a clip with CUVA T.35 SEI, silent
    on one without, RPU baselines byte-identical. Branch: `feat/p6-4-hdr-vivid-warning`.
