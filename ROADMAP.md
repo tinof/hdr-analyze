@@ -288,11 +288,11 @@ call, so unblock priority 3: the simulator five steps wait on, and the pulse fil
   order (8 pairs, "which looks better", no difference allowed). Measured wins with at least 6 of 8
   picks and both showings of at least 3 cuts; else the cap stays. A win makes it the default, in
   its own step (owner, 2026-11-26).
-- **Checked 2026-11-25 @c8a9b4f:** the simulator may not reach P10.3's gate: it raises the input
-  peak to the panel peak (`tools/display_sim/src/tm_shim.c:132`), and an L1 max below the panel
-  peak changes nothing on every curve (`gate_tests.rs:149`). A sub-100-nit max clamped to 2081
-  codes stays at or below the 100-, 600- and 1000-nit panels, so first find a scenario where the
-  clamp shows; if none exists, the gate is the owner's to restate.
+- **Checked 2026-12-03 @c0902f8:** P10.3's gate is not met. `tools/display_sim` on three
+  development cuts (2,446 of 5,738 frames measure below 2081): measured L1 max against max raised
+  to 2081, avg unchanged, moves displayed light by at most 0.08% per frame on all three curves and
+  100/600/1000-nit panels; the floor shows only below 100 nits (`tm_shim.c:132`). The 819 avg floor
+  does show (up to +15.7% per frame, spline, 100 nits); Dolby's own output sits there, so no step.
 
 ### P12: L6 mastering display fidelity
 
