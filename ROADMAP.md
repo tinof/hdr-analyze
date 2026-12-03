@@ -56,7 +56,8 @@ Only IDs inside an owner-list entry's bold lead count as waiting for the owner.
 ### Next up (checked 2026-12-03 at main@c0902f8)
 <!-- roadmap-next: rev=7 scope=all config=a28435c45caf probes=gpu:ok,corpus:ok ready=c528edc3e6bd -->
 
-Order: the ready queue; the Focus (2026-11-18) names only finished steps, so nothing in it can start.
+Order: the ready queue as checked before the steering of 2026-12-03. The new Focus cuts v0.10.0
+first, then builds P10.5; the Reassess lines below make the next run rank afresh.
 
 1. **P10.5 Decide whether the measured L1 minimum reaches the RPU** (priority 3). Gate: blinded
    C9 A/B of four cuts: 6 of 8 picks and both showings of 3 cuts. Why: the C9 reacts to L1 min
