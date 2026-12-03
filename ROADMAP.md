@@ -69,7 +69,8 @@ Order: the ready queue; the Focus (2026-11-18) names only finished steps, so not
 **Reassess:** owner-decision (P10.3, PR #171): the owner closed P10.3 with the 100-nit max floor
 kept; priority 3 has only P10.5 left.
 
-**Reassess:** owner-decision (steering 2026-12-03): new Focus; P14 is priority 10; v0.10.0 is cut now.
+**Reassess:** owner-decision (steering 2026-12-03): new Focus; P14 is priority 10; v0.10.0 is
+cut now.
 
 ### Waiting for the owner
 
@@ -117,7 +118,7 @@ and 7 about how it is judged. The evidence for each priority is in its items and
 [`docs/ROADMAP_LOG.md`](docs/ROADMAP_LOG.md#priority-table).
 
 **Focus (set 2026-12-03):** P10.5, P12.2, P6.4, WS1.6; v0.10.0 is cut first (owner). Then the P10.5
-A/B files, so the C9 viewing runs beside the rest; P12.2 and P6.4 end priorities 4 and 5; then the
+A/B files, so the C9 viewing runs beside the rest; P6.4 and P12.2 end priorities 4 and 5; then the
 default peak estimator, whose plan states what HLG and downscaled runs get.
 
 1. **HLG → Profile 8.4 composer** (P8, WS6.9). `--hlg-composer bt2100` is the default (owner);
@@ -201,8 +202,9 @@ default peak estimator, whose plan states what HLG and downscaled runs get.
   playback engine here (P16). The directions of 2026-11-04 to 2026-11-09 are carried out
   ([log](docs/ROADMAP_LOG.md) 2026-11-14).
 - **Sequencing (E13, 2026-10-07):** each move is a pure-move PR with the acceptance gate in its
-  item; no other branch should be open while a move is in flight. The remaining steps
-  E13.6–E13.21 are behaviour-neutral PRs, not moves.
+  item; no other branch is open in the files it moves (the contract's Branching rule; owner,
+  2026-12-03, so the moves E13.18, E13.19 and E13.22 carry `[batch]`). The function splits
+  E13.6–E13.13 and E13.20, E13.21 are behaviour-neutral PRs, not moves.
 - **Conditional** (R2, WS5): Profile 5 through an established encoder, only if matched playback
   tests justify it.
 - **Kept by decision:** a successful conversion deletes a non-DV source (source retention); with
@@ -755,7 +757,7 @@ The detailed gap table and validation method live in
   moves cut through. Each command's result goes in the move's PR body: the pre-PR panel computes
   only fmt, clippy and test (plus the CUDA gates) for mkvdovi paths. An automatic rpu-baseline gate
   would need a baseline-path convention and an update mode for PRs that change the RPU on purpose;
-  it is not planned. The mkvdovi gate (E13.12-E13.17, E17.1): fmt, clippy, tests, and
+  it is not planned. The mkvdovi gate (E13.12-E13.17, E13.22, E17.1): fmt, clippy, tests, and
   `scripts/rpu-baseline.sh compare --require-identical-l1` against the `default/`, `mdfix/`,
   `preset/` and `hdr10plus/` (no-flag) sets of `~/mkvdovi-work/rpu-baseline/p12-1-f4ce701/` (since
   P12.1; they equal `0.8.0/` except `mdfix/r5`, which P12.1 changed on purpose).
@@ -779,8 +781,8 @@ The detailed gap table and validation method live in
   281 lines. Gate: the mkvdovi gate.
 - [E13.13][corpus] Split `verify_post_mux_with_options` (`mkvdovi/src/verify.rs`, 256 lines) by
   phase. Gate: the mkvdovi gate.
-- [E13.18][desk][batch] Split `tools/fit_hlg_composer/src/siting.rs` (803 lines, limit 800) as a pure move.
-  Gate: `tool:fit_hlg_composer`, and a diff that shows only moved blocks.
+- [E13.18][desk][batch] Split `tools/fit_hlg_composer/src/siting.rs` (803 lines, limit 800) as a
+  pure move. Gate: `tool:fit_hlg_composer`, and a diff that shows only moved blocks.
 - **Decided 2026-11-17 (owner):** E13.19 splits now. The local `feat/dev-corpus` branch changes no
   file under `tools/l1_diff`; `main` is merged into it after the move.
 - [E13.19][desk][batch] Split `tools/l1_diff/src/main.rs` (948 lines, limit 800) as a pure move with the
@@ -793,8 +795,8 @@ The detailed gap table and validation method live in
   report: about 30 warnings at @dc4882d (doc list indentation, empty format literals, a regex
   compiled in a loop, one function with 11 arguments). Gate: fmt, clippy (also `--features cuda`),
   tests; the L1 gate without `--update`; `scripts/cuda-parity.sh` when analysis code changes.
-- [E13.22][desk][batch] Split `mkvdovi/src/pipeline/measure.rs` (828 lines, limit 800) as a pure move.
-  Gate: the gates its paths trigger, plus a diff that shows only moved blocks.
+- [E13.22][corpus][batch] Split `mkvdovi/src/pipeline/measure.rs` (828 lines, limit 800) as a pure
+  move. Gate: the mkvdovi gate, plus a diff that shows only moved blocks.
 - **Simplification candidates for later PRs (not in a move):** `read_static_metadata` stores
   `md_*` mastering primaries that nothing reads, and its parser does not match MediaInfo 24.01's
   spellings anyway; two `impl L1Sidecar` blocks.
