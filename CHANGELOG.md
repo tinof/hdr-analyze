@@ -75,6 +75,8 @@ This document provides a historical record of completed milestones, feature impl
   a warning.
 - Release archives now include `assets/` (`assets/readme/hero.svg`) next to `README.md` and
   `docs/`, so the embedded README image displays in an extracted archive.
+- The Windows release zip bundles the FFmpeg 9.1 DLLs instead of 9.0 (BtbN asset
+  `ffmpeg-n9.1-latest-win64-lgpl-shared-9.1`), because BtbN no longer publishes the 9.0 build.
 - `--verify` pipes ffmpeg's raw HEVC straight into `dovi_tool extract-rpu` and no longer writes a
   full-size copy of the video to the temp dir (ROADMAP E7.4). The extraction took about 17 s on a
   99,175-frame 4K episode.
