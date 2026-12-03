@@ -56,7 +56,8 @@ Only IDs inside an owner-list entry's bold lead count as waiting for the owner.
 ### Next up (checked 2026-12-03 at main@c0902f8)
 <!-- roadmap-next: rev=7 scope=all config=a28435c45caf probes=gpu:ok,corpus:ok ready=c528edc3e6bd -->
 
-Order: the ready queue; the Focus (2026-11-18) names only finished steps, so nothing in it can start.
+Order: the ready queue as checked before the steering of 2026-12-03. The new Focus cuts v0.10.0
+first, then builds P10.5; the Reassess lines below make the next run rank afresh.
 
 1. **P10.5 Decide whether the measured L1 minimum reaches the RPU** (priority 3). Gate: blinded
    C9 A/B of four cuts: 6 of 8 picks and both showings of 3 cuts. Why: the C9 reacts to L1 min
@@ -68,6 +69,9 @@ Order: the ready queue; the Focus (2026-11-18) names only finished steps, so not
 
 **Reassess:** owner-decision (P10.3, PR #171): the owner closed P10.3 with the 100-nit max floor
 kept; priority 3 has only P10.5 left.
+
+**Reassess:** owner-decision (steering 2026-12-03): new Focus; P14 is priority 10; v0.10.0 is
+cut now.
 
 ### Waiting for the owner
 
@@ -102,7 +106,7 @@ tagged `Release: minor` merges.
 | Release | Content | Trigger / gate |
 |---|---|---|
 | none | E13.6–E13.21, E14.3–E14.6 (tests and the pre-PR gate only; order in E14) | No user-visible change |
-| next minor (v0.10.0) | Merged since v0.9.0: E8.1 (L1 sidecar v8) and E9.1 (they move the default `.bin`), E7.4, P6.3, E12.3, E20.1, WS1.7 (opt-in `--peak-estimator`) | MINOR; due now by rule 1 (changed sidecar contract), owner decision |
+| next minor (v0.10.0) | Merged since v0.9.0: E8.1 (L1 sidecar v8) and E9.1 (they move the default `.bin`), E7.4, P6.3, E12.3, E20.1, WS1.7 (opt-in `--peak-estimator`) | MINOR by rule 1 (changed sidecar contract); cut now, no rc (owner, 2026-12-03) |
 | a later minor | WS1.6 (default estimator change; the opt-in WS1.5 shipped in v0.9.0) | MINOR |
 | 1.0.0 | P8 playback verified on the LG OLED C9 (met 2026-10-13) and the WS6 `code / 1023` question answered (met 2026-10-29, WS6.6); a second device is not required (owner, 2026-10-17); sidecar schema and CLI unchanged for one minor cycle (the semantics-only sidecars v7 and v8 do not restart it: owner, 2026-11-18 and 2026-11-27); no open priority-1 defect | Owner decision |
 
@@ -114,8 +118,9 @@ improvements with measured evidence; then research. Items 1 to 5 are about what 
 and 7 about how it is judged. The evidence for each priority is in its items and in
 [`docs/ROADMAP_LOG.md`](docs/ROADMAP_LOG.md#priority-table).
 
-**Focus (set 2026-11-18):** WS7.1, WS6.10; v0.9.0's fixes are merged and its release is the owner's
-call, so unblock priority 3: the simulator five steps wait on, and the pulse files for the C9 viewing.
+**Focus (set 2026-12-03):** P10.5, P12.2, P6.4, WS1.6; v0.10.0 is cut first (owner). Then the P10.5
+A/B files, so the C9 viewing runs beside the rest; P6.4 and P12.2 end priorities 4 and 5; then the
+default peak estimator, whose plan states what HLG and downscaled runs get.
 
 1. **HLG → Profile 8.4 composer** (P8, WS6.9). `--hlg-composer bt2100` is the default (owner);
    `preset` is the fallback.
@@ -167,24 +172,28 @@ call, so unblock priority 3: the simulator five steps wait on, and the pulse fil
    Outcome: new peak and transition methods can be tried as options; none becomes the default
    before it beats the current one on real films.
    Gate: per item (WS4: blinded A/B on a device; WS1 and WS2.2–WS2.4: in the items).
-10. **Profile 7 FEL** (FEL). See [`docs/FEL_PLAN.md`](docs/FEL_PLAN.md); offline work reopened by
+10. **Per-shot dynamic contrast, opt-in** (P14): `mkvdovi --dynamic-contrast`, off by default
+    (P14.1), then the playback acceptance (P14.2). Its own priority since 2026-12-03 (owner).
+    Outcome: a title that looks dull can be converted with more contrast per shot, on request;
+    every other conversion is unchanged.
+    Gate: the P14.2 gate.
+11. **Profile 7 FEL** (FEL). See [`docs/FEL_PLAN.md`](docs/FEL_PLAN.md); offline work reopened by
     the owner (2026-11-12), `mkvdovi` code after v0.9.0.
     Outcome: a Profile 7 FEL disc plays as Profile 8.1 with as much of the FEL's picture gain as
     metadata can carry, never re-encoded.
     Gate: none until a step states one.
-11. **Engineering backlog** (E13, E14, E12, E1, E2, E3, E6, E11, E18, E19, P3, WS0, WS6): the
+12. **Engineering backlog** (E13, E14, E12, E1, E2, E3, E6, E11, E18, E19, E20, P3, WS0, WS6): the
     remaining E13 PRs (E13.6–E13.22), the E14 test audit, remote GPU
     measurement (E19, owner, 2026-11-25), CI and corpus
     gates (E1, WS0, WS6.1), crop and L5 per scene (E2, P3), debug options,
     provenance and open-GOP scoring (E3, E6, E11), hot-file
-    byte budgets (E18). Ranked below 1–10; added
+    byte budgets (E18), delivery throughput (E20, owner, 2026-12-03). Ranked below 1–11; added
     2026-10-18 so `/ship:roadmap-next` can reach them (owner).
     Outcome: the tools stay safe to change and release: CPU and GPU give the same result, and
     tests catch a regression before a file does.
     Gate: per item.
-12. **Library and player integration; a new output format** (P16, R3). Added 2026-11-14; kept
-    last for now (owner, 2026-11-17): the Focus pulls single steps forward, and the next steering
-    asks again where it goes.
+13. **Library and player integration; a new output format** (P16, R3). Added 2026-11-14; kept
+    last (owner, 2026-12-03): the Focus pulls single steps forward when the fork asks.
     Outcome: a player such as the NuvioTV fork links hdr-analyze as a library and writes Dolby
     Vision metadata without the command-line tools.
     Gate: per step.
@@ -194,8 +203,9 @@ call, so unblock priority 3: the simulator five steps wait on, and the pulse fil
   playback engine here (P16). The directions of 2026-11-04 to 2026-11-09 are carried out
   ([log](docs/ROADMAP_LOG.md) 2026-11-14).
 - **Sequencing (E13, 2026-10-07):** each move is a pure-move PR with the acceptance gate in its
-  item; no other branch should be open while a move is in flight. The remaining steps
-  E13.6–E13.21 are behaviour-neutral PRs, not moves.
+  item; no other branch is open in the files it moves (the contract's Branching rule; owner,
+  2026-12-03, so the moves E13.18, E13.19 and E13.22 carry `[batch]`). The function splits
+  E13.6–E13.13 and E13.20, E13.21 are behaviour-neutral PRs, not moves.
 - **Conditional** (R2, WS5): Profile 5 through an established encoder, only if matched playback
   tests justify it.
 - **Kept by decision:** a successful conversion deletes a non-DV source (source retention); with
@@ -294,7 +304,7 @@ call, so unblock priority 3: the simulator five steps wait on, and the pulse fil
   (`dovi_rpu_builder/src/params.rs:138`, called from `mkvdovi/src/metadata/rpu_config.rs:145`), so
   0.0003 nits becomes raw 2. P12.1 converts the source RPU's minimum without the loss
   (`pipeline/config.rs` `min_dml_nits`); the container path does not. 0.0001 and 0.005 are exact.
-- [P12.2][corpus] Write a container-stated mastering minimum to L6 without the truncation loss.
+- [P12.2][corpus][batch] Write a container-stated mastering minimum to L6 without the truncation loss.
   Gate: a unit test over every four-decimal minimum from 0 to 1 nit; every RPU baseline
   byte-identical (`sha256sum`).
 - **Checked 2026-12-03 @c0902f8:** the container minimum goes from `read_static_metadata` to
@@ -316,6 +326,7 @@ call, so unblock priority 3: the simulator five steps wait on, and the pulse fil
   Its thresholds and measurements hold for that input only.
 - **Gate:** the C9 shows that the display applies 8.1 reshaping (chroma-offset canary turned the
   picture green, 2026-11-04: met). Then P14.1 and P14.2.
+- **Decided 2026-12-03 (owner):** P14 is its own priority, 10: after research, before FEL.
 - [P14.1][corpus] `mkvdovi --dynamic-contrast <off|low|medium|high>` (strength 0.35 / 0.6 / 0.85,
   default off) and its curve planner, a Rust port of the prototype without I/O: from per-shot
   luma histograms to each shot's reshaping and curve-mapped L1/L3. The planner ports the anchors
@@ -379,6 +390,8 @@ call, so unblock priority 3: the simulator five steps wait on, and the pulse fil
 - [P16.7][desk] Split the versions as `docs/RELEASING.md` "Library crates" states
   (`Cargo.toml`s, `scripts/ci/release-version-check.sh`, `CLAUDE.md`). Gate: the version check
   passes with both lines and fails on a mismatch in either (test).
+- **Decided 2026-12-03 (owner):** priority 13 stays last; the Focus pulls a step forward when
+  the fork asks.
 - **Decided 2026-11-17 (owner):** P16.8's gate is the one in its step line.
 - [P16.8][owner] Publish the library crates on crates.io (conditions in `docs/RELEASING.md`).
   Gate: the three conditions of `docs/RELEASING.md` "Library crates" hold (the C ABI exists; the
@@ -745,7 +758,7 @@ The detailed gap table and validation method live in
   moves cut through. Each command's result goes in the move's PR body: the pre-PR panel computes
   only fmt, clippy and test (plus the CUDA gates) for mkvdovi paths. An automatic rpu-baseline gate
   would need a baseline-path convention and an update mode for PRs that change the RPU on purpose;
-  it is not planned. The mkvdovi gate (E13.12-E13.17, E17.1): fmt, clippy, tests, and
+  it is not planned. The mkvdovi gate (E13.12-E13.17, E13.22, E17.1): fmt, clippy, tests, and
   `scripts/rpu-baseline.sh compare --require-identical-l1` against the `default/`, `mdfix/`,
   `preset/` and `hdr10plus/` (no-flag) sets of `~/mkvdovi-work/rpu-baseline/p12-1-f4ce701/` (since
   P12.1; they equal `0.8.0/` except `mdfix/r5`, which P12.1 changed on purpose).
@@ -769,11 +782,11 @@ The detailed gap table and validation method live in
   281 lines. Gate: the mkvdovi gate.
 - [E13.13][corpus] Split `verify_post_mux_with_options` (`mkvdovi/src/verify.rs`, 256 lines) by
   phase. Gate: the mkvdovi gate.
-- [E13.18][desk] Split `tools/fit_hlg_composer/src/siting.rs` (803 lines, limit 800) as a pure move.
-  Gate: `tool:fit_hlg_composer`, and a diff that shows only moved blocks.
+- [E13.18][desk][batch] Split `tools/fit_hlg_composer/src/siting.rs` (803 lines, limit 800) as a
+  pure move. Gate: `tool:fit_hlg_composer`, and a diff that shows only moved blocks.
 - **Decided 2026-11-17 (owner):** E13.19 splits now. The local `feat/dev-corpus` branch changes no
   file under `tools/l1_diff`; `main` is merged into it after the move.
-- [E13.19][desk] Split `tools/l1_diff/src/main.rs` (948 lines, limit 800) as a pure move with the
+- [E13.19][desk][batch] Split `tools/l1_diff/src/main.rs` (948 lines, limit 800) as a pure move with the
   CLI unchanged. Gate: `tool:l1_diff` and the L1
   regression gate without `--update`, and a diff that shows only moved blocks.
 - [E13.20][desk] Function lint in the excluded `tools/` crates: `[lints.clippy] too_many_lines =
@@ -783,8 +796,8 @@ The detailed gap table and validation method live in
   report: about 30 warnings at @dc4882d (doc list indentation, empty format literals, a regex
   compiled in a loop, one function with 11 arguments). Gate: fmt, clippy (also `--features cuda`),
   tests; the L1 gate without `--update`; `scripts/cuda-parity.sh` when analysis code changes.
-- [E13.22][desk] Split `mkvdovi/src/pipeline/measure.rs` (828 lines, limit 800) as a pure move.
-  Gate: the gates its paths trigger, plus a diff that shows only moved blocks.
+- [E13.22][corpus][batch] Split `mkvdovi/src/pipeline/measure.rs` (828 lines, limit 800) as a pure
+  move. Gate: the mkvdovi gate, plus a diff that shows only moved blocks.
 - **Simplification candidates for later PRs (not in a move):** `read_static_metadata` stores
   `md_*` mastering primaries that nothing reads, and its parser does not match MediaInfo 24.01's
   spellings anyway; two `impl L1Sidecar` blocks.
@@ -867,11 +880,12 @@ The detailed gap table and validation method live in
   the parent: without CUDA the run fails with the GPU error and writes no `.bin`, also under
   `--pre-denoise median3`; mkvdovi passes the flag on; without it nothing changes (the L1 gate
   without `--update`, `scripts/cuda-parity.sh`).
-- [E19.2][desk] `mkvdovi --require-measurements`: refuse, naming the reason, instead of analyzing
+- [E19.2][desk][batch] `mkvdovi --require-measurements` (`mkvdovi/src/cli.rs`, `pipeline/measure`,
+  `metadata/sidecar.rs`): refuse, naming the reason, instead of analyzing
   when no measurements beside the input validate; warn when a reused sidecar's
   `analyzer_version`, without its ` (+cuda)`, is not mkvdovi's version. Gate: tests red on the
   parent: a wrong-size sidecar gives the refusal message and no analyzer run; a version mismatch
-  warns, a matching `(+cuda)` one does not.
+  warns, a matching `(+cuda)` one does not. Needs: E13.22.
 - [E19.3][desk] `tools/modal_measure/` (Python, the user's own Modal account): upload the file
   to a Volume, run `mkvdovi manifest --hwaccel cuda --require-gpu` from the release archive of
   the local `mkvdovi --version` on a T4, fetch the two files beside the input, check them,
