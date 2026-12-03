@@ -8,7 +8,7 @@ description: >
 inputs:
   windows-ffmpeg-asset:
     description: BtbN release asset (in the rolling `latest` release) used on Windows.
-    default: ffmpeg-n9.0-latest-win64-lgpl-shared-9.0
+    default: ffmpeg-n9.1-latest-win64-lgpl-shared-9.1
   extra-packages:
     description: >
       More apt packages to install with the dev libs on Linux (one cached download), for example
