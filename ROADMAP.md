@@ -54,20 +54,16 @@ confirms the block instead of re-ranking unless something changed (its ready que
 Only IDs inside an owner-list entry's bold lead count as waiting for the owner.
 
 ### Next up (checked 2026-12-04 at main@688c99a)
-<!-- roadmap-next: rev=7 scope=all config=a28435c45caf probes=gpu:fail,corpus:fail ready=9e664c607f1d skip=WS8.4 -->
+<!-- roadmap-next: rev=7 scope=all config=a28435c45caf probes=gpu:fail,corpus:fail ready=81cf9894e41c skip=WS8.4 -->
 
 Ranked on the MacBook, which has neither the GPU nor the corpus: every Focus step (P10.5, P12.2,
 P6.4, WS1.6) needs one of them, and WS8.4 splits the corpus, so it waits for that host too. On the
 WSL host the probes differ and the next run ranks afresh.
 
-1. **WS0.1 Grow the corpus: the WS8 synthetic cases in the CI L1 gate** (priority 12). Gate: the
-   CI L1 gate covers grain on highlights, a flash, a fade and an aspect-ratio change, each with
-   committed references. Why: first startable row here; flash and fade are already in the clip.
-   Branch: `test/ws0-1-l1-gate-synthetic-cases`. Release: none
-2. **E1.3 NVRTC compile-only check of `kernels.cu` without a GPU** (priority 12). Gate: E1 gate
+1. **E1.3 NVRTC compile-only check of `kernels.cu` without a GPU** (priority 12). Gate: E1 gate
    (3), a CI job that is red on a deliberately broken kernel. Why: the check exists since E12;
    only the broken-kernel proof is left. Branch: `test/e1-3-nvrtc-broken-kernel`. Release: none
-3. **E3.1 Add `mkvdovi --dry-run`, `--keep-temp` and `--keep-logs`** (priority 12). Gate: the E3
+2. **E3.1 Add `mkvdovi --dry-run`, `--keep-temp` and `--keep-logs`** (priority 12). Gate: the E3
    item gate. Why: next desk row. Branch: `feat/e3-1-mkvdovi-debug-options`. Release: patch
 
 ### Waiting for the owner
@@ -403,16 +399,11 @@ The detailed gap table and validation method live in
 
 ### WS0: L1 scoring tools
 
-- **Status:** Core complete. `tools/l1_diff`, ground-truth tests, the CI L1 gate and the WS0.2
-  retail baseline of the delivered RPU are in [the log](docs/ROADMAP_LOG.md) (2026-10-29,
-  2026-11-09). Open: WS0.1.
+- **Status:** Complete, no step open: the gate is met with the WS0.1 cases in the CI L1 gate
+  ([log](docs/ROADMAP_LOG.md), 2026-12-04); the item stays because E1's gate (1) and
+  `scripts/ci/l1-regression-gate.sh` cite it.
 - **Gate:** the CI L1 gate covers the WS8 synthetic cases (grain on highlights, a flash, a fade, an
   aspect-ratio change), each with committed references (owner, 2026-10-17).
-- **Checked 2026-12-04 @688c99a:** the gate clip already has a fade-in and a one-frame flash
-  (`tools/l1_diff/corpus/make_corpus.py:12-19`, shots 4 and 5); missing are grain on highlights
-  (the WS8.1 generator `scripts/corpus/make_highlight_pair.py`) and an aspect-ratio change.
-- [WS0.1][desk] Grow the corpus: the WS8 synthetic cases in the CI L1 gate (this step also covers
-  the former E1 step 1, which had the same gate; feeds WS6). Gate: the item gate. Needs: WS8.1 (code).
 
 ### WS1: grain-robust peak
 
