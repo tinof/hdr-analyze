@@ -81,6 +81,27 @@ From the eight Profile 7 FEL test cuts and one MEL title, all frames unless stat
 - Chroma mapping: one piece, order-3 MMR, constant near -0.145 (normalised).
 - NLQ: linear dead zone, offset 512, slope 2^-12, threshold 0, `vdr_in_max` 0.125. One EL step is
   about 0.25 10-bit codes; the residual range is about ±128 10-bit codes.
+- A non-zero EL code is dequantised at the middle of its step. With `r` the code minus the offset,
+  the residual before rounding is `sign(r) × (|r| − 0.5) × 0.25` codes at these parameters, so
+  `r = ±1` is ±0.125 and `r = +2` is +0.375. Two composers, read on 2026-12-04, form the same
+  `2 × |r| − 1` and round it differently into the 12-bit signal:
+  - DoViBaker `ab31fed` (`DoViBaker/DoViProcessor.cpp`, `nonLinearInverseQuantization` and
+    `signalReconstruction`) adds the residual to a 16-bit prediction and rounds the sum half up.
+    On an integer prediction `r = +1` and `+2` add 1 and 2 codes at 12 bits; `r = −1` and `−2`
+    add 0 and −1.
+  - AetherEngine `9a7808b5` (`DoviResidualSurvey.inverseNlq`) cuts the size to whole 12-bit
+    codes first: `r = ±1` adds 0 and `r = ±2` adds ±1. Its test `FelCurveTests.swift` pins 513 to
+    0 and 514 to 1.
+
+  Which rounding the specification means is for the reference reconstruction of section 6 to
+  settle.
+- FEL can end inside a file. One sampled retail title is FEL for its first 138.6 s and MEL at every
+  point sampled after that (2026-11-29). So a file must be classified from all of its RPUs.
+  `mkvdovi` does not do that. For a Profile 7 record, `metadata/format.rs` `probe_rpu_kind`
+  classifies the first RPU of a 20 s window that starts at 60 s (`rpu_check::extract_rpu_sample`,
+  `ffmpeg -ss 60 -t 20`), or the first RPU of the file when that window cannot be cut. That title
+  is refused as FEL because 60 s lies inside its FEL part. A file whose FEL ends before 60 s, or
+  starts after that window, would take the MEL path (read from the code, not tested).
 - Share of frames whose luma mapping is the identity: 0% to 53% on the seven cuts with a real
   mapping, 100% on the control cut. So on many frames the BL and the reconstruction differ in level
   before any residual is added.
@@ -98,9 +119,16 @@ Luma only, in 10-bit codes, on slices of about 16 MB spread over two retail FEL 
 in the eight cuts above. This is a screening measurement. It does not use the reference
 reconstruction of section 6 and passes no gate of section 7.
 
+Titles A, B and C of this section are FEL titles. They are not the titles A and B of
+[`VALIDATION.md`](VALIDATION.md) section 7.
+
 Method: `dovi_tool` 2.3.4 `demux` and `export`, both layers decoded with FFmpeg, up to 3 frames per
 slice. The EL was enlarged 2x by sample repetition (not Annex B), and one EL step was taken as 0.25
-codes. The reconstruction is the authored luma curve plus the residual. The bound is the best free
+codes. That leaves out the half step of the rule above, so every non-zero sample is 0.125 codes
+too large in size. Every RMS and every mean of this subsection, the bullets included, is therefore
+within 0.125 codes of the value before rounding, and within 0.25 of what either composer above
+gives. Nothing was measured again, and the explained shares were not recomputed. The
+reconstruction is the authored luma curve plus the residual. The bound is the best free
 function of the BL value per frame. On this reconstruction an 8-piece curve scores the same or worse.
 Each table cell is the minimum to maximum over slices of a mean of up to 3 frames. The explained
 share is scored on blocks that were held out of the fit; the RMS rows are in-sample.
@@ -138,6 +166,75 @@ share is scored on blocks that were held out of the fit; the RMS rows are in-sam
     only. Title A was not measured again.
   - The BL-to-EL frame alignment check was inconclusive on title A (equal frame counts, flat
     correlation). On title B it peaked clearly at shift 0 on three of five slices.
+
+### A title whose FEL is a constant plus texture (2026-12-04, title C)
+
+Two episodes of one retail series, in 10-bit codes. The residual is the value before rounding,
+with its half step (the NLQ bullet above). Same kind of screening as above: 16 MB slices at 8
+points per episode, 3 frames per slice, 48 frames in all. It uses no reference reconstruction and
+passes no gate of section 7.
+
+Method: the residual is measured on the EL's own 1920x1080 grid (960x540 for chroma), so nothing
+is enlarged. The BL is averaged down to that grid. "After a constant" removes the frame mean. "After
+a fit" is a least-squares fit of the residual on the BL values of the same site: order 3 over
+(Y, Cb, Cr) with cross terms, 22 terms, refitted for every frame and scored in-sample. That is more
+freedom than one MMR piece of an 8.1 RPU has. Ranges are over single frames.
+
+| | Episode 1 | Episode 2 |
+|---|---|---|
+| RPUs read (at 8 points from frame 0) | 409 | 315 |
+| Mapping, all three components | identity on every RPU | identity on every RPU |
+| EL bit rate per slice (BL) | 1.1 to 5.5 Mbit/s (35 to 82) | 3.0 to 6.6 Mbit/s (44 to 81) |
+| Luma residual, mean | +0.40 to +0.49 | +0.35 to +0.50 |
+| Luma residual RMS | 0.45 to 1.57 | 0.53 to 1.55 |
+| Luma RMS after a constant | 0.20 to 1.49 | 0.29 to 1.48 |
+| Luma RMS after a fit, gain over the constant | at most 0.002 | at most 0.003 |
+| Luma RMS of 16x16 BL-pixel block means, after a constant | 0.09 to 0.31 | 0.13 to 0.30 |
+| Cb residual, mean | +0.40 to +0.46 | +0.35 to +0.55 |
+| Cb RMS, then after a constant | 0.49 to 1.60, then 0.23 to 1.53 | 0.57 to 1.61, then 0.41 to 1.56 |
+| Cr residual, mean | +0.35 to +0.46 | +0.31 to +0.49 |
+| Cr RMS, then after a constant | 0.46 to 0.85, then 0.21 to 0.72 | 0.51 to 1.36, then 0.34 to 1.28 |
+| Chroma RMS after a fit, gain over the constant | at most 0.023 | at most 0.027 |
+| Share of luma samples with a zero residual | 1% to 7% | 2% to 9% |
+| 99th percentile of the luma residual size, per frame | 1.1 to 5.4 | 1.4 to 6.1 |
+
+- The RPUs are the same kind on both episodes: one polynomial piece of order 1 per component with
+  coefficients 0 and 1, no MMR, one NLQ parameter set (the one of the list above), CM v2.9 with L1,
+  L4 and L6 on every RPU, L2 for a 100-nit target on 505 of 724, and no L5.
+- Candidates (a) and (b) are equal here, because the mapping is the identity. Their error is the
+  residual row.
+- In this measurement the constant is the only part a value mapping carried. After it, the 22-term
+  fit lowers the RMS by at most 0.003 codes on luma and 0.027 on chroma. If the layers were paired
+  correctly (see Limits), the rest is texture: its block means are small, and it differs between
+  samples with the same BL values. Only a composition of both layers at playback can show such
+  texture, which is outside this document's scope (section 2).
+- The constant looks like a rounding offset, not a grade. It is nearly the same on all three
+  components and on every frame. The mean is +0.38 to +0.53 in each of five BL luma bands, the
+  band below code 68 included (3,327 and 7,770 samples). No frame with pure black was sampled.
+  The most common luma code is `r = +2` (58% and 45% of the samples of the two episodes).
+- The size of the constant depends on the rounding. Over all sampled frames of an episode, from a
+  histogram cut at ±16 steps, the luma mean is +0.42 and +0.43 before rounding. With DoViBaker's
+  rounding it is +0.54 and +0.55, with AetherEngine's +0.31 and +0.33. Before rounding, `r = +2`
+  is 1.5 codes at 12 bits, the mean distance between a 12-bit value and the same value cut to 10
+  bits. That match does not hold under either composer's rounding.
+- The texture is partly stable in time. The correlation of the luma residual with the next frame's
+  is 0.00 to 0.62 per frame.
+- The EL is a small stream, 1.1 to 6.6 Mbit/s. Encoding the decoded EL again as 8-bit H.264
+  (x264, one reference frame, no B-frames) takes more bits and loses texture: 5 to 23 Mbit/s at
+  CRF 20 with an error of 0.16 to 0.39 codes RMS, and 47 to 180 Mbit/s lossless.
+- Limits:
+  - Frame alignment is not shown. The correlation between BL edge strength and residual size is
+    0.19 to 0.47 at shift 0 and similar at shifts of one and two frames (the largest lead over
+    shift 0 is 0.18); the peak is at shift 0 on 17 of 48 frames. A wrong pairing would not change
+    the residual's size or the constant, but it would hide a dependence on BL values.
+  - The fit is in-sample and per frame. BL chroma was read at its own sample positions without a
+    siting correction.
+  - The slices were chosen by file position. No scene was picked by content.
+  - Two episodes do not describe the series.
+  - Whether a difference of this size is visible was not measured. A perceptual score against the
+    reference reconstruction of section 6, such as Delta E ITP, would say.
+  - Bit rates are slice bytes over decoded frames at 23.976 fps, so they are approximate. The
+    H.264 error is over all three planes.
 
 ## 5. Candidate designs
 
@@ -186,6 +283,11 @@ from the BL to the reference reconstruction.
   title B slices the authored curve left most of the level change in the residual. On the fifth it
   carried most of it. The share of the residual that a function of the BL value explains is what
   separated the two titles.
+- On title C the screening fit found nothing for a refit beyond the constant offset: a 22-term fit
+  over all three BL components gained at most 0.027 codes over a constant (section 4). That fit is
+  per frame and in-sample, and it holds only if the layers were paired correctly, which the
+  measurement does not show. The constant is about 0.3 to 0.55 codes, depending on the rounding,
+  and looks like a rounding offset. Carrying it is a choice, not a gain that was shown.
 - Measure first: explained variance of the refit over (b), before and after coefficient
   quantisation.
 - Device risk: as (b), plus fitted coefficients outside what authored streams use.
@@ -195,6 +297,11 @@ from the BL to the reference reconstruction.
 Report residual statistics so the user can see what dropping the layer costs: share of samples with
 a non-zero residual, RMS in 12-bit codes, split between low and high spatial frequency, and the
 L1 distance from (a). This changes no output and is useful with any of a to c.
+
+The three sampled titles suggest what separates them (section 4): whether the mapping is the
+identity, the constant part of the residual, and the share a function of the BL values explains.
+FEL can end inside a file (section 4), so a report built from one sampled RPU would misdescribe
+such a file.
 
 ## 6. What must exist first
 
@@ -217,7 +324,9 @@ Validation, in this order:
    4:4:4 differs by more than about 1 LSB on real content is unverified. DoViBaker is an integer
    composer with its own EL filters. AetherEngine (section 9) follows DoViBaker's phases with a
    bilinear filter, and its bit-exactness tests compare its GPU kernels with its own CPU model, so
-   it is not an independent oracle.
+   it is not an independent oracle. At `9a7808b5` (2026-12-04) its EL chroma uses the Annex B.3
+   default filter instead, and its documentation reports chroma within one 12-bit code of a
+   specification-written integer model of its own on all but 3 samples of its corpus.
 
 Open points: Annex B is informative, so a hardware decoder may use another filter; the chroma
 siting question of section 4; frame alignment between BL, EL and RPU must be checked, not assumed
@@ -231,7 +340,7 @@ grid; the RPU carries no siting, only `el_spatial_resampling_filter_flag`.
 |---|---|---|
 | DoViBaker `ffba398`, `include/DoViProcessor.h:215-238` | texel-centre on both axes (spline16 at phases 0.25 and 0.75) | co-sited with the top-left luma sample on both axes (even output = source sample) |
 | libplacebo `ccb74c6`, `src/renderer.c` `sample_el()` (comment at 1602-1609) | "left": co-sited horizontally, centred vertically, "for all the samples" (no metadata) | the stream's chroma location, "most likely top-left for all UHD HEVC content" |
-| AetherEngine (docs, section 6.2) | DoViBaker's phase, one bilinear fetch | DoViBaker's phase, one bilinear fetch |
+| AetherEngine (docs, section 6.2) | DoViBaker's phase, one bilinear fetch | DoViBaker's phase, one bilinear fetch; at `9a7808b5` the Annex B.3 default filter (vertical centred, horizontal co-sited) |
 | ETSI GS CCM 001 Annex B (informative) | even output samples co-sited horizontally; agrees with libplacebo | vertical filter assumes centred chroma (section 4) |
 
 DoViBaker's source keeps the filters of the original paper commented out, with the note that they
@@ -335,6 +444,25 @@ offered as an explicit opt-in with the measured cost shown.
   rounding difference found on 2026-11-05 ([`ROADMAP_LOG.md`](ROADMAP_LOG.md)). The engine is
   LGPL v3, so the method can be compared but no code is copied. A candidate (c) fit can be scored
   against this one-picture fit on the same cuts.
+- AetherEngine at `9a7808b5` (2026-12-04, after 7.78.0), read from its documentation,
+  `Sources/aetherctl/` and `Probes/DolbyVisionPulse/`:
+  - The fold now checks each scene's curve at every later keyframe. It fits a second curve on
+    that keyframe alone and continues from it when the bias of the old one exceeds 8 codes at 12
+    bits. Light that changes between two keyframes is still missed; its documentation gives one
+    flash that stays at a Delta E ITP of 7.70.
+  - It reports frame means of Delta E ITP against its own composed picture on nine clips. With
+    the stream's mapping kept and the residual dropped, as in candidate (b), the medians of six
+    clips are 2.96 to 26.30. With the fold they are 0.84 to 2.85. On three more clips the FEL
+    barely changes the picture (0.15 to 0.20) and the fold changes nothing. The fold is worse
+    than the mapping on 102 of 6,205 frames, on 101 of them by at most 0.04.
+  - It folds luma only. On three titles the chroma residual added nothing over the stream's MMR.
+  - `aetherctl elsurvey` prints per-title residual statistics like those of candidate (d): mean
+    size and signed mean, the 99th percentile, the share of pixels moved by at least one 10-bit
+    step, and the change in nits at the average level and at the peak.
+  - Its pulse probe holds the pixels constant and switches only the RPU between two states every
+    72 frames. A camera then shows whether the display applies the metadata. Its authors report
+    that an Apple TV 4K into an LG C1 does. The method fits gates 3 and 6; the result says nothing
+    about this project's player and display.
 - vs-nlq, integer NLQ step on an already mapped 16-bit BL: <https://github.com/quietvoid/vs-nlq>
 - `dovi_tool` conversion modes (mode 2 removes the mapping only for FEL and keeps it for MEL; mode
   5 converts to 8.1 with the mapping preserved; read from the crate source, mode 5 not run in the
