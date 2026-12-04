@@ -102,82 +102,45 @@ This document provides a historical record of completed milestones, feature impl
 - **Display tone-mapping simulator (`tools/display_sim`, not shipped in release archives).** Compares candidate vs. reference L1 streams in displayed luminance through statically linked `libplacebo` 7.387.0 (`scripts/build-libplacebo.sh`) across 100-, 600-, and 1000-nit targets.
 
 ## [0.8.0] - 2026-11-04
+<!-- release-headline: Prebuilt NVIDIA GPU binaries, hybrid HDR10+ analysis by default, and full-res CPU accuracy -->
+
+### Highlights
+
+- **Ready-to-run NVIDIA GPU analysis:** Linux x64 and Windows x64 release archives now ship with CUDA support compiled in (driver R560 or newer, no CUDA toolkit needed) and fall back to CPU automatically when no NVIDIA GPU is available.
+- **Hybrid HDR10+ analysis by default:** HDR10+ conversions now combine HDR10+ scene peaks with measured brightness and scene cuts (`--hdr10plus-l1 hybrid`). Pass `--hdr10plus-l1 hdr10plus` for the faster 0.7.0 metadata-only path.
+- **Full-resolution CPU accuracy by default:** `--analysis-quality auto` now runs `accurate` on CPU too, matching GPU L1 output and writing measured MaxCLL into L6 when omitted. Pass `--analysis-quality balanced` to keep the faster half-resolution mode.
+- **In-process Dolby Vision RPU builder crate (`dovi_rpu_builder`):** Pure-Rust library crate producing Profile 8.1 and 8.4 RPUs byte-identical to `dovi_tool generate` 2.3.4, with `aarch64-linux-android` support.
 
 ### Upgrade notes
 
-- **HDR10+ RPUs change, and every HDR10+ conversion now runs a full analysis**, which can take
-  hours on the CPU (`--hdr10plus-l1 hybrid` is the default). `--hdr10plus-l1 hdr10plus` gives the
-  0.7.0 output, byte for byte, with no analysis.
-- **CPU analysis is slower:** `--analysis-quality auto` is `accurate` on the CPU too, about two to
-  three times as long as 0.7.0. Measurements from an older CPU `auto` run are analyzed again.
-  `--analysis-quality balanced` keeps the old speed.
-- **Update `mkvdovi` and `hdr_analyzer_mvp` together:** the analyzer writes L1 sidecar version 6,
-  which an older `mkvdovi` does not read.
-- **The Linux x64 and Windows x64 archives analyze on the GPU** when they find an NVIDIA driver,
-  R560 or newer. Without one, they fall back to the CPU with a message.
+- **HDR10+ conversions now run a full analysis by default**, which can take hours on CPU (`--hdr10plus-l1 hybrid`), and HDR10+ RPUs change. Pass `--hdr10plus-l1 hdr10plus` for the 0.7.0 output byte for byte with no analysis.
+- **CPU analysis is slower by default:** `--analysis-quality auto` now uses `accurate` on CPU too (about 2 to 3× longer than 0.7.0). Measurements from older CPU `auto` runs are re-analyzed; pass `--analysis-quality balanced` to keep the older speed.
+- **Update `mkvdovi` and `hdr_analyzer_mvp` together:** the analyzer writes L1 sidecar version 6, which older `mkvdovi` releases do not read.
+- **Linux x64 and Windows x64 archives analyze on the GPU automatically** when an NVIDIA driver (R560 or newer) is present, and fall back to CPU with a message otherwise.
 
 ### Added
 
-- GPU analysis in the Linux x64 and Windows x64 release archives. Their `hdr_analyzer_mvp` is built
-  with the `cuda` feature, so `mkvdovi` analyzes on the GPU when it finds an NVIDIA GPU. The
-  analysis kernel is now embedded as PTX that the driver compiles, so these archives, and any
-  `--features cuda` build, need only the NVIDIA driver, R560 or newer (CUDA 12.6), and no NVRTC
-  or CUDA toolkit. With no driver or an older one, the analyzer falls back to the CPU with a
-  message. With `--analysis-quality accurate` (the default), GPU and CPU
-  analysis give the same `.bin` and sidecar on the parity clips (`scripts/cuda-parity.sh`). An
-  NVDEC-decoded run that falls back to CPU analysis can differ slightly (ROADMAP E12.2). The macOS and Linux ARM64 archives stay CPU-only.
-
-- `dovi_rpu_builder`, a library crate that builds Dolby Vision Profile 8.1 and 8.4 RPUs in-process,
-  one RPU NAL per access unit, byte-identical to `dovi_tool generate` 2.3.4. It covers shot L1,
-  HDR10+ payloads (with `dovi_tool`'s scene rule), static 8.1 and 8.4 RPUs, and the preset, bt2100
-  and P8 canary composers. It was made for the NuvioTV fork's on-device conversion and builds for
-  `aarch64-linux-android` ([`docs/RPU_BUILDER.md`](docs/RPU_BUILDER.md)). Its HDR10+ output matches
-  `--hdr10plus-l1 hdr10plus`, not the hybrid. mkvdovi output is unchanged: mkvdovi takes its `extra.json` from the crate and still runs `dovi_tool generate`.
-  `RpuBuilder::new` refuses every value the RPU cannot carry (L2 count, L5, L6, L9, L11, the 8.1
-  source range) as `Error::OutOfRange`, so a builder that exists writes every shot; `Error::code`
-  gives each error a stable number for JNI, and `Level6::clamped` caps L6 values taken from SEI
-  messages.
+- **Prebuilt NVIDIA GPU analysis in Linux x64 and Windows x64 release archives.** `hdr_analyzer_mvp` ships built with `--features cuda` and an embedded PTX kernel compiled by the driver at runtime, so both release archives and `--features cuda` builds need only an NVIDIA driver R560 or newer (CUDA 12.6) and no NVRTC or CUDA toolkit.
+  - Falls back to CPU with a message when no driver or an older driver is present; macOS and Linux ARM64 archives remain CPU-only.
+  - Under `--analysis-quality accurate` (the default), GPU and CPU produce identical `.bin` and sidecar outputs on the parity clips (`scripts/cuda-parity.sh`). An NVDEC-decoded run that falls back to CPU analysis can still differ slightly.
 
 ### Changed
 
-- **Breaking: HDR10+ inputs use `--hdr10plus-l1 hybrid` by default.** L1 scenes are now the union
-  of the HDR10+ scenes and the analyzer's cuts, with the HDR10+ peak and the measured average and
-  minimum, so HDR10+ RPUs change. Each HDR10+ conversion now runs a full analysis, which can take
-  hours on the CPU, and writes `<stem>_measurements.bin` next to the input, replacing one it cannot
-  reuse. `--optimizer-profile` and `--boost-experimental` now reach the analyzer for these inputs.
-  `--hdr10plus-l1 hdr10plus` gives the old path, byte for byte, with no analysis. Without the flag,
-  a file that cannot take the hybrid still converts from the HDR10+ metadata, with a warning:
-  `--analysis-quality fast`, `--legacy-madvr-l1`, a missing or older analyzer, unusable HDR10+
-  metadata, or a failed analysis. An explicit `--hdr10plus-l1 hybrid` refuses those files as before
-  (an older analyzer only when analysis has to run).
-  Only an explicit hybrid conflicts with `--legacy-madvr-l1`. Interrupted HDR10+ runs from an older
-  build start again. Update `mkvdovi` and `hdr_analyzer_mvp` together.
-- **Breaking: `--analysis-quality auto` is `accurate` on the CPU too.** Without GPU analysis it was
-  `balanced`, which analyzes at half resolution. That resampling misreads small highlights in both
-  directions: a synthetic highlight read up to 310 codes high, and on 37 of 39 real cuts the 95th
-  percentile per-shot change of L1 max was 10 codes or more (median 105). It also gave no measured
-  MaxCLL, so an HDR10 or HDR10+ source without a stated MaxCLL got the 1000-nit default in L6. Now
-  CPU analysis of a software-decoded file gives the same L1 as GPU analysis, except on frames the
-  two decoders decode differently, and that L6 carries the measured value. One exception remains:
-  an analyzer without `+cuda` on an NVIDIA host (a build without the `cuda` feature) decodes
-  with NVDEC and converts the frames through swscale, which shifts L1 and MaxCLL slightly (ROADMAP
-  E12.2). Analysis on the CPU takes about two to three
-  times as long as before: on a 16-thread CPU about 13 to 23 frames per second for 4K, so a
-  two-hour film takes roughly 2 to 4 hours. This matters most for HDR10+
-  inputs, which now always run the analysis. Measurements from an older `auto` run on the CPU are
-  analyzed again, with a warning. `--analysis-quality balanced` keeps the faster run.
-- CI is faster and no longer hangs on a slow Ubuntu mirror. Apt downloads run under a time limit,
-  with a retry on another mirror, and the `.deb` files are cached. Before, one job could spend up
-  to 9 minutes downloading 70 MB. A pull request that changes only Markdown, `docs/` or `LICENSE`
-  skips the Rust jobs. The cross-platform build no longer waits for the test job. `cargo audit`
-  and `cargo deny` run on pull requests that change dependencies, on main and weekly.
-- `--hdr10plus-l1 hybrid`: a piece with no usable HDR10+ peak now takes the largest measured peak
-  of its own frames instead of its whole analyzer scene, so it no longer inherits a peak it does
-  not contain. This needs L1 sidecar version 6, which adds a per-frame peak (`frames.max_pq_12bit`)
-  and the analyzer's applied `peak_source`. Under hybrid, older sidecars and measurements with a
-  histogram peak source are re-analyzed with a warning. Other conversions still reuse older
-  sidecars, and their RPUs do not change. Update `mkvdovi` and `hdr_analyzer_mvp` together: an
-  older `mkvdovi` does not read version 6, and an explicit hybrid refuses an older analyzer before it runs.
+- **Breaking: HDR10+ inputs use `--hdr10plus-l1 hybrid` by default.** L1 scenes are the union of HDR10+ scenes and analyzer cuts, pairing HDR10+ peaks with measured averages and minimums, so HDR10+ RPUs change.
+  - Each HDR10+ conversion runs a full analysis (which can take hours on CPU), writes `<stem>_measurements.bin` next to the input (replacing one it cannot reuse), and passes `--optimizer-profile` and `--boost-experimental` to the analyzer. Interrupted HDR10+ runs from older builds start again.
+  - `--hdr10plus-l1 hdr10plus` keeps the 0.7.0 path byte for byte with no analysis.
+  - Without an explicit `--hdr10plus-l1 hybrid`, files that cannot run hybrid still convert from HDR10+ metadata with a warning (`--analysis-quality fast`, `--legacy-madvr-l1`, a missing or older analyzer, unusable HDR10+ metadata, or a failed analysis). Explicit `--hdr10plus-l1 hybrid` refuses those files (an older analyzer only when analysis has to run), and only explicit hybrid conflicts with `--legacy-madvr-l1`. Update `mkvdovi` and `hdr_analyzer_mvp` together.
+- **Breaking: `--analysis-quality auto` selects full-resolution `accurate` on CPU too.** Previously CPU `auto` used half-resolution `balanced`, which misread small highlights in both directions (up to 310 codes high on a synthetic highlight; 95th-percentile per-shot L1 max changed by 10+ codes on 37 of 39 real cuts, median 105) and produced no measured MaxCLL (leaving HDR10/HDR10+ sources without a stated MaxCLL on the 1000-nit L6 default).
+  - Software-decoded CPU analysis now matches GPU L1 (except on frames the two decoders decode differently) and writes measured MaxCLL into L6. One exception remains: a build without `+cuda` on an NVIDIA host decodes with NVDEC and converts via `swscale`, shifting L1 and MaxCLL slightly.
+  - CPU analysis takes about 2 to 3× longer (about 13 to 23 fps at 4K on a 16-thread CPU, or roughly 2 to 4 hours for a two-hour film, most noticeable on HDR10+). Measurements from older CPU `auto` runs are re-analyzed with a warning; `--analysis-quality balanced` keeps the faster run.
+- **Hybrid HDR10+ fallback peaks come from the piece's own frames (L1 sidecar version 6).** A piece with no usable HDR10+ peak now takes the largest measured peak of its own frames instead of inheriting its whole analyzer scene's peak.
+  - Requires L1 sidecar version 6, which adds per-frame peaks (`frames.max_pq_12bit`) and the analyzer's applied `peak_source`. Under hybrid, older sidecars and histogram peak-source measurements are re-analyzed with a warning; other conversions still reuse older sidecars with unchanged RPUs.
+  - Update `mkvdovi` and `hdr_analyzer_mvp` together: older `mkvdovi` does not read version 6, and explicit `--hdr10plus-l1 hybrid` refuses an older analyzer before running.
+
+### Developer and internal
+
+- **Pure-Rust in-process RPU builder crate (`dovi_rpu_builder`).** Builds Profile 8.1 and 8.4 RPUs, one RPU NAL per access unit, byte-identical to `dovi_tool generate` 2.3.4, covering shot L1, HDR10+ payloads (with `dovi_tool`'s scene rule, matching `--hdr10plus-l1 hdr10plus`), static 8.1 and 8.4 RPUs, and the preset, `bt2100`, and P8 canary composers ([`docs/RPU_BUILDER.md`](docs/RPU_BUILDER.md)). Made for the NuvioTV fork's on-device conversion and builds for `aarch64-linux-android`. `RpuBuilder::new` refuses out-of-range values (L2 count, L5, L6, L9, L11, 8.1 source range) as `Error::OutOfRange`, `Error::code` provides stable JNI error numbers, and `Level6::clamped` caps L6 values taken from SEI messages. `mkvdovi` takes its `extra.json` from the crate while still running `dovi_tool generate` (output unchanged).
+- **Faster, more resilient CI.** Apt downloads run with a timeout, retry on another mirror, and cache `.deb` files (fixing 9-minute stalls on slow Ubuntu mirrors). Docs-only PRs (`*.md`, `docs/`, `LICENSE`) skip Rust jobs, cross-platform builds no longer wait for the test job, and `cargo audit` plus `cargo deny` run on dependency PRs, `main`, and weekly.
 
 ## [0.7.0] - 2026-10-18
 
