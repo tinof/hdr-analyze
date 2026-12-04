@@ -81,15 +81,27 @@ From the eight Profile 7 FEL test cuts and one MEL title, all frames unless stat
 - Chroma mapping: one piece, order-3 MMR, constant near -0.145 (normalised).
 - NLQ: linear dead zone, offset 512, slope 2^-12, threshold 0, `vdr_in_max` 0.125. One EL step is
   about 0.25 10-bit codes; the residual range is about ±128 10-bit codes.
-- A non-zero EL code is reconstructed at the middle of its step. With `r` the code minus the offset,
-  the residual is `sign(r) × (|r| − 0.5) × 0.25` codes at these parameters, so `r = ±1` gives ±0.125
-  and `r = +2` gives +0.375. Read from two composers on 2026-12-04: DoViBaker `ab31fed`
-  (`DoViBaker/DoViProcessor.cpp:442-451`, `rr <<= 1; rr -= sign`) and AetherEngine `9a7808b5`
-  (`DoviResidualSurvey.inverseNlq`, `2 × |r| − 1`).
+- A non-zero EL code is dequantised at the middle of its step. With `r` the code minus the offset,
+  the residual before rounding is `sign(r) × (|r| − 0.5) × 0.25` codes at these parameters, so
+  `r = ±1` is ±0.125 and `r = +2` is +0.375. Two composers, read on 2026-12-04, form the same
+  `2 × |r| − 1` and round it differently into the 12-bit signal:
+  - DoViBaker `ab31fed` (`DoViBaker/DoViProcessor.cpp`, `nonLinearInverseQuantization` and
+    `signalReconstruction`) adds the residual to a 16-bit prediction and rounds the sum half up.
+    On an integer prediction `r = +1` and `+2` add 1 and 2 codes at 12 bits; `r = −1` and `−2`
+    add 0 and −1.
+  - AetherEngine `9a7808b5` (`DoviResidualSurvey.inverseNlq`) cuts the size to whole 12-bit
+    codes first: `r = ±1` adds 0 and `r = ±2` adds ±1. Its test `FelCurveTests.swift` pins 513 to
+    0 and 514 to 1.
+
+  Which rounding the specification means is for the reference reconstruction of section 6 to
+  settle.
 - FEL can end inside a file. One sampled retail title is FEL for its first 138.6 s and MEL at every
   point sampled after that (2026-11-29). So a file must be classified from all of its RPUs.
-  `rpu_check::classify_rpu_format` reads only the first RPU. It refuses that file as FEL. A file
-  that starts as MEL and turns FEL later would take the MEL path (read from the code, not tested).
+  `mkvdovi` does not do that. For a Profile 7 record, `metadata/format.rs` `probe_rpu_kind`
+  classifies the first RPU of a 20 s window that starts at 60 s (`rpu_check::extract_rpu_sample`,
+  `ffmpeg -ss 60 -t 20`), or the first RPU of the file when that window cannot be cut. That title
+  is refused as FEL because 60 s lies inside its FEL part. A file whose FEL ends before 60 s, or
+  starts after that window, would take the MEL path (read from the code, not tested).
 - Share of frames whose luma mapping is the identity: 0% to 53% on the seven cuts with a real
   mapping, 100% on the control cut. So on many frames the BL and the reconstruction differ in level
   before any residual is added.
@@ -112,11 +124,11 @@ Titles A, B and C of this section are FEL titles. They are not the titles A and 
 
 Method: `dovi_tool` 2.3.4 `demux` and `export`, both layers decoded with FFmpeg, up to 3 frames per
 slice. The EL was enlarged 2x by sample repetition (not Annex B), and one EL step was taken as 0.25
-codes. That leaves out the half step of the reconstruction rule above, so every non-zero sample is
-0.125 codes too large. Each RMS value in the table is therefore within 0.125 codes of its exact
-value, and title A's offset of "about +0.5" is up to 0.125 too high. The table was not measured
-again; the explained shares were not recomputed. The reconstruction is the authored luma curve plus
-the residual. The bound is the best free
+codes. That leaves out the half step of the rule above, so every non-zero sample is 0.125 codes
+too large in size. Every RMS and every mean of this subsection, the bullets included, is therefore
+within 0.125 codes of the value before rounding, and within 0.25 of what either composer above
+gives. Nothing was measured again, and the explained shares were not recomputed. The
+reconstruction is the authored luma curve plus the residual. The bound is the best free
 function of the BL value per frame. On this reconstruction an 8-piece curve scores the same or worse.
 Each table cell is the minimum to maximum over slices of a mean of up to 3 frames. The explained
 share is scored on blocks that were held out of the fit; the RMS rows are in-sample.
@@ -157,9 +169,10 @@ share is scored on blocks that were held out of the fit; the RMS rows are in-sam
 
 ### A title whose FEL is a constant plus texture (2026-12-04, title C)
 
-Two episodes of one retail series, in 10-bit codes, with the exact reconstruction rule. Same kind
-of screening as above: 16 MB slices at 8 points per episode, 3 frames per slice, 48 frames in all.
-It uses no reference reconstruction and passes no gate of section 7.
+Two episodes of one retail series, in 10-bit codes. The residual is the value before rounding,
+with its half step (the NLQ bullet above). Same kind of screening as above: 16 MB slices at 8
+points per episode, 3 frames per slice, 48 frames in all. It uses no reference reconstruction and
+passes no gate of section 7.
 
 Method: the residual is measured on the EL's own 1920x1080 grid (960x540 for chroma), so nothing
 is enlarged. The BL is averaged down to that grid. "After a constant" removes the frame mean. "After
@@ -195,16 +208,19 @@ freedom than one MMR piece of an 8.1 RPU has. Ranges are over single frames.
   small, and it differs between samples with the same BL values. Only a composition of both
   layers at playback can show it, which is outside this document's scope (section 2).
 - The constant looks like a rounding offset, not a grade. It is nearly the same on all three
-  components and on every frame. The most common luma code is `r = +2` (58% and 46% of the samples
-  of the two episodes), which reconstructs to +0.375 codes, or 1.5 codes at 12 bits. That is the
-  mean distance between a 12-bit value and the same value cut to 10 bits. The mean is +0.38 to
-  +0.53 in each of five BL luma bands, the band below code 68 included (3,327 and 7,770 samples).
-  No frame with pure black was sampled.
+  components and on every frame. The mean is +0.38 to +0.53 in each of five BL luma bands, the
+  band below code 68 included (3,327 and 7,770 samples). No frame with pure black was sampled.
+  The most common luma code is `r = +2` (58% and 45% of the samples of the two episodes).
+- The size of the constant depends on the rounding. Over all sampled frames of an episode, from a
+  histogram cut at ±16 steps, the luma mean is +0.42 and +0.43 before rounding. With DoViBaker's
+  rounding it is +0.54 and +0.55, with AetherEngine's +0.31 and +0.33. Before rounding, `r = +2`
+  is 1.5 codes at 12 bits, the mean distance between a 12-bit value and the same value cut to 10
+  bits. That match does not hold under either composer's rounding.
 - The texture is partly stable in time. The correlation of the luma residual with the next frame's
   is 0.00 to 0.62 per frame.
 - The EL is a small stream, 1.1 to 6.6 Mbit/s. Encoding the decoded EL again as 8-bit H.264
   (x264, one reference frame, no B-frames) takes more bits and loses texture: 5 to 23 Mbit/s at
-  CRF 20 with an error of 0.17 to 0.39 codes RMS, and 47 to 180 Mbit/s lossless.
+  CRF 20 with an error of 0.16 to 0.39 codes RMS, and 47 to 180 Mbit/s lossless.
 - Limits:
   - Frame alignment is not shown. The correlation between BL edge strength and residual size is
     0.19 to 0.47 at shift 0 and similar at shifts of one and two frames (the largest lead over
@@ -267,8 +283,9 @@ from the BL to the reference reconstruction.
   carried most of it. The share of the residual that a function of the BL value explains is what
   separated the two titles.
 - On title C a refit can carry the constant offset and nothing else: a 22-term fit over all three
-  BL components gained at most 0.027 codes over a constant (section 4). The constant is about 0.4
-  codes and looks like a rounding offset, so carrying it is a choice, not a gain that was shown.
+  BL components gained at most 0.027 codes over a constant (section 4). The constant is about 0.3
+  to 0.55 codes, depending on the rounding, and looks like a rounding offset. Carrying it is a
+  choice, not a gain that was shown.
 - Measure first: explained variance of the refit over (b), before and after coefficient
   quantisation.
 - Device risk: as (b), plus fitted coefficients outside what authored streams use.
@@ -281,7 +298,8 @@ L1 distance from (a). This changes no output and is useful with any of a to c.
 
 The three sampled titles suggest what separates them (section 4): whether the mapping is the
 identity, the constant part of the residual, and the share a function of the BL values explains.
-The report must read every RPU, because FEL can end inside a file.
+FEL can end inside a file (section 4), so a report built from one sampled RPU would misdescribe
+such a file.
 
 ## 6. What must exist first
 
