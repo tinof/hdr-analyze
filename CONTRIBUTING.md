@@ -222,11 +222,10 @@ To inspect the final Dolby Vision MKV file:
 
 2. **Update documentation** if needed (README.md, CHANGELOG.md)
 
-3. **Write a clear pull request description**:
-   - What changes were made
-   - Why the changes were necessary
-   - How to test the changes
-   - Any breaking changes or migration notes
+3. **Write a clear pull request title and description**:
+   - **Title:** Lead with the plain-English user outcome (for example, `perf(mkvdovi): inject Dolby Vision RPU in process` instead of internal filenames). Omit internal roadmap IDs like `(E20.1)` from titles; put `Roadmap-Step: E20.1` in the PR body trailer instead.
+   - **Opening sentence:** State what changes for a user before diving into internal files or implementation details.
+   - Include why the change was needed, how it was tested, and any breaking changes or migration notes.
 
 4. **Link related issues** in the PR description
 
