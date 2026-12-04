@@ -35,7 +35,7 @@ review-surfaces: exec github
 
 - `clippy-cuda`: `cargo clippy -p hdr_analyzer_mvp --all-targets --features cuda -- -D warnings`; paths `'Cargo.toml'` `'Cargo.lock'` `'hdr_analyzer_mvp/Cargo.toml'` `'dovi84_composer/Cargo.toml'` `'.cargo/config.toml'` `'rust-toolchain.toml'` `'hdr_analyzer_mvp/src/analysis/'` `'hdr_analyzer_mvp/src/ffmpeg_io.rs'` `'hdr_analyzer_mvp/src/ffmpeg_io/'` `'hdr_analyzer_mvp/src/pipeline.rs'` `'hdr_analyzer_mvp/src/pipeline/'` `'hdr_analyzer_mvp/src/cli.rs'` `'hdr_analyzer_mvp/src/cli/'` `'hdr_analyzer_mvp/src/crop.rs'` `'hdr_analyzer_mvp/src/crop/'` `'hdr_analyzer_mvp/src/pq_hist_dump.rs'` `'hdr_analyzer_mvp/src/pq_hist_dump/'` `'dovi84_composer/src/'` `'scripts/cuda-parity.sh'` `'hdr_analyzer_mvp/tests/cuda_parity.rs'` `'hdr_analyzer_mvp/tests/pq_hist_dump.rs'`; where `local`.
 - `cuda-parity`: `scripts/cuda-parity.sh`; paths `'Cargo.toml'` `'Cargo.lock'` `'hdr_analyzer_mvp/Cargo.toml'` `'dovi84_composer/Cargo.toml'` `'.cargo/config.toml'` `'rust-toolchain.toml'` `'hdr_analyzer_mvp/src/analysis/'` `'hdr_analyzer_mvp/src/ffmpeg_io.rs'` `'hdr_analyzer_mvp/src/ffmpeg_io/'` `'hdr_analyzer_mvp/src/pipeline.rs'` `'hdr_analyzer_mvp/src/pipeline/'` `'hdr_analyzer_mvp/src/cli.rs'` `'hdr_analyzer_mvp/src/cli/'` `'hdr_analyzer_mvp/src/crop.rs'` `'hdr_analyzer_mvp/src/crop/'` `'hdr_analyzer_mvp/src/pq_hist_dump.rs'` `'hdr_analyzer_mvp/src/pq_hist_dump/'` `'dovi84_composer/src/'` `'scripts/cuda-parity.sh'` `'hdr_analyzer_mvp/tests/cuda_parity.rs'` `'hdr_analyzer_mvp/tests/pq_hist_dump.rs'`; where `probe:gpu`.
-- `l1-regression`: `scripts/ci/l1-regression-gate.sh`; paths `'Cargo.toml'` `'Cargo.lock'` `'hdr_analyzer_mvp/Cargo.toml'` `'dovi84_composer/Cargo.toml'` `'.cargo/config.toml'` `'rust-toolchain.toml'` `'hdr_analyzer_mvp/src/'` `'dovi84_composer/src/'` `'tools/l1_diff/'` `'scripts/ci/l1-regression-gate.sh'`; where `local`.
+- `l1-regression`: `scripts/ci/l1-regression-gate.sh`; paths `'Cargo.toml'` `'Cargo.lock'` `'hdr_analyzer_mvp/Cargo.toml'` `'dovi84_composer/Cargo.toml'` `'.cargo/config.toml'` `'rust-toolchain.toml'` `'hdr_analyzer_mvp/src/'` `'dovi84_composer/src/'` `'tools/l1_diff/'` `'scripts/ci/l1-regression-gate.sh'` `'scripts/corpus/make_highlight_pair.py'`; where `local`.
 - `tool:compare_baseline`: `cargo fmt --manifest-path tools/compare_baseline/Cargo.toml -- --check && cargo clippy --manifest-path tools/compare_baseline/Cargo.toml --all-targets -- -D warnings && cargo test --manifest-path tools/compare_baseline/Cargo.toml`; paths `'tools/compare_baseline/*.rs'` `'tools/compare_baseline/*Cargo.toml'` `'tools/compare_baseline/*Cargo.lock'`; where `local`.
 - `tool:display_sim`: `scripts/build-libplacebo.sh >/dev/null && cargo fmt --manifest-path tools/display_sim/Cargo.toml -- --check && cargo clippy --locked --manifest-path tools/display_sim/Cargo.toml --all-targets -- -D warnings && cargo test --locked --manifest-path tools/display_sim/Cargo.toml`; paths `'tools/display_sim/*.rs'` `'tools/display_sim/*.c'` `'tools/display_sim/*Cargo.toml'` `'tools/display_sim/*Cargo.lock'` `'scripts/build-libplacebo.sh'`; where `local`.
 - `tool:fit_hlg_composer`: `cargo fmt --manifest-path tools/fit_hlg_composer/Cargo.toml -- --check && cargo clippy --manifest-path tools/fit_hlg_composer/Cargo.toml --all-targets -- -D warnings && cargo test --manifest-path tools/fit_hlg_composer/Cargo.toml`; paths `'tools/fit_hlg_composer/*.rs'` `'tools/fit_hlg_composer/*Cargo.toml'` `'tools/fit_hlg_composer/*Cargo.lock'`; where `local`.
@@ -62,6 +62,7 @@ tools/l1_diff/**
 tools/display_sim/**
 scripts/build-libplacebo.sh
 scripts/ci/l1-regression-gate.sh
+scripts/corpus/make_highlight_pair.py
 scripts/cuda-parity.sh
 hdr_analyzer_mvp/tests/cuda_parity.rs
 mkvdovi/src/metadata.rs
@@ -78,7 +79,8 @@ dovi_rpu_builder/src/**
 ```
 
 The build inputs can change measured output without a code change. The analyzer, the composer, `l1_diff` and
-the two gate scripts decide the L1 output, CPU/CUDA bit identity and how L1 is scored. The mkvdovi modules
+the two gate scripts decide the L1 output, CPU/CUDA bit identity and how L1 is scored; the L1 gate paints
+its highlight case with `scripts/corpus/make_highlight_pair.py`, so a change there moves its references. The mkvdovi modules
 hold the cross-binary contracts (L1 sidecar, `--help` probes, `+cuda` probe) and the `resume_settings`
 fingerprint; `inject` (the in-process RPU injector, owner decision 2026-11-27) writes the delivered bitstream in place of `dovi_tool inject-rpu`; `dovi_rpu_builder` defines mkvdovi's `extra.json` (which resume compares) and the RPUs the NuvioTV
 fork delivers. `tools/display_sim` reads the analyzer's PQ histogram dump (`pq_hist_dump`) and reports through

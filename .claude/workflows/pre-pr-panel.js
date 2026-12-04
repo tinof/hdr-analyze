@@ -36,7 +36,7 @@ const BUILD = /^Cargo\.(toml|lock)$|^hdr_analyzer_mvp\/Cargo\.toml$|^dovi84_comp
 const cuda = any(BUILD) || any(/^hdr_analyzer_mvp\/src\/(analysis\/|(ffmpeg_io|pipeline|cli|crop|pq_hist_dump)(\.rs$|\/))|^dovi84_composer\/src\/|^scripts\/cuda-parity\.sh$|^hdr_analyzer_mvp\/tests\/(cuda_parity|pq_hist_dump)\.rs$/)
 if (cuda) { gates.add('clippy-cuda'); gates.add('cuda-parity') }
 // Measurement change: anything that can move the analyzer's L1 output or how it is scored.
-const measurement = any(BUILD) || any(/^hdr_analyzer_mvp\/src\/|^dovi84_composer\/src\/|^tools\/l1_diff\/|^scripts\/ci\/l1-regression-gate\.sh$/)
+const measurement = any(BUILD) || any(/^hdr_analyzer_mvp\/src\/|^dovi84_composer\/src\/|^tools\/l1_diff\/|^scripts\/ci\/l1-regression-gate\.sh$|^scripts\/corpus\/make_highlight_pair\.py$/)
 if (measurement) gates.add('l1-regression')
 for (const f of files) {
   const m = /^tools\/([^/]+)\/(.+)$/.exec(f)
