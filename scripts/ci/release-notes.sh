@@ -1,13 +1,27 @@
 #!/usr/bin/env bash
-# Print the GitHub release notes for a tag: a fixed header (downloads, verification,
-# prerequisites, upgrade notes) followed by the tag's CHANGELOG.md section.
+# Print the GitHub release title or notes for a tag from CHANGELOG.md.
 #
-# Usage: scripts/ci/release-notes.sh vX.Y.Z[-rc.N]
-# Environment: GITHUB_REPOSITORY (default tinof/hdr-analyze), RUSTC_VERSION (optional,
-# the `rustc --version` line the binaries were built with).
+# Usage:
+#   scripts/ci/release-notes.sh [--title] vX.Y.Z[-rc.N]
+#
+# Modes:
+#   default   Print Markdown release notes: Highlights and Upgrade notes from CHANGELOG.md first,
+#             then a compact Download/Install section, then the detailed changes.
+#   --title   Print the GitHub release title: "$TAG - <headline>" when the tag's CHANGELOG section
+#             has a `<!-- release-headline: ... -->` comment, else "HDR-Analyze Suite $TAG".
+#
+# Environment:
+#   GITHUB_REPOSITORY  default tinof/hdr-analyze
+#   RUSTC_VERSION      optional, appended as a footer line in notes mode
 set -euo pipefail
 
-tag=${1:?usage: $0 vX.Y.Z[-rc.N]}
+mode=notes
+if [[ ${1:-} == --title ]]; then
+    mode=title
+    shift
+fi
+
+tag=${1:?usage: $0 [--title] vX.Y.Z[-rc.N]}
 cd "$(dirname "$0")/../.."
 
 if [[ ! $tag =~ ^v([0-9]+\.[0-9]+\.[0-9]+)(-rc\.[0-9]+)?$ ]]; then
@@ -17,17 +31,55 @@ fi
 base=${BASH_REMATCH[1]}
 repo=${GITHUB_REPOSITORY:-tinof/hdr-analyze}
 
-# Relative links in CHANGELOG.md (docs/X.md) would resolve against the release page; point them
-# at the tagged tree instead.
-section=$(awk -v hdr="## [$base]" '
+# Extract the section for this base version, rewriting relative doc links to tagged GitHub URLs.
+raw_section=$(awk -v hdr="## [$base]" '
     index($0, hdr) == 1 { on = 1; next }
     on && /^## \[/ { exit }
-    on { print }' CHANGELOG.md |
-    sed -E "s#\]\((docs/|scripts/|tools/|[A-Za-z_]+\.md)#](https://github.com/$repo/blob/$tag/\1#g")
-if [[ -z ${section//[[:space:]]/} ]]; then
+    on { print }' CHANGELOG.md)
+if [[ -z ${raw_section//[[:space:]]/} ]]; then
     echo "error: CHANGELOG.md has no section '## [$base]'" >&2
     exit 1
 fi
+
+headline=$(printf '%s\n' "$raw_section" | sed -n 's/^[[:space:]]*<!--[[:space:]]*release-headline:[[:space:]]*\(.*[^[:space:]]\)[[:space:]]*-->[[:space:]]*$/\1/p' | head -n 1)
+
+if [[ $mode == title ]]; then
+    if [[ -n $headline ]]; then
+        printf '%s - %s\n' "$tag" "$headline"
+    else
+        printf 'HDR-Analyze Suite %s\n' "$tag"
+    fi
+    exit 0
+fi
+
+# Strip the headline comment and rewrite relative links to tagged GitHub blob URLs.
+section=$(printf '%s\n' "$raw_section" |
+    sed -E '/^[[:space:]]*<!--[[:space:]]*release-headline:.*-->[[:space:]]*$/d' |
+    sed -E "s#\]\((docs/|scripts/|tools/|[A-Za-z_]+\.md)#](https://github.com/$repo/blob/$tag/\1#g")
+
+# Split the section into summary (intro, Highlights, Upgrade notes) and detailed subsections
+# (Added, Changed, Fixed, Removed, Developer and internal, etc.).
+summary=$(printf '%s\n' "$section" | awk '
+    BEGIN { keep = 1 }
+    /^### / {
+        if ($0 == "### Highlights" || $0 == "### Upgrade notes") {
+            keep = 1
+        } else {
+            keep = 0
+        }
+    }
+    keep { print }')
+
+details=$(printf '%s\n' "$section" | awk '
+    BEGIN { keep = 0 }
+    /^### / {
+        if ($0 == "### Highlights" || $0 == "### Upgrade notes") {
+            keep = 0
+        } else {
+            keep = 1
+        }
+    }
+    keep { print }')
 
 if [[ $tag == *-* ]]; then
     cat <<EOF
@@ -37,57 +89,59 @@ if [[ $tag == *-* ]]; then
 EOF
 fi
 
+if [[ -n $headline ]]; then
+    printf '## HDR-Analyze %s - %s\n' "$tag" "$headline"
+else
+    printf '## HDR-Analyze Suite %s\n' "$tag"
+fi
+
+if [[ -n ${summary//[[:space:]]/} ]]; then
+    printf '%s\n' "$summary"
+fi
+
 cat <<EOF
-## HDR-Analyze Suite $tag
 
-| Tool | Description |
-|------|-------------|
-| \`hdr_analyzer_mvp\` | HDR10/HLG frame analyzer and measurement generator |
-| \`mkvdovi\` | HDR10/HDR10+ to Profile 8.1 and HLG to Profile 8.4 converter (CM v4.0 metadata) |
-| \`verifier\` | madVR measurement file verification utility |
+### Download and install
 
-### Download
-
-| Platform | Archive |
-|----------|---------|
-| Windows (x64) | \`hdr-analyze-$tag-x86_64-pc-windows-msvc.zip\` |
-| macOS (Apple Silicon) | \`hdr-analyze-$tag-aarch64-apple-darwin.tar.gz\` |
-| macOS (Intel) | \`hdr-analyze-$tag-x86_64-apple-darwin.tar.gz\` |
-| Linux (x64) | \`hdr-analyze-$tag-x86_64-unknown-linux-gnu.tar.gz\` |
-| Linux (ARM64) | \`hdr-analyze-$tag-aarch64-unknown-linux-gnu.tar.gz\` |
-
-Linux/macOS one-line install of the latest stable release:
+Linux and macOS (installs the latest stable release):
 
 \`\`\`bash
 curl -fsSL https://github.com/$repo/releases/latest/download/install.sh | bash
 \`\`\`
 
-Windows: extract the zip and keep the FFmpeg DLLs next to the \`.exe\` files. \`install.ps1\` is
-attached but not yet tested on Windows.
+Windows: extract the zip below and keep the bundled FFmpeg DLLs next to the \`.exe\` files. \`install.ps1\` is attached but not yet tested on Windows.
 
-**Verify a download:** \`sha256sum -c SHA256SUMS --ignore-missing\`, and check that GitHub Actions
-built it from this repository: \`gh attestation verify <archive> -R $repo\`.
+| Platform | Archive | GPU analysis |
+|----------|---------|--------------|
+| Windows (x64) | \`hdr-analyze-$tag-x86_64-pc-windows-msvc.zip\` | NVIDIA CUDA (R560+ driver) or CPU |
+| macOS (Apple Silicon) | \`hdr-analyze-$tag-aarch64-apple-darwin.tar.gz\` | CPU |
+| macOS (Intel) | \`hdr-analyze-$tag-x86_64-apple-darwin.tar.gz\` | CPU |
+| Linux (x64) | \`hdr-analyze-$tag-x86_64-unknown-linux-gnu.tar.gz\` | NVIDIA CUDA (R560+ driver) or CPU |
+| Linux (ARM64) | \`hdr-analyze-$tag-aarch64-unknown-linux-gnu.tar.gz\` | CPU |
 
-### Prerequisites
+Requires \`ffmpeg\`, \`mkvmerge\`, \`dovi_tool\` 2.3.2+ (2.3.4+ recommended), and \`mediainfo\` or \`ffprobe\` on \`PATH\` (\`hdr10plus_tool\` for HDR10+).
 
-- **FFmpeg** in PATH (the Windows zip bundles the LGPL FFmpeg libraries the analyzer links
-  against; \`mkvdovi\` still calls the \`ffmpeg\` command-line tool).
-- **mkvdovi** also needs \`mkvmerge\`, \`dovi_tool\` 2.3.2 or newer (2.3.4+ recommended), and
-  \`hdr10plus_tool\` for HDR10+ sources. HDR10+ sources also run the bundled \`hdr_analyzer_mvp\`.
-- Release binaries analyze on the CPU. GPU analysis needs a build with \`--features cuda\`.
+<details>
+<summary>Included tools, checksum verification, and upgrade checklist</summary>
 
-### Upgrading
+| Tool | Role |
+|------|------|
+| \`mkvdovi\` | Converts HDR10/HDR10+ to Profile 8.1 and HLG to Profile 8.4 (CM v4.0), inspects RPUs, writes playback manifests |
+| \`hdr_analyzer_mvp\` | Analyzes HDR10 and HLG frames and generates L1 measurements (CPU or NVIDIA CUDA) |
+| \`verifier\` | Verifies madVR measurement files |
 
-- **Replace all three binaries together.** \`mkvdovi\` checks the analyzer's version and \`--help\`
-  text, and the L1 sidecar format it writes.
-- **Finish running conversions before you upgrade.** A \`mkvdovi_temp_*\` directory left by another
-  version (0.4.0 or later) is not resumed; the conversion starts again. A directory from an older
-  version is resumed with a warning: delete it or pass \`--no-resume\`.
+- **Verify a download:** \`sha256sum -c SHA256SUMS --ignore-missing\`, and verify GitHub Actions provenance with \`gh attestation verify <archive> -R $repo\`.
+- **GPU fallback:** Linux x64 and Windows x64 archives ship with CUDA support compiled in (driver R560 or newer, no CUDA toolkit required) and fall back to CPU automatically when no NVIDIA GPU is available.
+- **Replace all three binaries together:** \`mkvdovi\` checks the analyzer's version, \`--help\` capabilities, and L1 sidecar format.
+- **Finish running conversions before upgrading:** a \`mkvdovi_temp_*\` directory from another version (0.4.0 or later) starts fresh instead of resuming. A directory from an older version is resumed with a warning: delete it or pass \`--no-resume\`.
 
-## Changes in $base
-$section
+</details>
 EOF
 
+if [[ -n ${details//[[:space:]]/} ]]; then
+    printf '\n## Detailed changes in %s\n\n%s\n' "$base" "$details"
+fi
+
 if [[ -n ${RUSTC_VERSION:-} ]]; then
-    printf "\n---\n\nBuilt with \`%s\`.\n" "$RUSTC_VERSION"
+    printf '\n---\n\nBuilt with `%s`.\n' "$RUSTC_VERSION"
 fi

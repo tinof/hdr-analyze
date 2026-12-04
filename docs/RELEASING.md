@@ -85,9 +85,14 @@ plan current, so the decision is made per step, not afterwards.
 
 ## Checklist
 
-1. **CHANGELOG.** Merge `[Unreleased]` into one heading per kind (`Added`, `Changed`, `Fixed`,
-   `Removed`). Put an **Upgrade notes** list at the top: the Breaking items, and anything users must
-   do. Rename `[Unreleased]` to `## [X.Y.Z] - YYYY-MM-DD` and add a new empty `## [Unreleased]`.
+1. **CHANGELOG.** Merge `[Unreleased]` into one heading per kind (`Highlights`, `Upgrade notes`,
+   `Added`, `Changed`, `Fixed`, `Removed`, and optionally `Developer and internal` for unshipped
+   `tools/*` work). Add a `<!-- release-headline: <2-3 plain-English highlights> -->` comment right
+   below `## [X.Y.Z] - YYYY-MM-DD`; `scripts/ci/release-notes.sh --title` uses it for the GitHub
+   release title. Write `### Highlights` as 3 to 5 short plain-English bullets explaining why a user
+   would upgrade, keep `### Upgrade notes` short and action-oriented, and open each detailed bullet
+   with a bold user-outcome sentence (no raw `ROADMAP` step IDs in user-facing prose). Rename
+   `[Unreleased]` to `## [X.Y.Z] - YYYY-MM-DD` and add a new empty `## [Unreleased]`.
 2. **Versions.** Set `version` in `hdr_analyzer_mvp`, `mkvdovi`, `verifier`, `dovi84_composer` and
    `dovi_rpu_builder` (with the `-rc.N` suffix for a candidate), then `cargo build` to update
    `Cargo.lock`. Also set "Current version" in `README.md` and `version` in `CITATION.cff`, and
@@ -131,8 +136,10 @@ steps 4 to 6 for `vX.Y.Z`: the final-version commit needs its own dry run. A fix
   FFV1 PQ clip must fall back to CPU analysis on the driverless runner (`analysis.gpu == false`).
   The runners have no GPU, so GPU analysis itself is tested on the CUDA host before an rc.
 - **publish**: writes `SHA256SUMS`, attests build provenance (`actions/attest`, pinned by SHA), creates the
-  release as a draft with every asset, then publishes it. The notes are a fixed header plus the
-  CHANGELOG section (`scripts/ci/release-notes.sh`).
+  release as a draft with every asset, then publishes it. The release title comes from
+  `scripts/ci/release-notes.sh --title` (using the `release-headline` comment in `CHANGELOG.md` if
+  present, else `HDR-Analyze Suite $TAG`), and the body puts `Highlights` and `Upgrade notes` above
+  a compact install block and the detailed changes (`scripts/ci/release-notes.sh`).
 
 A pull request that changes the release workflow, its scripts, `.cargo/config.toml` or
 `rust-toolchain.toml` runs everything except publishing, for the version in the manifests (a dry

@@ -26,7 +26,7 @@ the Next up block (promotes it, or writes a Reassess line).
 |--------------------|---------------|
 | Any step of a roadmap item | Nothing: `/ship:land` step 10 closes the step. Fix only text in `ROADMAP.md` that the diff makes wrong (a path, a flag, a line reference), not the step line, Status or Next up. |
 | The step's full story, measurements, numbers | Nothing in `docs/ROADMAP_LOG.md`: `/ship:land` step 10 writes the step's entry. Name the evidence in your output so the caller can put it in the PR body. |
-| User-visible behavior, flags, defaults, refusals | `CHANGELOG.md` `[Unreleased]`, in the section style already used there. |
+| User-visible behavior, flags, defaults, refusals | `CHANGELOG.md` `[Unreleased]`: open each bullet with a bold plain-English user outcome sentence, omit raw `ROADMAP` IDs from user-facing prose, and place unshipped `tools/*` work under `### Developer and internal`. |
 | A fact `README.md` states: a capability, an install step, a required tool, a Compatibility row, a headline number, a limitation | `README.md`, by the **README** rule below. |
 | A CLI flag or its help text | `docs/CLI_REFERENCE.md`; compare with the `--help` text the caller passes, built from HEAD; without it, list the comparison as a gap. |
 | What inputs are accepted, refused or converted | `docs/FORMAT_COMPATIBILITY.md`. |
@@ -75,10 +75,15 @@ the Next up block (promotes it, or writes a Reassess line).
   Wrap prose at about 100 columns; no line over 200 characters.
 - **Easy to read.** Every sentence you write or change holds one idea in at most 25 words. Explain
   a term or an acronym where a doc first uses it, or link the doc that does. A table cell holds a
-  value or a short phrase, not a sentence. No emoji, and no bold label to open a new prose bullet.
+  value or a short phrase, not a sentence. No emoji, and no bold label to open a new prose bullet
+  (exception: `CHANGELOG.md` bullets open with a bold user-outcome sentence, and `README.md`
+  Highlights/Known limitations bullets open with bold leads).
   These rules bind the text you write. When you edit an existing list or table, keep its format:
   the bold `**Checked …:**` leads of `ROADMAP.md`, the bold-led rule bullets of `CLAUDE.md` and
   `AGENTS.md`, a table whose cells already hold sentences.
+- **PR titles and housekeeping.** Lead PR titles with the user-visible outcome and omit internal
+  roadmap IDs like `(E20.1)` from titles (keep `Roadmap-Step:` in trailers). Batch non-blocking
+  roadmap notes and review-harness housekeeping instead of opening standalone micro-PRs.
 - Say what changed for a reader, not how the change was made: no session story, attempts or agent
   instructions. State a fact once per doc; fix the existing sentence instead of adding a second.
 - Before you write, read the general AI-writing tells in
