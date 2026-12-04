@@ -60,6 +60,12 @@ const cases = [
     const c = await run({ base: 'origin/main', files: [f], gatesOnly: true })
     check(`gates: ${f} requires cuda-parity and clippy-cuda`, c.requiredGates.includes('cuda-parity') && c.requiredGates.includes('clippy-cuda'))
   }
+  // The L1 gate's highlight case is painted by this generator (WS0.1), so it moves the references.
+  const h = await run({ base: 'origin/main', files: ['scripts/corpus/make_highlight_pair.py'], gatesOnly: true })
+  check('gates: the highlight generator requires l1-regression', h.requiredGates.includes('l1-regression'))
+  check('the highlight generator is high-risk', h.highRisk === true)
+  const r = await run({ base: 'origin/main', files: ['scripts/corpus/other.py'], gatesOnly: true })
+  check('gates: another corpus script does not require l1-regression', !r.requiredGates.includes('l1-regression'))
   const o = await run({ base: 'origin/main', files: ['tools/other/src/x.c'], gatesOnly: true })
   check('gates: a C file of another tool does not require tool:display_sim', !o.requiredGates.includes('tool:display_sim'))
   const d = await run({ base: 'origin/main', files: ['docs/CI.md'], gatesOnly: true })
