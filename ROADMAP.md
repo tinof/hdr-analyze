@@ -53,25 +53,18 @@ confirms the block instead of re-ranking unless something changed (its ready que
 `file:line`) on each examined item lets a later run re-check only what changed since that commit.
 Only IDs inside an owner-list entry's bold lead count as waiting for the owner.
 
-### Next up (checked 2026-12-03 at main@c0902f8)
-<!-- roadmap-next: rev=7 scope=all config=a28435c45caf probes=gpu:ok,corpus:ok ready=c528edc3e6bd -->
+### Next up (checked 2026-12-04 at main@688c99a)
+<!-- roadmap-next: rev=7 scope=all config=a28435c45caf probes=gpu:fail,corpus:fail ready=81cf9894e41c skip=WS8.4 -->
 
-Order: the ready queue as checked before the steering of 2026-12-03. The new Focus cuts v0.10.0
-first, then builds P10.5; the Reassess lines below make the next run rank afresh.
+Ranked on the MacBook, which has neither the GPU nor the corpus: every Focus step (P10.5, P12.2,
+P6.4, WS1.6) needs one of them, and WS8.4 splits the corpus, so it waits for that host too. On the
+WSL host the probes differ and the next run ranks afresh.
 
-1. **P10.5 Decide whether the measured L1 minimum reaches the RPU** (priority 3). Gate: blinded
-   C9 A/B of four cuts: 6 of 8 picks and both showings of 3 cuts. Why: the C9 reacts to L1 min
-   (WS6.11); the agent builds the A/B files, the viewing is the owner's.
-   Branch: `feat/p10-5-l1-min-ab`. Release: none
-2. **P6.4 Warn on HDR Vivid input** (priority 4). Gate: warns on a clip with CUVA T.35 SEI, silent
-   on one without, RPU baselines byte-identical. Branch: `feat/p6-4-hdr-vivid-warning`.
-   Release: patch
-
-**Reassess:** owner-decision (P10.3, PR #171): the owner closed P10.3 with the 100-nit max floor
-kept; priority 3 has only P10.5 left.
-
-**Reassess:** owner-decision (steering 2026-12-03): new Focus; P14 is priority 10; v0.10.0 is
-cut now.
+1. **E1.3 NVRTC compile-only check of `kernels.cu` without a GPU** (priority 12). Gate: E1 gate
+   (3), a CI job that is red on a deliberately broken kernel. Why: the check exists since E12;
+   only the broken-kernel proof is left. Branch: `test/e1-3-nvrtc-broken-kernel`. Release: none
+2. **E3.1 Add `mkvdovi --dry-run`, `--keep-temp` and `--keep-logs`** (priority 12). Gate: the E3
+   item gate. Why: next desk row. Branch: `feat/e3-1-mkvdovi-debug-options`. Release: patch
 
 ### Waiting for the owner
 
@@ -406,13 +399,11 @@ The detailed gap table and validation method live in
 
 ### WS0: L1 scoring tools
 
-- **Status:** Core complete. `tools/l1_diff`, ground-truth tests, the CI L1 gate and the WS0.2
-  retail baseline of the delivered RPU are in [the log](docs/ROADMAP_LOG.md) (2026-10-29,
-  2026-11-09). Open: WS0.1.
+- **Status:** Complete, no step open: the gate is met with the WS0.1 cases in the CI L1 gate
+  ([log](docs/ROADMAP_LOG.md), 2026-12-04); the item stays because E1's gate (1) and
+  `scripts/ci/l1-regression-gate.sh` cite it.
 - **Gate:** the CI L1 gate covers the WS8 synthetic cases (grain on highlights, a flash, a fade, an
   aspect-ratio change), each with committed references (owner, 2026-10-17).
-- [WS0.1][desk] Grow the corpus: the WS8 synthetic cases in the CI L1 gate (this step also covers
-  the former E1 step 1, which had the same gate; feeds WS6). Gate: the item gate. Needs: WS8.1 (code).
 
 ### WS1: grain-robust peak
 
@@ -618,6 +609,9 @@ The detailed gap table and validation method live in
   run outside code), and blocks on failure; it runs only while the host is on. (3) A CI job
   compiles `kernels.cu` with NVRTC from the pip `nvidia-cuda-nvrtc` wheel, without a GPU, and is
   red on a deliberately broken kernel.
+- **Checked 2026-12-04 @688c99a:** CI's lint job already compiles `kernels.cu` with the pinned
+  NVRTC 12.6.77 wheel and no GPU (`.github/workflows/ci.yml:73-78`, `scripts/gen-kernels-ptx.sh
+  --check`, exit 1 on a compile error); E1.3 has only the broken-kernel proof left.
 - [E1.2][gpu] A self-hosted GPU runner for `scripts/cuda-parity.sh`, now a prerequisite because the
   main analysis path is untested in hosted CI. Gate: the item's gate (2).
 - [E1.3][desk] Spike: an NVRTC compile-only check of `kernels.cu` without a GPU. Gate: the item's

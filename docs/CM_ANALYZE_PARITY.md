@@ -236,7 +236,8 @@ The core validation foundation is shipped:
   L1, and licensed `cm_analyze` output on identical pixels.
 
 A small numerical L1 regression runs in CI: `scripts/ci/l1-regression-gate.sh` analyzes a
-generated six-shot clip (`tools/l1_diff/corpus`, PQ and HLG) and scores it with `l1_diff` limits
+generated six-shot clip (`tools/l1_diff/corpus`, PQ and HLG), an aspect-ratio change and a
+grainy-highlight clip, and scores them with `l1_diff` limits
 against committed references. The references are the analyzer's own earlier output, so the gate
 detects change; it does not measure accuracy. `tools/l1_diff` and `tools/compare_baseline` stay
 excluded from the workspace, so `cargo test --workspace` does not execute either utility; the CI

@@ -6,6 +6,33 @@ detail that used to sit inside the roadmap items. `ROADMAP.md` keeps the open wo
 
 ## Progress log
 
+### 2026-12-04: WS0.1 Grow the corpus: the WS8 synthetic cases in the CI L1 gate (PR #176)
+
+Step text:
+
+- [WS0.1][desk] Grow the corpus: the WS8 synthetic cases in the CI L1 gate (this step also covers
+  the former E1 step 1, which had the same gate; feeds WS6). Gate: the item gate (the CI L1 gate
+  covers the WS8 synthetic cases (grain on highlights, a flash, a fade, an aspect-ratio change),
+  each with committed references). Needs: WS8.1 (code).
+
+Evidence:
+
+- `scripts/ci/l1-regression-gate.sh` runs four cases from `tools/l1_diff/corpus/make_corpus.py
+  --case`: the six-shot clip as PQ and HLG (fade-in shot 4, one-frame flash shot 5; its bytes and
+  references unchanged, `scripts/cuda-parity.sh` still pins its 242 frames), `aspect` (a 2.39:1 then
+  a 1.85:1 letterbox, PQ) and `highlight` (the WS8.1 highlights of
+  `scripts/corpus/make_highlight_pair.py` on grainy grey, PQ). New references:
+  `tools/l1_diff/corpus/{aspect,highlight}.{reference.csv,scenes.txt}`.
+- Aspect clip: 2 crop modes, modal support 4/7, the union 320x172 committed, so a modal-only vote,
+  the union and a detector that finds no bars give different L1. Scene cuts: pq 5/5, hlg 5/5,
+  aspect 1/1, highlight 0/0. Highlight peaks span 3496 to 3538 codes.
+- The gate passes in check mode; an aspect reference shifted by 3 codes fails it (bias -1.68, error
+  3.00). Contract gate (fmt, clippy, `scripts/ci/test-gate.sh`) passed; CI on PR #176.
+
+Resolution: the WS0 gate is met. Open for the owner: `scripts/corpus/make_highlight_pair.py` is not
+in the local `l1-regression` trigger paths (`.claude/workflow.md`, `pre-pr-panel.js`); CI runs the
+gate on every code PR.
+
 ### 2026-12-03: P10.3 Decide whether to write L1 in-process (PR #171)
 
 Step text:
