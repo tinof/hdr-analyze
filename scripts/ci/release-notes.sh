@@ -133,7 +133,7 @@ Requires \`ffmpeg\`, \`mkvmerge\`, \`dovi_tool\` 2.3.2+ (2.3.4+ recommended), an
 - **Verify a download:** \`sha256sum -c SHA256SUMS --ignore-missing\`, and verify GitHub Actions provenance with \`gh attestation verify <archive> -R $repo\`.
 - **GPU fallback:** Linux x64 and Windows x64 archives ship with CUDA support compiled in (driver R560 or newer, no CUDA toolkit required) and fall back to CPU automatically when no NVIDIA GPU is available.
 - **Replace all three binaries together:** \`mkvdovi\` checks the analyzer's version, \`--help\` capabilities, and L1 sidecar format.
-- **Finish running conversions before upgrading:** a \`mkvdovi_temp_*\` directory from another version (0.4.0+) starts fresh instead of resuming.
+- **Finish running conversions before upgrading:** a \`mkvdovi_temp_*\` directory from another version (0.4.0 or later) starts fresh instead of resuming. A directory from an older version is resumed with a warning: delete it or pass \`--no-resume\`.
 
 </details>
 EOF
