@@ -79,7 +79,8 @@ dovi_rpu_builder/src/**
 ```
 
 The build inputs can change measured output without a code change. The analyzer, the composer, `l1_diff` and
-the two gate scripts decide the L1 output, CPU/CUDA bit identity and how L1 is scored. The mkvdovi modules
+the two gate scripts decide the L1 output, CPU/CUDA bit identity and how L1 is scored; the L1 gate paints
+its highlight case with `scripts/corpus/make_highlight_pair.py`, so a change there moves its references. The mkvdovi modules
 hold the cross-binary contracts (L1 sidecar, `--help` probes, `+cuda` probe) and the `resume_settings`
 fingerprint; `inject` (the in-process RPU injector, owner decision 2026-11-27) writes the delivered bitstream in place of `dovi_tool inject-rpu`; `dovi_rpu_builder` defines mkvdovi's `extra.json` (which resume compares) and the RPUs the NuvioTV
 fork delivers. `tools/display_sim` reads the analyzer's PQ histogram dump (`pq_hist_dump`) and reports through
