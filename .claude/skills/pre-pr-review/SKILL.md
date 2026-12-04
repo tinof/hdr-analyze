@@ -244,7 +244,7 @@ that list and step 3's list. Do the same after every later fix round, and run th
 | `cuda-parity` | `scripts/cuda-parity.sh` |
 | `l1-regression` | `scripts/ci/l1-regression-gate.sh` (check mode) |
 | `tool:<name>` | `cargo fmt/clippy -D warnings/test --manifest-path tools/<name>/Cargo.toml`; `tool:display_sim` first runs `scripts/build-libplacebo.sh` (libplacebo 7.387.0, about 30 s on the first run) and passes `--locked` to clippy and test |
-| `gemini-harness` | `.claude/workflows/tests/pre-pr-gemini-test.sh` (fake agy; about 1 minute) |
+| `gemini-harness` | `.claude/workflows/tests/pre-pr-gemini-test.sh` (fake agy; about 1 minute). Only where `command -v setsid` passes (Linux); on macOS it cannot run, CI runs it: report it as "left to CI", not as a blocker |
 | `pre-pr-record` | `.claude/skills/pre-pr-review/tests/clear-record-test.sh` (a throwaway repo; seconds) |
 | `reviewer-yield` | `.claude/skills/pre-pr-review/tests/reviewer-yield-test.sh` (hand-made records; seconds) |
 | `rust-check-hook` | `.claude/hooks/tests/rust-check-hold-test.sh` (a throwaway repo and worktrees, stub cargo and rustfmt; seconds) |
