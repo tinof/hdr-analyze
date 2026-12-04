@@ -178,7 +178,9 @@ rerun on the full corpus.
   composed DV picture, which matters for any BL-vs-DV-peak inspection tooling built on top of this
   analyzer. Every measurement on a Profile 7 FEL asset in this document is of the base layer
   alone. No BL+EL composite has been validated, and `mkvdovi` refuses Profile 7 FEL input (see
-  [FEL_PLAN.md](FEL_PLAN.md)).
+  [FEL_PLAN.md](FEL_PLAN.md)). Screening measurements of the FEL residual on three retail titles
+  are in section 4 of that document. Its titles A to C are other titles than titles A and B of
+  section 7 below.
 - **avg_pq comparisons need letterbox handling** (this asset carries varying L5 offsets up to
   320 rows); peak is unaffected by black bars, averages are not.
 
