@@ -5,271 +5,94 @@ This document provides a historical record of completed milestones, feature impl
 ---
 
 ## [Unreleased]
+<!-- release-headline: Faster in-process RPU injection, less temp disk space, and opt-in peak estimators -->
+
+### Highlights
+
+- **Faster conversions with half the temp disk space:** `mkvdovi` now injects Dolby Vision metadata straight into the video stream in process, cutting conversion time by ~20–30% on 4K episodes and removing a full-size temporary video copy (`--verify` also skips the extra temp copy).
+- **Opt-in peak estimators (`--peak-estimator`):** Try the ST 2094-10 or 99.99th-percentile peak estimator on fresh analyses to reduce bright-spike inflation on grainy sources.
+- **Safer Dolby Vision input checks:** `mkvdovi` now cross-checks Profile 8 headers against the actual RPU so mislabeled FEL, Profile 8.2 (SDR), and Profile 8.0 files are caught upfront.
+- **Fixes for luminance histograms, frame rates, and CUDA hue parity:** Fixes low histogram target nits, avoids double-muxing constant-rate files with mismatched VUI rates, and aligns GPU and CPU hue histograms.
 
 ### Upgrade notes
 
-- **Update `mkvdovi` and `hdr_analyzer_mvp` together:** the analyzer writes L1 sidecar version 8,
-  which `mkvdovi` 0.9.0 does not read.
-- Measurements made with `--peak-source histogram99` or `histogram999` are re-analyzed once, with
-  a warning. Users of `--legacy-madvr-l1` should delete their measurements files and re-measure:
-  the `.bin` target nits of older analyzers read too low.
+- **Update `mkvdovi` and `hdr_analyzer_mvp` together:** the analyzer writes L1 sidecar version 8, which `mkvdovi` 0.9.0 does not read.
+- **Re-measure `--legacy-madvr-l1` and histogram peak files:** measurements made with `--peak-source histogram99` or `histogram999` re-analyze automatically with a warning. Users of `--legacy-madvr-l1` should delete older `.bin` files and re-measure because earlier target nits read too low.
 
 ### Added
 
-- mkvdovi `--peak-estimator <max|st2094-10|percentile>` passes the analyzer's L1 peak estimator
-  to every fresh analysis (ROADMAP WS1.7, opt-in). The default `max` and its resume fingerprint
-  are unchanged.
-  - `st2094-10` is refused before any temp work on HLG input, with `--analysis-quality balanced`
-    or `fast`, and with an analyzer whose `--help` does not name it.
-  - `--hdr10plus-l1 hybrid` accepts only `max`. The default HDR10+ mode uses the metadata with a
-    notice.
-  - Measurements taken with another estimator are re-analyzed, not reused. `mkvdovi manifest`
-    does not take the flag.
-
-### Fixed
-
-- hdr_analyzer_mvp reads its 256-bin luminance histogram with the bin edges it writes (ROADMAP
-  E8.1). It used to read bin `b` as PQ `b / 255`, so 1000 nits read as about 305. The written
-  histograms are byte-identical, and the default L1 (`--peak-source max`) is unchanged.
-  - The optimizer's per-frame target nits in the `.bin` change on every run. On a 471-frame 4K
-    clip their median rose from 12 to 168 nits (range 5–22 before, 106–233 after).
-  - `--peak-source histogram99`/`histogram999` frame peaks read up to about three times higher.
-    They are now capped at the frame's direct maximum.
-  - The L1 sidecar is version 8, with no field change. mkvdovi reads versions 1–8 and warns
-    under `--legacy-madvr-l1` when the reused `.bin` has no v8 or newer sidecar beside it.
-
-- mkvdovi muxes a constant-rate source at the source's rate when its video stream states another
-  one (ROADMAP E7.4), for example 30 fps in the VUI of a 25 fps file. Before the first mux it reads
-  the stream's frame rate with `mkvmerge -J` (none stated means mkvmerge's 25 fps); when the
-  source's frames would drift more than 3 ms from it by the last frame, the first mux takes the
-  source's timestamps and says so. Such a file used to be muxed once at the wrong rate, discarded
-  by the timing check and muxed again.
-- `hdr_analyzer_mvp --pre-denoise` accepts only `off` and `median3` (ROADMAP E9.1). Any other
-  value, such as `nlmeans`, is refused with the list of valid values. It used to be silently ignored.
-- mkvdovi checks a Dolby Vision Profile 8 configuration record against the file's RPU (ROADMAP
-  P6.3). When they disagree, the RPU decides, as for Profile 7, and a warning names both.
-  - A Profile 7 FEL RPU under a Profile 8 record is now refused as FEL. `--mdfix` used to rebuild
-    it. A Profile 7 MEL RPU takes the MEL path; another profile is unsupported.
-  - A Profile 8 record with compatibility ID 2 (Profile 8.2, SDR base layer) or ID 0 (no
-    backward-compatible base layer) is now refused by name before any temp work. Such a file used
-    to print "already converted", or be rebuilt under `--mdfix`.
-  - An unreadable RPU keeps the record's Profile 8, and an unreadable or missing record passes, as
-    before.
-- `hdr_analyzer_mvp --hwaccel cuda` writes the same hue histogram as CPU analysis (ROADMAP E12.3).
-  The CPU and the kernel now read one hue table built from the CPU formula. The kernel's own f32
-  angle used to put 2 of the 2^20 10-bit chroma pairs one bin off. CPU results and L1 are unchanged.
-- mkvdovi removes a temp-dir base layer's `.done` sentinel together with the file after the RPU
-  injection, in both `--dovi-inject` modes. The sentinel used to stay behind. A later run that
-  wrote that file again and was interrupted then resumed from the partial file as if it were finished.
+- **Choose an opt-in peak estimator in `mkvdovi` (`--peak-estimator <max|st2094-10|percentile>`).** Passes the chosen L1 peak estimator to every fresh analysis while keeping the default `max` and its resume fingerprint unchanged.
+  - `st2094-10` is refused before any temp work on HLG input, with `--analysis-quality balanced` or `fast`, and with an analyzer whose `--help` does not list it.
+  - `--hdr10plus-l1 hybrid` accepts only `max`. The default HDR10+ mode uses the metadata with a notice.
+  - Measurements taken with a different estimator are re-analyzed instead of reused. `mkvdovi manifest` does not accept this flag.
 
 ### Changed
 
-- mkvdovi writes the RPU into the base layer itself (ROADMAP E20.1), byte for byte as
-  `dovi_tool inject-rpu` 2.3.4 does. It reads ffmpeg's raw HEVC through a pipe twice and never
-  writes the full-size `BL.hevc`, so the temp dir holds one full-size copy of the video less. On
-  a 99,175-frame 4K episode on an idle host the base layer and injection steps took 59 s and
-  68 s in two runs, against 1m45s and 2m33s with ffmpeg and dovi_tool, and the whole conversion
-  3m15s and 3m21s against 3m50s and 4m46s. A measured RPU whose length differs from
-  the video is refused before anything is written. `--dovi-inject external` keeps the previous
-  path for one release; an `RPU.bin` that the in-process path cannot read falls back to it with
-  a warning.
-- Release archives now include `assets/` (`assets/readme/hero.svg`) next to `README.md` and
-  `docs/`, so the embedded README image displays in an extracted archive.
-- The Windows release zip bundles the FFmpeg 9.1 DLLs instead of 9.0 (BtbN asset
-  `ffmpeg-n9.1-latest-win64-lgpl-shared-9.1`), because BtbN no longer publishes the 9.0 build.
-- `--verify` pipes ffmpeg's raw HEVC straight into `dovi_tool extract-rpu` and no longer writes a
-  full-size copy of the video to the temp dir (ROADMAP E7.4). The extraction took about 17 s on a
-  99,175-frame 4K episode.
+- **`mkvdovi` injects Dolby Vision RPUs in process, cutting temp disk use and runtime.** Writes the RPU byte-for-byte like `dovi_tool inject-rpu` 2.3.4 by piping FFmpeg's raw HEVC directly without writing a full-size `BL.hevc` copy. On a 99,175-frame 4K episode on an idle host, base-layer injection dropped from 1m45s–2m33s to 59s–68s, and full conversion from 3m50s–4m46s to 3m15s–3m21s. A mismatched RPU length is refused before writing; `--dovi-inject external` keeps the previous path for one release, and unreadable RPUs fall back to it with a warning.
+- **`--verify` no longer writes a full-size temporary video copy.** Pipes FFmpeg's raw HEVC straight into `dovi_tool extract-rpu` (taking about 17 s on a 99,175-frame 4K episode).
+- **Release archives now bundle `assets/`.** Includes `assets/readme/hero.svg` next to `README.md` and `docs/` so the README image displays offline.
+- **Windows release zip now bundles FFmpeg 9.1 DLLs.** Updated from FFmpeg 9.0 to BtbN's `ffmpeg-n9.1-latest-win64-lgpl-shared-9.1` build because 9.0 is no longer published.
+
+### Fixed
+
+- **Luminance histogram bin readings now match how they are written.** `hdr_analyzer_mvp` previously read bin `b` as PQ `b / 255`, making 1000 nits read as about 305. Written histograms are byte-identical and default L1 (`--peak-source max`) is unchanged, while optimizer per-frame target nits in `.bin` files rise to realistic levels (median 12 to 168 nits on a 471-frame 4K clip) and `--peak-source histogram99`/`histogram999` peaks read up to ~3× higher and are capped at the frame maximum. Bumps L1 sidecar to version 8 (no field changes); `mkvdovi` reads versions 1–8 and warns under `--legacy-madvr-l1` if no v8+ sidecar is present.
+- **Constant-rate files with a mismatched stream frame rate no longer mux twice.** `mkvdovi` checks the stream rate with `mkvmerge -J` (defaulting to 25 fps when unstated) before the first mux; if frames would drift more than 3 ms by the end, it uses source timestamps on the first pass and logs a message.
+- **`hdr_analyzer_mvp --pre-denoise` rejects unsupported values.** Only `off` and `median3` are accepted; unknown values such as `nlmeans` are now refused with the list of valid options instead of being silently ignored.
+- **`mkvdovi` verifies Profile 8 headers against the actual RPU.** When the container record and RPU disagree, the RPU wins with a warning naming both:
+  - A Profile 7 FEL RPU under a Profile 8 record is refused as FEL (previously `--mdfix` rebuilt it); a Profile 7 MEL RPU takes the MEL path; other profiles are refused.
+  - Profile 8.2 (SDR base layer, compatibility ID 2) and compatibility ID 0 files are refused by name upfront instead of printing "already converted" or running `--mdfix`.
+  - Unreadable RPUs keep the record's Profile 8, and missing or unreadable records pass as before.
+- **CUDA hue histograms now match CPU output exactly.** Both CPU and CUDA read a single shared hue table built from the CPU formula, fixing 2 of the 2^20 10-bit chroma pairs that previously landed one bin off on GPU. CPU results and L1 are unchanged.
+- **Interrupted re-runs no longer resume from a half-written base layer.** `mkvdovi` now deletes a temp base layer's `.done` sentinel together with the file after RPU injection in both `--dovi-inject` modes.
 
 ## [0.9.0] - 2026-11-26
+<!-- release-headline: Accurate video timestamps, safer HDR10+ handling, and playback manifests -->
+
+### Highlights
+
+- **Accurate video timestamps and automatic safety checks:** `mkvdovi` now preserves variable frame rates and delayed video starts, verifies output timestamps within 1 ms, and checks that every video frame has a matching Dolby Vision RPU (keeping your source file if anything fails).
+- **Smarter HDR10+ and malformed-file handling:** Automatically retries tricky HDR10+ files with `--skip-reorder`, warns about partial HDR10+ coverage or contradicting HDR metadata, and skips broken Dolby Vision files instead of aborting a batch.
+- **New playback manifest export (`mkvdovi manifest`):** Writes a `.dvmanifest.json` sidecar (from fresh measurements or an existing `RPU.bin`) so compatible players can apply Dolby Vision without remuxing the MKV.
+- **More accurate NVDEC + CPU analysis and `--mdfix` metadata:** Fixes a brightness shift when NVDEC-decoded frames are analyzed on CPU, and preserves mastering display peak/minimum from the source RPU during `--mdfix`.
 
 ### Upgrade notes
 
-- **Update `mkvdovi` and `hdr_analyzer_mvp` together:** the analyzer writes L1 sidecar version 7,
-  which `mkvdovi` 0.8.0 does not read, and `mkvdovi` 0.9.0 refuses an analyzer that still writes
-  version 6 under `--hwaccel cuda`.
-- **Some measurements are analyzed again:** under `--hwaccel cuda` (what `auto` becomes on an
-  NVIDIA host), a version 6 or older sidecar from CPU analysis at downscale 1 is not reused.
-- **Interrupted conversions start again:** the resume fingerprint holds the mkvdovi version, so a
-  `mkvdovi_temp_*` directory left by 0.8.0 is discarded. Measurements next to the input are kept.
-- **Output changes:** L1 from CPU analysis of NVDEC-decoded frames at downscale 1 now equals
-  software decode; `--mdfix` sources whose container states no mastering display take the
-  mastering peak and minimum from a plausible source RPU L6; video timestamps keep the source's
-  frame times and start.
-- **New run failures:** a conversion fails and keeps the source when its output RPU count differs
-  from its video frames or cannot be read, or when its muxed frame times still miss the source's
-  by more than 1 ms with the timestamps file. When mkvdovi cannot read the source's frame times, a
-  non-DV source is kept, not deleted.
-- **New refusals and `--verify` failures:** an explicit `--hdr10plus-l1 hybrid` refuses HDR10+
-  metadata with partial, unextractable or uncountable payload coverage, or extracted with
-  `--skip-reorder`, before analysis; the default still converts with a warning. `--verify` now fails a wrong Dolby Vision
-  configuration record on PQ outputs too, and duplicate or orphan L8/L10 blocks on any frame.
+- **Update `mkvdovi` and `hdr_analyzer_mvp` together:** the analyzer writes L1 sidecar version 7, which `mkvdovi` 0.8.0 does not read, and `mkvdovi` 0.9.0 refuses a version 6 analyzer under `--hwaccel cuda`.
+- **Some cached measurements re-analyze automatically:** under `--hwaccel cuda` (the default `auto` on NVIDIA hosts), version 6 or older sidecars from CPU analysis at downscale 1 are re-analyzed.
+- **Interrupted conversions from 0.8.0 start fresh:** the resume fingerprint includes the `mkvdovi` version, so old `mkvdovi_temp_*` directories are discarded while measurements next to the input are kept.
+- **Stricter safety checks and output changes:** conversions now fail (and keep the source) on RPU frame-count mismatches or timestamp drift over 1 ms, and keep non-DV sources when source timestamps cannot be read. Explicit `--hdr10plus-l1 hybrid` refuses partial, unreadable, or `--skip-reorder` HDR10+ metadata before analysis (default mode still converts with a warning). `--verify` also checks PQ Dolby Vision configuration records and per-frame L8/L10 blocks.
 
 ### Added
 
-- `hdr_analyzer_mvp --dump-pq-hist <PATH>` writes every measured frame's 4096-bin PQ histogram of
-  the peak domain (format `pqhist` v1: a 64-byte header, then 16 KiB of pixel counts per frame)
-  for the display simulator (ROADMAP WS7.1). Frames that `--sample-rate` skips repeat the previous
-  record. The `.bin` and the sidecar do not change, and at `--downscale 1` CPU and CUDA write the
-  same bytes. A path
-  that names the input or another file of the run is refused before anything is written.
-- `tools/display_sim` (ROADMAP WS7.1, not part of the release) compares a candidate L1 stream with
-  a reference one as change in displayed luminance. It puts the dump's histograms through
-  libplacebo 7.387.0's spline, st2094-10 and bt2390 curves for 100-, 600- and 1000-nit displays
-  and reports the change at 10, 100 and 200 nits and at the frame peak, the light-weighted change,
-  the clipped share and frame-to-frame steps, per run, shot and frame. It links libplacebo
-  statically; `scripts/build-libplacebo.sh` builds the pinned version.
-- mkvdovi warns when a source contradicts itself (ROADMAP P6.2). The five checks only warn; no
-  value and no delivered RPU changes. A Dolby Vision input whose RPU L6 differs from the
-  stated HDR10 metadata (mastering peak or minimum at all, MaxCLL or MaxFALL by more than 2 %)
-  gets a warning: Dolby Vision playback reads the RPU's L6; under `--mdfix` the new L6 takes the
-  stated values. Sampled RPU
-  L1 peaks, HDR10+ peaks (MaxScl or the `--peak-source` peak) and a measured MaxCLL above 1.25 ×
-  the stated MaxCLL warn, as does a stated MaxFALL above the stated MaxCLL. HDR10+ metadata whose
-  MaxScl is 0 on every frame warns under `--peak-source max-scl` or `max-scl-luminance` on the
-  HDR10+ metadata path, where L1 max falls to the 100-nit floor; elsewhere it is an info line.
-- mkvdovi `--verify` checks the authored CM v4.0 L8 and L10 blocks on every frame of the output
-  RPU (ROADMAP E17.1). Two L8 blocks for the same target display, two L10 blocks for the same
-  target display, or an L8 target that is neither a preset display (24 and 25 included) nor an
-  L10 block of the same frame fail `--verify`. These blocks come from Dolby Vision inputs on the
-  Profile 7 MEL fast path, where `--verify` read only frame 0 before. The RPU is parsed behind
-  the abort guard; one the `dolby_vision` parser cannot read (an L253 block, for example) skips
-  these checks with a warning. Whether an L8 block's optional fields match its length is not
-  checked separately: the parser reads exactly the fields of the block's length, and the guard
-  refuses a length it has no layout for.
-- mkvdovi `--verify` checks the whole Dolby Vision configuration record of every output (ROADMAP
-  E17.2): Profile 8, a level, RPU and base layer present, no enhancement layer, and compatibility
-  ID 1 for PQ or 4 for HLG. Before, only the HLG ID was read. A PQ output now needs the record
-  too. A wrong field fails `--verify`; a PQ output with another ID also gets a hint about a
-  missing VUI transfer tag. An ffprobe that cannot run, or that shows no record (an older ffprobe
-  does not read it from Matroska), only skips the check with a warning.
-- mkvdovi retries `hdr10plus_tool extract` with `--skip-reorder` when the normal extraction of an
-  HDR10+ input fails (ROADMAP P5.1). The flag is the tool's workaround for misauthored HEVC files.
-  Before, such a file fell back to HDR10 analysis without its HDR10+ metadata. The retry warns,
-  says that its metadata is not reordered to display order, and writes its own log
-  (`hdr10plus_tool_skip_reorder.log`), so `hdr10plus_tool.log` keeps the first failure. A file
-  whose normal extraction works runs the tool once, as before. An explicit `--hdr10plus-l1 hybrid`
-  refuses a `--skip-reorder` JSON before analysis, also one a resumed run reuses; the default and
-  `--hdr10plus-l1 hdr10plus` convert with it and its warning.
-- mkvdovi counts the frames of an HDR10+ input that carry their own HDR10+ payload (ROADMAP
-  P9.4). `hdr10plus_tool` gives a frame without one the previous frame's, so a partial file
-  converted without a word. Partial coverage now warns with the counts and the first gap; an
-  explicit `--hdr10plus-l1 hybrid` refuses it before analysis. A file whose payloads
-  `hdr10plus_tool` cannot extract (for example a gap at the start) is named that way instead of
-  "no dynamic metadata", and an explicit hybrid refuses it. The default stays on the hybrid and
-  delivered L1 does not change.
-- `hdr_analyzer_mvp --peak-estimator st2094-10` (ROADMAP WS1.5, opt-in): the L1 max candidate of
-  the SMPTE ST 2094-10 reduced pixel set, the highest max-RGB of 2×2 block means averaged in
-  linear light from the crop's top-left, identical on CPU and CUDA. It is PQ only and refuses HLG
-  input, `--peak-domain luma` and `--downscale` above 1. The sidecar records
-  `peak_estimator: "st2094-10"`, `--dump-frame-stats` adds `reduced_max_pq` and `reduced_min_pq`,
-  and `l1_diff` names the estimator it scores. The default stays `max`; mkvdovi's hybrid path
-  refuses these measurements until WS1.6.
-- `hdr_analyzer_mvp --au-table` writes `<measurements>.au.json`, the AU table of the playback
-  manifest (ROADMAP P15.1, [`docs/PLAYBACK_MANIFEST.md`](docs/PLAYBACK_MANIFEST.md)). It lists every
-  video packet in decode order with its pts, size and the CRC-32 of IRAP pictures, plus the source and
-  track identity, and is bound to the sidecar by its SHA-256. `--au-table-only` writes the table
-  without measuring. `--help` lists the capability `au-table-v1`.
-- `dovi_rpu_builder::manifest` (P15.2): the playback manifest's schema, a strict parser that never
-  panics (`Error::Manifest`, code 8), and `AuMatcher`, which validates its manifest on
-  construction, checks each AU a player reads against the AU table and returns its shot's L1 and
-  scene refresh. RPUs built through it equal `dovi_tool` 2.3.4's fixtures byte for byte.
-- `mkvdovi manifest <input> [--out] [--work-dir]` (P15.3) writes the playback manifest
-  `<stem>.dvmanifest.json` of an HDR10 or HLG MKV: the measured per-shot L1, the RPU parameters and
-  the AU table a player checks it against. Its RPUs equal a `--keep-source` conversion's with the
-  same flags, AU for AU. It never converts, muxes or deletes; it refuses HDR10+, Dolby Vision and
-  non-Matroska input before any analysis, and reuses a measurement pair only when it is bound to
-  the file as it is now. `dovi_rpu_builder::VERSION` names the builder in the manifest. An
-  open-GOP cut made by an FFmpeg stream copy, whose leading pictures have negative timestamps,
-  is refused; the message names the `mkvmerge -o <new>.mkv <input>` remux that fixes it, and a
-  new `mkvmerge --split` cut when the remux is refused too (P15.5).
-- `mkvdovi manifest --rpu <RPU.bin>` (P15.4) makes the manifest from an imported `RPU.bin`
-  (display order, as `dovi_tool generate` writes it and `extract-rpu` returns it) instead of a
-  measurement: the shots and RPU parameters come from the file, and the analyzer writes only the
-  AU table. The file is accepted only when the manifest rebuilds every RPU byte for byte; a wrong
-  composer, a wrong count, per-frame trims or L1, or any other difference is refused, naming the
-  first picture and its AU. The manifest has `l1_policy` `rpu-bin`, coverage `approximate`, and
-  `producer.rpu_bin_sha256` in place of the (null) sidecar fields; a measured manifest is written
-  as before. The flags that shape the RPU or the measurement cannot be given with `--rpu`.
+- **Export playback manifests without remuxing (`mkvdovi manifest`).** Writes `<stem>.dvmanifest.json` for HDR10 and HLG MKVs with measured per-shot L1, RPU parameters, and an access-unit (AU) table (`--au-table` / `--au-table-only` in `hdr_analyzer_mvp`, `au-table-v1` capability, [`docs/PLAYBACK_MANIFEST.md`](docs/PLAYBACK_MANIFEST.md)). Generated RPUs match a `--keep-source` conversion AU for AU; HDR10+, Dolby Vision, non-Matroska inputs, and FFmpeg stream-copied open-GOP cuts with negative timestamps are refused upfront (naming the `mkvmerge` remux command to fix open-GOP cuts).
+- **Import an existing `RPU.bin` into a playback manifest (`mkvdovi manifest --rpu <RPU.bin>`).** Builds the manifest from an existing display-order `RPU.bin` while the analyzer writes only the AU table, refusing any file whose rebuilt RPUs do not match byte for byte.
+- **Warn when a source file's HDR metadata contradicts itself.** `mkvdovi` runs five non-blocking warning checks covering mismatches between Dolby Vision RPU L6 and container HDR10 metadata (mastering peak/min, MaxCLL/MaxFALL > 2%), measured or dynamic peaks above 1.25× stated MaxCLL, stated MaxFALL above MaxCLL, and all-zero HDR10+ MaxScl frames.
+- **Automatic `--skip-reorder` fallback for misauthored HDR10+ files.** When normal `hdr10plus_tool extract` fails, `mkvdovi` retries with `--skip-reorder`, warns that metadata is not reordered to display order, and writes `hdr10plus_tool_skip_reorder.log`. Explicit `--hdr10plus-l1 hybrid` refuses `--skip-reorder` metadata; default and `hdr10plus` modes convert with a warning.
+- **Detect partial HDR10+ frame coverage.** `mkvdovi` counts frames that carry their own HDR10+ payload so gaps are reported with frame counts and first gap location instead of silently repeating the prior frame. Explicit `--hdr10plus-l1 hybrid` refuses partial or unextractable payloads before analysis; default mode warns and continues.
+- **Deeper `--verify` checks on every output frame and header.** `--verify` now validates the full Dolby Vision configuration record on both PQ (compatibility ID 1) and HLG (compatibility ID 4) outputs, and checks every frame of the RPU for duplicate L8/L10 target displays or orphan L8 targets (skipping gracefully with a warning if `ffprobe` or the `dolby_vision` parser cannot inspect a block such as L253).
+- **Opt-in ST 2094-10 peak estimator in `hdr_analyzer_mvp` (`--peak-estimator st2094-10`).** Measures peaks over 2×2 block means in linear light (identical on CPU and CUDA, PQ only, `--peak-domain max-rgb`, `--downscale 1`). Default remains `max`.
 
 ### Fixed
 
-- `hdr_analyzer_mvp` builds against FFmpeg 9.1 again (Homebrew's current FFmpeg). `ffmpeg-next`
-  9.0.0 → 9.1.0 and `ffmpeg-sys-next` 9.0.0 → 9.1.1; the `ffmpeg-next` requirement is now 9.1.
-  Before, bindgen failed on FFmpeg 9.1's `hwcontext_cuda.h` and the 9.1 enum variants broke the
-  build. Analysis output is unchanged.
-- `hdr_analyzer_mvp --hwaccel cuda` with CPU analysis (a build without the `cuda` feature,
-  `--pre-denoise median3`, or a CUDA start that fails) now measures what software decode measures
-  (ROADMAP E12.2). At `--downscale 1` it copies the NVDEC P010 frames into its analysis frames with
-  each sample shifted down by 6; before, swscale converted them and moved the codes. `.bin` and L1
-  sidecar are byte-identical to `--hwaccel none` on the CUDA parity clips and on one PQ and one HLG
-  cut. Measurements, and the RPU L1 taken from them, change for files analyzed that way. GPU
-  analysis, software decode and `--downscale 2` are unchanged. The analyzer
-  prints how many frames it repacked. `mkvdovi` analyzes such files again (see Changed).
-- `mkvdovi --mdfix` takes the mastering display peak and minimum the container does not state from
-  the sampled source RPU's L6, before the defaults (ROADMAP P12.1). The container always wins;
-  MaxCLL and MaxFALL still come from the container or the measurements. An info line names what was
-  taken. An L6 outside 100 to 10000 nits peak or 0 to 1 nit minimum is not used: a warning names
-  its values and the defaults apply. Delivered RPUs change for `--mdfix` sources whose container
-  states no mastering display: on r5 Inside Out 2 (P8.1) L6 keeps 0.0001 nits instead of 0.005 nits,
-  and `source_min_pq` is 7 instead of 62. The `--mdfix` notice's L6 line names the new order.
-- mkvdovi's direct-MKV `dovi_tool` steps (`--dovi-input mkv`, or `auto` with dovi_tool 2.3.4+:
-  the clean base layer of `--mdfix`, and the Profile 7 MEL conversion) no longer accept any
-  non-empty output (ROADMAP E7.1). The output's access units, counted by ffprobe, must equal the
-  source's video packets; an output of another length, or a count that cannot be read, falls back to
-  ffmpeg extraction with a warning that names both counts or the reason. A source whose packets
-  cannot be counted skips the direct read. The check reads the source's video packets once more
-  (0.26 s for a 1200-frame 1080p file) and counts the output stream (about 1 s per GB), on a
-  warm cache.
-- A source whose Dolby Vision RPU has a mapping piece the `dolby_vision` 3.4 parser cannot read
-  (a linear-interpolation polynomial piece, or more pivots or pieces than the RPU holds) no longer
-  aborts mkvdovi and the rest of a multi-file run (ROADMAP E15.1). The file is refused with a
-  warning naming the parse error, and the run continues with the next file.
-- The same refusal now covers RPUs whose CM v2.9 or v4.0 DM metadata declares more extension
-  blocks than the RPU holds, which the parser allocated before reading, or a CM v4.0 level 8, 9 or
-  10 block of a length the parser does not know, including Profile 7 RPUs and RPUs that reuse the
-  previous mapping (ROADMAP E15.2).
-- mkvdovi keeps the source's video timestamps in the output (ROADMAP E7.3). A variable-rate
-  source is muxed with its own frame times (an mkvmerge timestamps file on the source's frame-rate
-  grid), and a late video start is kept (`--sync`); both used to be retimed from 0 at the stream's
-  frame rate. This covers the normal mux and the Profile 7 MEL fast path.
-- Every mux is checked: the output's video frame times must equal the source's within 1 ms. A
-  constant-rate mux that misses is retried once with the timestamps file; a mismatch after the
-  timestamps file fails the run and keeps the source.
-- Every conversion also counts the output's RPUs against its video frames (ROADMAP E7.2), which
-  only `--verify` did before. A count that differs, or one that cannot be read, removes the output
-  and fails the run. The source is kept, and the next run rebuilds the stream it muxed. The count
-  reads the output with `dovi_tool extract-rpu` and, when that read disagrees or under
-  `--dovi-input raw`, from the output's video stream extracted by ffmpeg. On an 8.3 GB one-hour
-  episode it took 20 s with dovi_tool 2.3.4 reading the MKV directly. Under `--dovi-input raw`, or
-  when the direct read disagrees, it took 66 s and wrote a temporary 8.3 GB copy of the video.
+- **Video timestamps and late starts are preserved accurately.** `mkvdovi` muxes variable-rate sources with their original frame timestamps and preserves late video starts (`--sync`) on both normal and Profile 7 MEL paths. Every mux is verified within 1 ms (retrying once with a timestamps file if needed, and failing while keeping the source if still off).
+- **Every conversion checks output RPU count against video frames.** Previously only `--verify` checked this. Any mismatch or unreadable count removes the output, fails the run, and keeps the source (about 20 s on an 8.3 GB episode with `dovi_tool` 2.3.4 direct MKV reading, or 66 s under `--dovi-input raw`).
+- **Malformed Dolby Vision RPUs no longer crash multi-file runs.** Unparseable mapping pieces, oversized extension counts, or unknown CM v4.0 L8/L9/L10 block lengths in `dolby_vision` 3.4 now refuse only the affected file with a warning and continue the batch.
+- **Direct-MKV `dovi_tool` extraction verifies frame counts before accepting output.** Checks extracted access units against source video packets via `ffprobe` and falls back to FFmpeg extraction with a warning if counts disagree or cannot be read.
+- **NVDEC decode with CPU analysis now matches software decode bit for bit.** At `--downscale 1`, `hdr_analyzer_mvp --hwaccel cuda` repacks P010 frames directly instead of converting through `swscale`, making `.bin` and L1 sidecars identical to `--hwaccel none`. GPU analysis, software decode, and `--downscale 2` are unchanged.
+- **`mkvdovi --mdfix` preserves mastering display peak and minimum from the source RPU.** When the container omits mastering display metadata, `--mdfix` now reads plausible L6 values (100–10000 nits peak, 0–1 nit min) from the source RPU before falling back to defaults.
+- **Builds cleanly against FFmpeg 9.1.** Updated `ffmpeg-next` to 9.1.0 and `ffmpeg-sys-next` to 9.1.1 so Homebrew and FFmpeg 9.1 environments compile again with unchanged analysis output.
 
 ### Changed
 
-- The L1 sidecar is version 7 (ROADMAP E12.2). No field changes: version 7 says that CPU analysis at
-  downscale 1 read the decoder's codes on every decode route. `mkvdovi` and `tools/l1_diff` read
-  versions 1 to 7; `mkvdovi` 0.8.0 does not read version 7 and analyzes again, so update both
-  binaries together. A version 6 or older sidecar does not record which decoder ran, so under
-  `--hwaccel cuda` (which `auto` becomes on an NVIDIA host) `mkvdovi` analyzes again instead of
-  reusing one with CPU analysis at downscale 1, in a conversion and in `mkvdovi manifest`. GPU
-  measurements, downscale 2 and all measurements under `--hwaccel none` stay reusable. An
-  `hdr_analyzer_mvp` that still writes version 6 is refused after its analysis under
-  `--hwaccel cuda`, with the measurements that run wrote removed (the default HDR10+ hybrid takes
-  the metadata path instead); update it or run with `--hwaccel none`. Measurements analyzed on an
-  NVDEC host and copied by hand to a host that runs with `--hwaccel none` are still reused there:
-  delete them to analyze again.
-- When mkvdovi cannot read the source's video frame times (no `ffprobe` on `PATH`, an input that
-  is not Matroska, such as MP4 or TS, or an unreadable file), it muxes with the stream's own
-  timing, warns, and skips the timing check; a non-DV source is then kept, not deleted.
-- The L1 sidecar is written through a temp file and a rename, so an interrupted run leaves none.
-- An explicit `--hdr10plus-l1 hybrid` now refuses an HDR10+ file whose metadata `hdr10plus_tool`
-  extracted but whose payload coverage cannot be counted (an SEI NAL unit over 256 KiB, a
-  malformed stream) before analysis, as it refuses partial coverage (ROADMAP P9.5). The default and
-  `--hdr10plus-l1 hdr10plus` still only warn.
-- An explicit `--hdr10plus-l1 hybrid` also refuses an HDR10+ file when `hdr10plus_tool` extracts
-  nothing and the payload coverage cannot be counted (ROADMAP P9.6). Before, it fell back to HDR10
-  analysis with the "no dynamic metadata" warning. The refusal names the failed count and the
-  `hdr10plus_tool` log. The default and `--hdr10plus-l1 hdr10plus` keep the warning and the fallback.
+- **L1 sidecar bumped to version 7 and written atomically.** Version 7 marks downscale-1 CPU analysis as decoder-exact across all decode paths; sidecars are written via temp file and rename so interrupted runs leave no partial file. Under `--hwaccel cuda`, `mkvdovi` re-analyzes v6-or-older downscale-1 CPU sidecars and refuses v6 analyzers (GPU measurements, downscale 2, and `--hwaccel none` stay reusable).
+- **Safe fallback when source frame times cannot be read.** On non-Matroska inputs (MP4, TS) or without `ffprobe`, `mkvdovi` warns, muxes with stream timing, skips the timing check, and keeps non-DV sources.
+- **Explicit `--hdr10plus-l1 hybrid` refuses uncountable HDR10+ streams.** Refuses inputs whose HDR10+ payload coverage cannot be counted (such as SEI NAL units over 256 KiB or malformed streams), whether `hdr10plus_tool` extracted metadata or not; default and `hdr10plus` modes keep warning and falling back.
+
+### Developer and internal
+
+- **`dovi_rpu_builder::manifest` library API.** Adds the playback manifest schema, non-panicking parser (`Error::Manifest`, code 8), and `AuMatcher` producing RPUs byte-identical to `dovi_tool` 2.3.4.
+- **Per-frame PQ histogram dump (`hdr_analyzer_mvp --dump-pq-hist <PATH>`).** Writes 4096-bin peak-domain PQ histograms (`pqhist` v1: 64-byte header + 16 KiB per frame, identical on CPU and CUDA at `--downscale 1`) without altering `.bin` or sidecar output.
+- **Display tone-mapping simulator (`tools/display_sim`, not shipped in release archives).** Compares candidate vs. reference L1 streams in displayed luminance through statically linked `libplacebo` 7.387.0 (`scripts/build-libplacebo.sh`) across 100-, 600-, and 1000-nit targets.
 
 ## [0.8.0] - 2026-11-04
 

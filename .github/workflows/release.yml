@@ -92,7 +92,9 @@ jobs:
       - name: Release notes can be generated
         env:
           TAG: ${{ steps.tag.outputs.tag }}
-        run: scripts/ci/release-notes.sh "$TAG" > /dev/null
+        run: |
+          scripts/ci/release-notes.sh --title "$TAG"
+          scripts/ci/release-notes.sh "$TAG" > /dev/null
 
   test:
     name: Lint and test (no unexpected skips)
@@ -311,8 +313,9 @@ jobs:
           else
             flags=(--latest)
           fi
+          title=$(scripts/ci/release-notes.sh --title "$TAG")
           gh release create "$TAG" --draft --verify-tag \
-            --title "HDR-Analyze Suite $TAG" --notes-file "$RUNNER_TEMP/notes.md" dist/*
+            --title "$title" --notes-file "$RUNNER_TEMP/notes.md" dist/*
           gh release edit "$TAG" --draft=false "${flags[@]}"
           echo "Published: https://github.com/$GITHUB_REPOSITORY/releases/tag/$TAG" >> "$GITHUB_STEP_SUMMARY"
 
