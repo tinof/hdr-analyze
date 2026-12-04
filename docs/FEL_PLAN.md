@@ -203,10 +203,11 @@ freedom than one MMR piece of an 8.1 RPU has. Ranges are over single frames.
   L4 and L6 on every RPU, L2 for a 100-nit target on 505 of 724, and no L5.
 - Candidates (a) and (b) are equal here, because the mapping is the identity. Their error is the
   residual row.
-- The constant is the only part a value mapping can carry. After it, the 22-term fit lowers the
-  RMS by at most 0.003 codes on luma and 0.027 on chroma. The rest is texture: its block means are
-  small, and it differs between samples with the same BL values. Only a composition of both
-  layers at playback can show it, which is outside this document's scope (section 2).
+- In this measurement the constant is the only part a value mapping carried. After it, the 22-term
+  fit lowers the RMS by at most 0.003 codes on luma and 0.027 on chroma. If the layers were paired
+  correctly (see Limits), the rest is texture: its block means are small, and it differs between
+  samples with the same BL values. Only a composition of both layers at playback can show such
+  texture, which is outside this document's scope (section 2).
 - The constant looks like a rounding offset, not a grade. It is nearly the same on all three
   components and on every frame. The mean is +0.38 to +0.53 in each of five BL luma bands, the
   band below code 68 included (3,327 and 7,770 samples). No frame with pure black was sampled.
@@ -282,10 +283,11 @@ from the BL to the reference reconstruction.
   title B slices the authored curve left most of the level change in the residual. On the fifth it
   carried most of it. The share of the residual that a function of the BL value explains is what
   separated the two titles.
-- On title C a refit can carry the constant offset and nothing else: a 22-term fit over all three
-  BL components gained at most 0.027 codes over a constant (section 4). The constant is about 0.3
-  to 0.55 codes, depending on the rounding, and looks like a rounding offset. Carrying it is a
-  choice, not a gain that was shown.
+- On title C the screening fit found nothing for a refit beyond the constant offset: a 22-term fit
+  over all three BL components gained at most 0.027 codes over a constant (section 4). That fit is
+  per frame and in-sample, and it holds only if the layers were paired correctly, which the
+  measurement does not show. The constant is about 0.3 to 0.55 codes, depending on the rounding,
+  and looks like a rounding offset. Carrying it is a choice, not a gain that was shown.
 - Measure first: explained variance of the refit over (b), before and after coefficient
   quantisation.
 - Device risk: as (b), plus fitted coefficients outside what authored streams use.
