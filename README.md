@@ -119,7 +119,7 @@ See [docs/MKVDOVI_PIPELINE.md](docs/MKVDOVI_PIPELINE.md) for the full stage-by-s
 | 4K HDR10 GPU analysis | 325 to 570 fps (RTX 4070) | Full wall-clock run ([docs/PERFORMANCE.md](docs/PERFORMANCE.md)) |
 | 4K HLG GPU analysis | About 490 fps (RTX 4070) | Full wall-clock run ([docs/PERFORMANCE.md](docs/PERFORMANCE.md)) |
 | Synthetic peak accuracy | Within 0.25 of one 12-bit PQ code | Known-peak lossless clips ([docs/VALIDATION.md](docs/VALIDATION.md)) |
-| HDR10+ metadata accuracy | 1-code median error (max 17) | Compared with Dolby v4 analyzer ([docs/VALIDATION.md](docs/VALIDATION.md)) |
+| HDR10+ metadata alone (`--hdr10plus-l1 hdr10plus`) | 1-code median error (max 17) | Compared with Dolby v4 analyzer ([docs/VALIDATION.md](docs/VALIDATION.md)) |
 | CPU vs. CUDA parity | Bit-identical L1 output | Verified on parity suite ([docs/CUDA_PIPELINE.md](docs/CUDA_PIPELINE.md)) |
 
 On two grainy real-content test clips, the default `max` peak estimator reads +74 and +93 PQ codes high against reference metadata. An opt-in estimator (`--peak-estimator`, see [docs/CLI_REFERENCE.md](docs/CLI_REFERENCE.md)) narrows that gap while work continues. Full reference comparisons and remaining gaps live in [docs/VALIDATION.md](docs/VALIDATION.md) and [docs/CM_ANALYZE_PARITY.md](docs/CM_ANALYZE_PARITY.md).
