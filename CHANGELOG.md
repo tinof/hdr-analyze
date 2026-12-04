@@ -140,7 +140,7 @@ This document provides a historical record of completed milestones, feature impl
 ### Developer and internal
 
 - **Pure-Rust in-process RPU builder crate (`dovi_rpu_builder`).** Builds Profile 8.1 and 8.4 RPUs, one RPU NAL per access unit, byte-identical to `dovi_tool generate` 2.3.4, covering shot L1, HDR10+ payloads (with `dovi_tool`'s scene rule, matching `--hdr10plus-l1 hdr10plus`), static 8.1 and 8.4 RPUs, and the preset, `bt2100`, and P8 canary composers ([`docs/RPU_BUILDER.md`](docs/RPU_BUILDER.md)). Made for the NuvioTV fork's on-device conversion and builds for `aarch64-linux-android`. `RpuBuilder::new` refuses out-of-range values (L2 count, L5, L6, L9, L11, 8.1 source range) as `Error::OutOfRange`, `Error::code` provides stable JNI error numbers, and `Level6::clamped` caps L6 values taken from SEI messages. `mkvdovi` takes its `extra.json` from the crate while still running `dovi_tool generate` (output unchanged).
-- **Faster, more resilient CI.** Apt downloads run with a timeout, retry on another mirror, and cache `.deb` files (fixing 9-minute stalls on slow Ubuntu mirrors). Docs-only PRs (`*.md`, `docs/`, `LICENSE`) skip Rust jobs, cross-platform builds no longer wait for the test job, and `cargo audit` plus `cargo deny` run on dependency PRs, `main`, and weekly.
+- **Faster, more resilient CI.** Apt downloads run with a timeout, retry on another mirror, and cache `.deb` files (before, one job could spend up to 9 minutes downloading 70 MB on a slow Ubuntu mirror). Docs-only PRs (`*.md`, `docs/`, `LICENSE`) skip Rust jobs, cross-platform builds no longer wait for the test job, and `cargo audit` plus `cargo deny` run on dependency PRs, `main`, and weekly.
 
 ## [0.7.0] - 2026-10-18
 
