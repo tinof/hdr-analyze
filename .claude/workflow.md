@@ -41,7 +41,7 @@ review-surfaces: exec github
 - `tool:fit_hlg_composer`: `cargo fmt --manifest-path tools/fit_hlg_composer/Cargo.toml -- --check && cargo clippy --manifest-path tools/fit_hlg_composer/Cargo.toml --all-targets -- -D warnings && cargo test --manifest-path tools/fit_hlg_composer/Cargo.toml`; paths `'tools/fit_hlg_composer/*.rs'` `'tools/fit_hlg_composer/*Cargo.toml'` `'tools/fit_hlg_composer/*Cargo.lock'`; where `local`.
 - `tool:l1_diff`: `cargo fmt --manifest-path tools/l1_diff/Cargo.toml -- --check && cargo clippy --manifest-path tools/l1_diff/Cargo.toml --all-targets -- -D warnings && cargo test --manifest-path tools/l1_diff/Cargo.toml`; paths `'tools/l1_diff/*.rs'` `'tools/l1_diff/*Cargo.toml'` `'tools/l1_diff/*Cargo.lock'`; where `local`.
 - `tool:rpu_builder_check`: `cargo fmt --manifest-path tools/rpu_builder_check/Cargo.toml -- --check && cargo clippy --manifest-path tools/rpu_builder_check/Cargo.toml --all-targets -- -D warnings && cargo test --manifest-path tools/rpu_builder_check/Cargo.toml`; paths `'tools/rpu_builder_check/*.rs'` `'tools/rpu_builder_check/*Cargo.toml'` `'tools/rpu_builder_check/*Cargo.lock'` `'dovi_rpu_builder/'`; where `local`.
-- `gemini-harness`: `.claude/workflows/tests/pre-pr-gemini-test.sh`; paths `'.claude/workflows/pre-pr-gemini.*'` `'.claude/workflows/tests/'` `'.agents/agents/pre-pr-reviewer.md'`; where `local`.
+- `gemini-harness`: `.claude/workflows/tests/pre-pr-gemini-test.sh`; paths `'.claude/workflows/pre-pr-gemini.*'` `'.claude/workflows/tests/'` `'.agents/agents/pre-pr-reviewer.md'`; where `probe:setsid or ci`.
 - `pre-pr-record`: `.claude/skills/pre-pr-review/tests/clear-record-test.sh`; paths `'.claude/skills/pre-pr-review/clear-record.sh'` `'.claude/skills/pre-pr-review/tests/'`; where `local`.
 - `reviewer-yield`: `.claude/skills/pre-pr-review/tests/reviewer-yield-test.sh`; paths `'.claude/skills/pre-pr-review/reviewer-yield.sh'` `'.claude/skills/pre-pr-review/tests/'`; where `local`.
 - `rust-check-hook`: `.claude/hooks/tests/rust-check-hold-test.sh`; paths `'.claude/hooks/'`; where `local`.
@@ -127,6 +127,9 @@ the libplacebo that `scripts/build-libplacebo.sh` pins. The set is the `highRisk
 - `gpu: nvidia-smi -L || /usr/lib/wsl/lib/nvidia-smi -L` passes when the CUDA host's GPU is visible (the
   RTX 4070 WSL2 box). The Oracle ARM and macOS hosts have none.
 - `corpus: test -d ~/mkvdovi-work/corpus/dev` passes when the local development corpus is present.
+- `setsid: command -v setsid && test -d /proc/self` passes where `setsid` and `/proc` exist (Linux).
+  macOS has neither, so the Gemini pass script (`pre-pr-gemini.sh`, which finds its processes through
+  `/proc`) cannot run there.
 
 ## Tags
 
@@ -247,7 +250,7 @@ check of `scripts/ci/check-test-skips.sh`.
 
 `cuda-parity` is not in CI (no GPU runner). Off the CUDA host it stays pending, the PR gets
 `review:needs-human`, and the owner decides. `clippy-cuda`, `l1-regression`, `tool:l1_diff`,
-`tool:display_sim` and `gemini-harness` also run in CI; they are `local` so that a failure stops `/ship:land` before the push. In CI the
+`tool:display_sim` and `gemini-harness` also run in CI; they run locally so that a failure stops `/ship:land` before the push. `gemini-harness` is `probe:setsid or ci`: on macOS, which has no `setsid`, `/ship:land` leaves it to CI. In CI the
 Rust jobs skip on a PR that changes only `gate-skip` paths, and `gemini-harness` runs only when its paths change.
 `pre-pr-record` (the test of `/pre-pr-review`'s record cleanup), `reviewer-yield` (the test of its
 reviewer-yield observer), `rust-check-hook` (the Stop hook's builder-hold test) and `panel-trigger` (the

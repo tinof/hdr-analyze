@@ -244,7 +244,7 @@ that list and step 3's list. Do the same after every later fix round, and run th
 | `cuda-parity` | `scripts/cuda-parity.sh` |
 | `l1-regression` | `scripts/ci/l1-regression-gate.sh` (check mode) |
 | `tool:<name>` | `cargo fmt/clippy -D warnings/test --manifest-path tools/<name>/Cargo.toml`; `tool:display_sim` first runs `scripts/build-libplacebo.sh` (libplacebo 7.387.0, about 30 s on the first run) and passes `--locked` to clippy and test |
-| `gemini-harness` | `.claude/workflows/tests/pre-pr-gemini-test.sh` (fake agy; about 1 minute) |
+| `gemini-harness` | `.claude/workflows/tests/pre-pr-gemini-test.sh` (fake agy; about 1 minute). Only where `command -v setsid && test -d /proc/self` passes (Linux); on macOS it cannot run, CI runs it: report it as "left to CI", not as a blocker |
 | `pre-pr-record` | `.claude/skills/pre-pr-review/tests/clear-record-test.sh` (a throwaway repo; seconds) |
 | `reviewer-yield` | `.claude/skills/pre-pr-review/tests/reviewer-yield-test.sh` (hand-made records; seconds) |
 | `rust-check-hook` | `.claude/hooks/tests/rust-check-hold-test.sh` (a throwaway repo and worktrees, stub cargo and rustfmt; seconds) |
@@ -270,7 +270,8 @@ argument, used by `gate-focused`) the gate also fails when no test ran.
 to move L1; say so in the PR body with the reference diff.
 
 **Blockers.** A nonzero exit from any gate command is a blocker, whatever a log grep shows. A gate that fails or cannot run (no GPU, missing tool or media) is a blocker. Never
-report it as passed.
+report it as passed. One exception: `gemini-harness` on a host without `setsid` or `/proc` cannot
+run and is left to CI; record it as `left-to-ci`, not as a blocker.
 
 **Acceptance gate.** The commands above do not prove the step's acceptance gate (a corpus score,
 precision/recall, a playback result). The evidence must be in the PR body or in
@@ -373,7 +374,7 @@ Then write the echoed path with the Write tool:
 {"head": "<full sha>", "base": "origin/<base>", "item": "<ID + step>",
  "acceptanceGate": "<quoted gate>", "acceptanceEvidence": "<where, or none>",
  "mode": "standalone | self-check", "complete": true, "gatedCommit": "<full sha from step 5>",
- "requiredGates": ["<union from step 5>"], "gateResults": {"<gate>": "pass | fail | not-run"},
+ "requiredGates": ["<union from step 5>"], "gateResults": {"<gate>": "pass | fail | not-run | left-to-ci"},
  "blockers": [], "unfixedConfirmedP0P1": 0,
  "deferredP0P1": [{"where": "file:line", "reason": "..."}],
  "rejectedP0P1": [{"where": "file:line", "reason": "..."}],
