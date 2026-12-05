@@ -127,8 +127,9 @@ the libplacebo that `scripts/build-libplacebo.sh` pins. The set is the `highRisk
 - `gpu: nvidia-smi -L || /usr/lib/wsl/lib/nvidia-smi -L` passes when the CUDA host's GPU is visible (the
   RTX 4070 WSL2 box). The Oracle ARM and macOS hosts have none.
 - `corpus: test -d ~/mkvdovi-work/corpus/dev` passes when the local development corpus is present.
-- `setsid: command -v setsid` passes where `setsid` exists (Linux). macOS has none, so the Gemini pass
-  script (`pre-pr-gemini.sh`, which also finds its processes through `/proc`) cannot run there.
+- `setsid: command -v setsid && test -d /proc/self` passes where `setsid` and `/proc` exist (Linux).
+  macOS has neither, so the Gemini pass script (`pre-pr-gemini.sh`, which finds its processes through
+  `/proc`) cannot run there.
 
 ## Tags
 
