@@ -4,7 +4,8 @@
 /// `std::panic::catch_unwind` (which catches a panic under `panic = "unwind"`).
 ///
 /// Every variant except `Rpu` is bad input. `Rpu` is an internal failure: `RpuBuilder::new`
-/// refuses every value a later write would refuse, so a builder that exists writes every shot.
+/// refuses every value a later write would refuse, so a builder that exists writes every shot,
+/// and `RpuBuilder::shot_with_trims` refuses trims the same way.
 /// [`Error::code`] gives each variant a stable number for callers across FFI.
 #[derive(Debug, thiserror::Error)]
 pub enum Error {
@@ -12,12 +13,15 @@ pub enum Error {
     /// or the canary offset is out of range.
     #[error("composer: {0}")]
     InvalidComposer(String),
-    /// A metadata block does not belong to the RPU's CM version.
+    /// A metadata block does not belong to the RPU's CM version (also an L3 or L8 trim under
+    /// CM v2.9).
     #[error("metadata block: {0}")]
     BlockLevel(String),
     /// A value the RPU cannot carry: it does not fit the field the `dolby_vision` crate stores it
     /// in, the crate's writer would refuse it (L2 count, L5, L6, L9, L11, an 8.1 source range above
-    /// 12 bits), or the 8.1 source range is empty or inverted.
+    /// 12 bits, a trim field above 12 bits, more than 5 L8), the 8.1 source range is empty or
+    /// inverted, an L3 offset is outside -2048..=2047, one shot repeats an L2 target or an L8
+    /// target display index, or an L8 names a target display that is not a preset.
     #[error("value out of range: {0}")]
     OutOfRange(String),
     /// A T.35 payload without the HDR10+ identity (country 0xB5, provider 0x003C, oriented code 1,

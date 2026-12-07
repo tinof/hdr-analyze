@@ -1,8 +1,10 @@
 # Generated L3 and trims: the look
 
 Design and evidence for [roadmap](../ROADMAP.md) item WS4. Nothing here is in the binaries yet:
-`mkvdovi` 0.9.0 writes measured L1 with neutral L2 and a neutral L3. The experiment ran outside
-the repo on 2026-12-07; its tools and records are in the owner's work directory.
+`dovi_rpu_builder` can write per-shot L3, L8 and L2 trims ([RPU_BUILDER](RPU_BUILDER.md)), but
+`mkvdovi` passes none. `mkvdovi` 0.9.0 writes measured L1 with neutral L2 and a neutral L3. The
+experiment ran outside the repo on 2026-12-07; its tools and records are in the owner's work
+directory.
 
 ## What a display applies
 

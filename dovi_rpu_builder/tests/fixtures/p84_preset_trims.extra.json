@@ -1,0 +1,107 @@
+{
+  "profile": "8.4",
+  "level6": {
+    "max_display_mastering_luminance": 1000,
+    "min_display_mastering_luminance": 50,
+    "max_content_light_level": 1000,
+    "max_frame_average_light_level": 400
+  },
+  "cm_version": "V40",
+  "default_metadata_blocks": [
+    {
+      "Level2": {
+        "target_max_pq": 2081,
+        "trim_slope": 2048,
+        "trim_offset": 2048,
+        "trim_power": 2048,
+        "trim_chroma_weight": 2048,
+        "trim_saturation_gain": 2048,
+        "ms_weight": 2048
+      }
+    },
+    {
+      "Level2": {
+        "target_max_pq": 2851,
+        "trim_slope": 2048,
+        "trim_offset": 2048,
+        "trim_power": 2048,
+        "trim_chroma_weight": 2048,
+        "trim_saturation_gain": 2048,
+        "ms_weight": 2048
+      }
+    },
+    {
+      "Level9": {
+        "length": 1,
+        "source_primary_index": 2
+      }
+    },
+    {
+      "Level11": {
+        "content_type": 3,
+        "whitepoint": 0,
+        "reference_mode_flag": true
+      }
+    }
+  ],
+  "length": 4,
+  "l1_avg_pq_cm_version": "V29",
+  "shots": [
+    {
+      "start": 0,
+      "duration": 2,
+      "metadata_blocks": [
+        {
+          "Level1": {
+            "min_pq": 0,
+            "max_pq": 3079,
+            "avg_pq": 1283
+          }
+        },
+        {
+          "Level2": {
+            "target_max_pq": 2851,
+            "trim_slope": 2200,
+            "trim_offset": 2201,
+            "trim_power": 2202,
+            "trim_chroma_weight": 2203,
+            "trim_saturation_gain": 2204,
+            "ms_weight": 2205
+          }
+        },
+        {
+          "Level3": {
+            "min_pq_offset": 2058,
+            "max_pq_offset": 2078,
+            "avg_pq_offset": 2028
+          }
+        },
+        {
+          "Level8": {
+            "length": 10,
+            "target_display_index": 1,
+            "trim_slope": 2000,
+            "trim_offset": 2001,
+            "trim_power": 2002,
+            "trim_chroma_weight": 2003,
+            "trim_saturation_gain": 2004,
+            "ms_weight": 2005
+          }
+        }
+      ]
+    },
+    {
+      "start": 2,
+      "duration": 2,
+      "metadata_blocks": [
+        {
+          "Level1": {
+            "min_pq": 0,
+            "max_pq": 2800,
+            "avg_pq": 900
+          }
+        }
+      ]
+    }
+  ]
+}

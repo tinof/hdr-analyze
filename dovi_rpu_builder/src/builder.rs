@@ -2,12 +2,13 @@
 //!
 //! [`RpuBuilder::new`] makes the base RPU once per [`RpuParams`] through the `dolby_vision`
 //! crate's own Profile 8 constructors (`DoviRpu::profile81_config` / `profile84_config`, which add
-//! the CM v4.0 default blocks and the source levels), [`RpuBuilder::shot`] adds one L1 per shot,
-//! and [`ShotRpu::write`] writes one RPU per access unit: CRC and emulation prevention are done by
+//! the CM v4.0 default blocks and the source levels), [`RpuBuilder::shot`] adds one L1 per shot
+//! ([`RpuBuilder::shot_with_trims`] also the shot's L3, L8 and L2 trims), and [`ShotRpu::write`]
+//! writes one RPU per access unit: CRC and emulation prevention are done by
 //! the crate on every write, so a changed field is always a newly written RPU, never a patch of
 //! escaped bytes. The bytes equal what `dovi_tool generate` writes for the same `extra.json`
 //! (`GenerateConfig::generate_rpu_list`, which clones the same base, sets the scene cut on a
-//! shot's first frame and replaces its L1).
+//! shot's first frame and replaces its L1 and then its other blocks).
 //!
 //! Not supported: `long_play_mode` (scene refresh on every frame; pass `scene_refresh: true`
 //! instead) and per-frame edits inside a shot (build another shot). Which frames start a shot,
@@ -20,6 +21,7 @@ use dovi84_composer::COEFFICIENT_LOG2_DENOM;
 
 use crate::error::{Error, Result};
 use crate::params::{CmVersion, Profile, RpuParams};
+use crate::trims::{ShotTrims, TrimContext};
 
 /// HEVC NAL unit header of an RPU (`UNSPEC62`): the first two bytes of every RPU this crate
 /// returns.
@@ -87,6 +89,7 @@ fn check_block_levels(cm_version: CmVersion, blocks: &[ExtMetadataBlock]) -> Res
 pub struct RpuBuilder {
     base: DoviRpu,
     l1_avg_pq_cm_version: CmVersion,
+    trims: TrimContext,
 }
 
 impl RpuBuilder {
@@ -118,12 +121,14 @@ impl RpuBuilder {
             .ok_or_else(|| Error::Rpu("the Profile 8 RPU has no DM data".into()))?;
         dm.set_scene_cut(false);
         // The checks above refuse bad input as a typed error. This write is the backstop: it
-        // proves every later `ShotRpu::write` succeeds (a shot only adds a clamped, writable L1),
-        // and a failure here is an internal one, `Error::Rpu`.
+        // proves every later `ShotRpu::write` of a `shot` succeeds (it only adds a clamped,
+        // writable L1), and a failure here is an internal one, `Error::Rpu`. `shot_with_trims`
+        // checks its trims and writes its own backstop.
         base.write_hevc_unspec62_nalu().map_err(Error::rpu)?;
         Ok(Self {
             base,
             l1_avg_pq_cm_version: params.l1_avg_pq_cm_version,
+            trims: params.trim_context(),
         })
     }
 
@@ -140,6 +145,30 @@ impl RpuBuilder {
             )))
             .map_err(Error::rpu)?;
         Ok(ShotRpu { rpu, l1 })
+    }
+
+    /// [`shot`](Self::shot) with the shot's trims, applied as `dovi_tool generate` applies a
+    /// shot's `metadata_blocks`. Refuses trims the RPU cannot carry ([`ShotTrims`]: L3 or L8
+    /// under CM v2.9 as `Error::BlockLevel`, the rest as `Error::OutOfRange`), so every write of
+    /// the returned shot succeeds. Empty trims give exactly [`shot`](Self::shot).
+    pub fn shot_with_trims(&self, l1: L1, trims: &ShotTrims) -> Result<ShotRpu> {
+        let mut shot = self.shot(l1)?;
+        if trims.is_empty() {
+            return Ok(shot);
+        }
+        let blocks = trims.blocks(&self.trims)?;
+        let dm = shot
+            .rpu
+            .vdr_dm_data
+            .as_mut()
+            .ok_or_else(|| Error::Rpu("the Profile 8 RPU has no DM data".into()))?;
+        for block in blocks {
+            dm.replace_metadata_block(block.to_block())
+                .map_err(Error::rpu)?;
+        }
+        // The backstop, as in `new`: `blocks` refused every value the writer would.
+        shot.rpu.write_hevc_unspec62_nalu().map_err(Error::rpu)?;
+        Ok(shot)
     }
 }
 
@@ -446,6 +475,216 @@ mod tests {
                     .unwrap_or_else(|e| panic!("{case}: {e}"));
                 assert_eq!(nal[..2], RPU_NAL_HEADER, "{case}");
             }
+        }
+    }
+
+    fn v40_trims() -> ShotTrims {
+        use crate::trims::{L2Trim, L3Offsets, L8Trim};
+        ShotTrims {
+            l3: Some(L3Offsets::from_signed(-40, 150, -300).unwrap()),
+            l8: vec![
+                L8Trim {
+                    trim_power: 1900,
+                    trim_saturation_gain: 2200,
+                    ..L8Trim::neutral(27)
+                },
+                L8Trim {
+                    trim_slope: 2100,
+                    ..L8Trim::neutral(1)
+                },
+            ],
+            l2: vec![L2Trim {
+                trim_offset: 1990,
+                ms_weight: -1,
+                ..L2Trim::neutral(2851)
+            }],
+        }
+    }
+
+    #[test]
+    fn empty_trims_write_what_a_plain_shot_writes() {
+        for cm in [CmMetadata::V29, CmMetadata::mkvdovi_default()] {
+            let builder =
+                RpuBuilder::new(&params(Profile::P81 { source_range: None }, cm)).unwrap();
+            let l1 = L1::new(0, 1500, 3000);
+            let mut plain = builder.shot(l1).unwrap();
+            let mut empty = builder.shot_with_trims(l1, &ShotTrims::default()).unwrap();
+            for scene_refresh in [true, false] {
+                assert_eq!(
+                    plain.write(scene_refresh).unwrap(),
+                    empty.write(scene_refresh).unwrap()
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn trims_reach_the_rpu_field_by_field() {
+        use dolby_vision::rpu::extension_metadata::blocks::ExtMetadataBlock as Block;
+        let builder = RpuBuilder::new(&p81()).unwrap();
+        let nal = builder
+            .shot_with_trims(L1::new(0, 1500, 3000), &v40_trims())
+            .unwrap()
+            .write(true)
+            .unwrap();
+        let dm = DoviRpu::parse_unspec62_nalu(&nal)
+            .unwrap()
+            .vdr_dm_data
+            .unwrap();
+        let Some(Block::Level3(l3)) = dm.get_block(3) else {
+            panic!("no L3")
+        };
+        // min -40, avg +150, max -300 around 2048.
+        assert_eq!(
+            (l3.min_pq_offset, l3.avg_pq_offset, l3.max_pq_offset),
+            (2008, 2198, 1748)
+        );
+        let l8: Vec<_> = dm
+            .level_blocks_iter(8)
+            .map(|block| match block {
+                Block::Level8(l8) => (
+                    l8.target_display_index,
+                    l8.trim_slope,
+                    l8.trim_power,
+                    l8.trim_saturation_gain,
+                ),
+                _ => unreachable!(),
+            })
+            .collect();
+        assert_eq!(l8, [(1, 2100, 2048, 2048), (27, 2048, 1900, 2200)]);
+        let l2: Vec<_> = dm
+            .level_blocks_iter(2)
+            .map(|block| match block {
+                Block::Level2(l2) => (l2.target_max_pq, l2.trim_offset, l2.ms_weight),
+                _ => unreachable!(),
+            })
+            .collect();
+        // The 600-nit default is replaced; the 100- and 1000-nit defaults stay neutral.
+        assert_eq!(
+            l2,
+            [(2081, 2048, 2048), (2851, 1990, -1), (3079, 2048, 2048)]
+        );
+    }
+
+    #[test]
+    fn a_plain_shot_after_a_trims_shot_is_plain() {
+        let builder = RpuBuilder::new(&p81()).unwrap();
+        let l1 = L1::new(0, 1500, 3000);
+        let before = builder.shot(l1).unwrap().write(true).unwrap();
+        builder.shot_with_trims(l1, &v40_trims()).unwrap();
+        assert_eq!(builder.shot(l1).unwrap().write(true).unwrap(), before);
+    }
+
+    #[test]
+    fn trims_at_the_limits_are_written() {
+        use crate::trims::{L2Trim, L3Offsets, L8Trim, MAX_L8_TRIMS};
+        // Five L8 and eight L2 (the three defaults and five new targets) in one shot, with codes
+        // at both ends.
+        let trims = ShotTrims {
+            l3: Some(L3Offsets {
+                min_pq_offset: 0,
+                avg_pq_offset: 4095,
+                max_pq_offset: 0,
+            }),
+            l8: [1, 16, 27, 37, 48][..MAX_L8_TRIMS]
+                .iter()
+                .map(|&index| L8Trim {
+                    trim_slope: 0,
+                    ms_weight: 4095,
+                    ..L8Trim::neutral(index)
+                })
+                .collect(),
+            l2: [0, 1, 2, 3, 4095]
+                .map(|target| L2Trim {
+                    trim_power: 4095,
+                    ms_weight: -1,
+                    ..L2Trim::neutral(target)
+                })
+                .to_vec(),
+        };
+        let builder = RpuBuilder::new(&p81()).unwrap();
+        let mut shot = builder
+            .shot_with_trims(L1::new(0, 1500, 3000), &trims)
+            .unwrap();
+        for scene_refresh in [true, false] {
+            assert_eq!(shot.write(scene_refresh).unwrap()[..2], RPU_NAL_HEADER);
+        }
+    }
+
+    #[test]
+    fn bad_trims_are_the_same_error_on_both_front_ends() {
+        use crate::params::{ExtraShot, ExtraShots};
+        use crate::trims::{L2Trim, L3Offsets, L8Trim};
+        let v29 = params(Profile::P81 { source_range: None }, CmMetadata::V29);
+        let bad = [
+            (
+                "L3 under CM v2.9",
+                v29.clone(),
+                ShotTrims {
+                    l3: Some(L3Offsets::NEUTRAL),
+                    ..Default::default()
+                },
+            ),
+            (
+                "L8 under CM v2.9",
+                v29,
+                ShotTrims {
+                    l8: vec![L8Trim::neutral(1)],
+                    ..Default::default()
+                },
+            ),
+            (
+                "L2 field above 12 bits",
+                p81(),
+                ShotTrims {
+                    l2: vec![L2Trim {
+                        trim_slope: 4096,
+                        ..L2Trim::neutral(2081)
+                    }],
+                    ..Default::default()
+                },
+            ),
+            (
+                "six L8",
+                p81(),
+                ShotTrims {
+                    l8: [1, 16, 18, 21, 27, 28].map(L8Trim::neutral).to_vec(),
+                    ..Default::default()
+                },
+            ),
+            (
+                "L8 on a target display that is not a preset",
+                p81(),
+                ShotTrims {
+                    l8: vec![L8Trim::neutral(2)],
+                    ..Default::default()
+                },
+            ),
+            (
+                "one L2 target twice",
+                p81(),
+                ShotTrims {
+                    l2: vec![L2Trim::neutral(100), L2Trim::neutral(100)],
+                    ..Default::default()
+                },
+            ),
+        ];
+        for (case, params, trims) in bad {
+            let l1 = L1::new(0, 1500, 3000);
+            let builder = RpuBuilder::new(&params).unwrap();
+            let ours = builder.shot_with_trims(l1, &trims).map(|_| ()).unwrap_err();
+            let shots = ExtraShots {
+                length: 1,
+                shots: vec![ExtraShot {
+                    start: 0,
+                    duration: 1,
+                    l1,
+                    trims,
+                }],
+            };
+            let json = params.extra_json(Some(&shots)).map(|_| ()).unwrap_err();
+            assert_eq!(ours.code(), json.code(), "{case}: {ours} / {json}");
+            assert_ne!(ours.code(), Error::Rpu(String::new()).code(), "{case}");
         }
     }
 }

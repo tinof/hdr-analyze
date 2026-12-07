@@ -2,7 +2,7 @@ use anyhow::{bail, Context, Result};
 use dovi84_composer::Composer;
 use dovi_rpu_builder::{
     CmMetadata, CmVersion, ExtraShot, ExtraShots, HlgComposer, Level5, Level6, Profile, RpuParams,
-    L1,
+    ShotTrims, L1,
 };
 use std::collections::HashMap;
 use std::fs::File;
@@ -85,8 +85,12 @@ pub fn generate_extra_json(
     )?;
     let shots = l1_sidecar.map(sidecar_shots);
 
+    // Built before the file is created, so a refusal leaves no truncated extra.json behind.
+    let config = params
+        .extra_json(shots.as_ref())
+        .context("building the dovi_tool generate config")?;
     let file = File::create(output_path)?;
-    serde_json::to_writer_pretty(file, &params.extra_json(shots.as_ref()))?;
+    serde_json::to_writer_pretty(file, &config)?;
     Ok(())
 }
 
@@ -172,6 +176,7 @@ pub fn sidecar_shots(sidecar: &L1Sidecar) -> ExtraShots {
                     avg_pq: scene.avg_max_rgb_pq_12bit,
                     max_pq: scene.max_pq_12bit,
                 },
+                trims: ShotTrims::default(),
             }
         })
         .collect();

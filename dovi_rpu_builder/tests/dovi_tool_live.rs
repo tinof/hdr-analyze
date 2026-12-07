@@ -83,11 +83,11 @@ fn shot_cases_equal_dovi_tool_run_now() {
         return;
     }
     let dir = tempfile::tempdir().unwrap();
-    for case in cases::shot_cases() {
+    for case in cases::shot_cases().into_iter().chain(cases::trim_cases()) {
         let rpu = generate(
             dir.path(),
             case.name,
-            &case.params.extra_json(Some(&case.extra_shots())),
+            &case.params.extra_json(Some(&case.extra_shots())).unwrap(),
             &[],
         );
         match case.post {
@@ -102,9 +102,9 @@ fn shot_cases_equal_dovi_tool_run_now() {
         }
         let builder = RpuBuilder::new(&case.params).unwrap();
         let mut ours = Vec::new();
-        for &(duration, l1) in &case.shots {
-            let mut shot = builder.shot(l1).unwrap();
-            for frame in 0..duration {
+        for extra in case.extra_shots().shots {
+            let mut shot = builder.shot_with_trims(extra.l1, &extra.trims).unwrap();
+            for frame in 0..extra.duration {
                 record(&mut ours, &shot.write(frame == 0).unwrap());
             }
         }
@@ -146,7 +146,7 @@ fn hdr10plus_sequences_equal_dovi_tool_run_now() {
                 let rpu = generate(
                     dir.path(),
                     &label,
-                    &params.extra_json(None),
+                    &params.extra_json(None).unwrap(),
                     &[
                         "--hdr10plus-json",
                         json.to_str().unwrap(),

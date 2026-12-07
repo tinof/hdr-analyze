@@ -57,13 +57,13 @@ fn write_json(path: &Path, value: &serde_json::Value) -> Result<()> {
 
 fn write_extra_json(dir: &Path) -> Result<()> {
     fs::create_dir_all(dir)?;
-    for case in cases::shot_cases() {
+    for case in cases::shot_cases().into_iter().chain(cases::trim_cases()) {
         let path = dir.join(format!("{}.extra.json", case.name));
-        write_json(&path, &case.params.extra_json(Some(&case.extra_shots())))?;
+        write_json(&path, &case.params.extra_json(Some(&case.extra_shots()))?)?;
     }
     for cm in [CmVersion::V29, CmVersion::V40] {
         let path = dir.join(format!("hdr10plus.{}.extra.json", cases::cm_name(cm)));
-        write_json(&path, &cases::hdr10plus_params(cm).extra_json(None))?;
+        write_json(&path, &cases::hdr10plus_params(cm).extra_json(None)?)?;
     }
     Ok(())
 }

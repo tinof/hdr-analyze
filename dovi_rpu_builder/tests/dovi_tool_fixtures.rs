@@ -39,12 +39,23 @@ fn read_payloads(name: &str) -> Vec<Vec<u8>> {
 
 #[test]
 fn shot_cases_equal_dovi_tool() {
-    for case in cases::shot_cases() {
+    for case in cases::shot_cases().into_iter().chain(cases::trim_cases()) {
         let builder = RpuBuilder::new(&case.params).unwrap();
         let mut ours = Vec::new();
-        for &(duration, l1) in &case.shots {
-            let mut shot: ShotRpu = builder.shot(l1).unwrap();
-            for frame in 0..duration {
+        for extra in case.extra_shots().shots {
+            let mut shot: ShotRpu = builder.shot_with_trims(extra.l1, &extra.trims).unwrap();
+            if !extra.trims.is_empty() {
+                // The trims reach the RPU: without them the shot's first RPU differs.
+                let plain = builder.shot(extra.l1).unwrap().write(true).unwrap();
+                assert_ne!(
+                    plain,
+                    shot.write(true).unwrap(),
+                    "{} at frame {}: trims change nothing",
+                    case.name,
+                    extra.start
+                );
+            }
+            for frame in 0..extra.duration {
                 push_record(&mut ours, &shot.write(frame == 0).unwrap());
             }
         }
@@ -57,15 +68,37 @@ fn shot_cases_equal_dovi_tool() {
 }
 
 #[test]
+fn every_trim_case_shot_has_trims_or_none_as_intended() {
+    // The trim cases cover every kind under CM v4.0 and a shot without trims after trims.
+    let cases = cases::trim_cases();
+    assert_eq!(cases.len(), 3);
+    for case in &cases {
+        let shots = case.extra_shots().shots;
+        assert!(
+            shots.iter().any(|shot| !shot.trims.is_empty()),
+            "{}",
+            case.name
+        );
+        assert!(
+            shots.iter().any(|shot| shot.trims.is_empty()),
+            "{}",
+            case.name
+        );
+    }
+    let v40 = cases[0].extra_shots().shots;
+    assert!(v40[0].trims.l3.is_some() && v40[0].trims.l8.len() == 2 && v40[0].trims.l2.len() == 2);
+}
+
+#[test]
 fn extra_json_fixtures_are_the_current_definition() {
     // The committed extra.json files are what make_fixtures.sh fed to dovi_tool. Compared as
     // values: the tool that wrote them orders keys by insertion.
-    for case in cases::shot_cases() {
+    for case in cases::shot_cases().into_iter().chain(cases::trim_cases()) {
         let committed: serde_json::Value =
             serde_json::from_slice(&fixture(&format!("{}.extra.json", case.name))).unwrap();
         assert_eq!(
             committed,
-            case.params.extra_json(Some(&case.extra_shots())),
+            case.params.extra_json(Some(&case.extra_shots())).unwrap(),
             "{}: rerun make_fixtures.sh",
             case.name
         );
@@ -75,7 +108,7 @@ fn extra_json_fixtures_are_the_current_definition() {
         let committed: serde_json::Value = serde_json::from_slice(&fixture(&name)).unwrap();
         assert_eq!(
             committed,
-            cases::hdr10plus_params(cm).extra_json(None),
+            cases::hdr10plus_params(cm).extra_json(None).unwrap(),
             "{name}"
         );
     }

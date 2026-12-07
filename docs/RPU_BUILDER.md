@@ -37,6 +37,11 @@ step: E16.1. The playback manifest that carries measured shots to the fork is de
   `Error::Rpu` from any call is an internal failure, not bad input. `Error::code` gives each variant
   a stable number for JNI (1 to 7; 7 is `Rpu`). Before E16.2, `new` accepted these values and every
   `write` failed with `Error::Rpu` (NuvioTV fork review, 2026-10-23).
+- `RpuBuilder::shot_with_trims` refuses trims the same way, never clamps them: an L3 or L8 under
+  CM v2.9 as `Error::BlockLevel`; as `Error::OutOfRange` a code above 12 bits, an L3 offset outside
+  -2048..=2047, a repeated L2 target or L8 target display index, more than 8 distinct L2 targets
+  with the defaults, more than 5 L8 (`MAX_L8_TRIMS`), and an L8 on a target display that is not a
+  preset. So a shot that exists writes every AU. `RpuParams::extra_json` applies the same checks.
 - The builders never parse an RPU from outside. A later entry point that rewrites a source RPU
   (the fork's DV7.3, `scene_refresh_flag` cleared on a borrowed RPU) needs the E15.1 pre-scan
   first and belongs next to the builder, not inside it.
@@ -48,9 +53,14 @@ step: E16.1. The playback manifest that carries measured shots to the fork is de
 | Item | What it is |
 |---|---|
 | `RpuParams` | Everything but L1: `Profile::P81 { source_range }` or `Profile::P84 { composer }`, `CmMetadata` (`V29`, or `V40` with the L9/L11 config and the trim targets), `Level6`, optional `Level5`, `l1_avg_pq_cm_version` |
-| `RpuParams::extra_json(shots)` | The `extra.json` mkvdovi writes (one definition with the builder) |
+| `RpuParams::extra_json(shots)` → `Result<Value>` | The `extra.json` mkvdovi writes (one definition with the builder); refuses the trims `shot_with_trims` refuses |
+| `ExtraShot { start, duration, l1, trims }` | One shot of `extra.json`; `trims` is a `ShotTrims`, so the type is no longer `Copy` |
 | `RpuBuilder::new(&params)` | The base RPU, once per params (`DoviRpu::profile81_config` / `profile84_config`, then the composer for 8.4); refuses values the RPU cannot carry (`Error::OutOfRange`) |
 | `RpuBuilder::shot(L1)` → `ShotRpu` | The base with one shot's L1, clamped as `dovi_tool` clamps it, once per shot |
+| `RpuBuilder::shot_with_trims(L1, &ShotTrims)` → `ShotRpu` | `shot` plus the shot's trims, applied as `dovi_tool generate` applies a shot's `metadata_blocks`; empty trims give exactly `shot` |
+| `ShotTrims { l3, l8, l2 }` | A shot's trims as raw 12-bit codes: `Option<L3Offsets>`, `Vec<L8Trim>` (CM v4.0), `Vec<L2Trim>`; the default is empty |
+| `L3Offsets::NEUTRAL`, `L3Offsets::from_signed`, `L8Trim::neutral`, `L2Trim::neutral` | Neutral trims (code 2048), and L3 offsets from signed PQ codes |
+| `MAX_L8_TRIMS`, `is_preset_target_display` | The L8 limit (5); the preset target displays an L8 may name (mkvdovi `--verify` uses the same rule) |
 | `ShotRpu::write(scene_refresh)` | One NAL unit, once per AU |
 | `build(&params, L1, scene_refresh)` | All three in one call |
 | `L1 { min_pq, avg_pq, max_pq }` | 12-bit PQ codes; `L1::clamped(CmVersion)` is the generator's clamp |
@@ -76,7 +86,7 @@ a changed field is always a newly written RPU, never a patch of escaped bytes. `
 
 ```rust
 let builder = RpuBuilder::new(&params)?;   // once per title (or per params change)
-let mut shot = builder.shot(l1)?;          // once per shot
+let mut shot = builder.shot(l1)?;          // once per shot; shot_with_trims(l1, &trims) for trims
 let first = shot.write(true)?;             // the shot's first AU: scene refresh
 let next = shot.write(false)?;             // every other AU of the shot
 ```
@@ -85,6 +95,11 @@ let next = shot.write(false)?;             // every other AU of the shot
 each shot only. Not supported: `long_play_mode` (scene refresh on every frame: pass `true` instead)
 and per-frame edits inside a shot (build another shot). Which AU starts a shot, and holding the
 shot's L1 for the rest of it, is the caller's job.
+
+An L8 trim is written with length 10: mid contrast, clip trim and the vector fields are not
+written. The builder writes no L10, so an L8 must name a preset target display. A neutral L3
+gives the same RPU as none, but `Some(L3Offsets::NEUTRAL)` adds an L3 block to `extra.json`.
+mkvdovi passes empty trims, so its `extra.json` and RPUs are unchanged.
 
 ### Defaults
 
@@ -213,7 +228,8 @@ bt2100 output (fixtures `p84_canary_shots` and `static_84_canary`).
     from `fit_hlg_composer`
   - the cases: 8.1 with shots (V40 with the V29 floor, V40 with the V40 floor, V29), 8.4 preset,
     bt2100 and canary, static 8.1, static 8.4 bt2100 and canary, and two synthetic HDR10+
-    sequences for every peak source under V29 and V40
+    sequences for every peak source under V29 and V40, and per-shot trims (`p81_v40_trims`,
+    `p81_v29_trims`, `p84_preset_trims`)
   - the HDR10+ sequences cover both sides of the scene rule: a held frame, a
     `fraction_bright_pixels`-only change, a luminance change, a change that rounds to the same L1,
     two frames that clamp to the same L1, and a Bezier-only change
@@ -223,9 +239,11 @@ bt2100 output (fixtures `p84_canary_shots` and `static_84_canary`).
   failure; CI installs the pinned version.
 - **Equivalence** (`tools/rpu_builder_check`, outside the workspace): `extra_json` read the way
   `dovi_tool` reads a config (serde, `fixup_l1`, `generate_rpu_list`), over 96 parameter
-  combinations. It lives outside the workspace because `hdr10plus/json` and `dolby_vision/serde`
-  turn on `serde_json/preserve_order`, which would reorder mkvdovi's `extra.json` keys in every
-  workspace test build.
+  combinations, plus a grid of trim variants per profile and CM version. It also checks that
+  `dovi_tool` and the builder both refuse an L8 under CM v2.9; `dovi_tool` would drop an L3 there
+  silently, so the builder refuses it. It lives outside the workspace because `hdr10plus/json`
+  and `dolby_vision/serde` turn on `serde_json/preserve_order`, which would reorder mkvdovi's
+  `extra.json` keys in every workspace test build.
 - **Real HDR10+ content** (local evidence, `~/mkvdovi-work/e16-1-2026-10-22/hdr10plus/`): the
   eight HDR10+ development cuts:
   - `rpu_builder_check payloads` (the stream's SEI payloads, ordered as `hdr10plus_tool` orders

@@ -1,0 +1,205 @@
+{
+  "profile": "8.1",
+  "level6": {
+    "max_display_mastering_luminance": 1000,
+    "min_display_mastering_luminance": 1,
+    "max_content_light_level": 997,
+    "max_frame_average_light_level": 91
+  },
+  "source_min_pq": 7,
+  "source_max_pq": 3079,
+  "level5": {
+    "active_area_left_offset": 0,
+    "active_area_right_offset": 4,
+    "active_area_top_offset": 140,
+    "active_area_bottom_offset": 136
+  },
+  "cm_version": "V40",
+  "default_metadata_blocks": [
+    {
+      "Level2": {
+        "target_max_pq": 2081,
+        "trim_slope": 2048,
+        "trim_offset": 2048,
+        "trim_power": 2048,
+        "trim_chroma_weight": 2048,
+        "trim_saturation_gain": 2048,
+        "ms_weight": 2048
+      }
+    },
+    {
+      "Level2": {
+        "target_max_pq": 2851,
+        "trim_slope": 2048,
+        "trim_offset": 2048,
+        "trim_power": 2048,
+        "trim_chroma_weight": 2048,
+        "trim_saturation_gain": 2048,
+        "ms_weight": 2048
+      }
+    },
+    {
+      "Level2": {
+        "target_max_pq": 3079,
+        "trim_slope": 2048,
+        "trim_offset": 2048,
+        "trim_power": 2048,
+        "trim_chroma_weight": 2048,
+        "trim_saturation_gain": 2048,
+        "ms_weight": 2048
+      }
+    },
+    {
+      "Level9": {
+        "length": 1,
+        "source_primary_index": 2
+      }
+    },
+    {
+      "Level11": {
+        "content_type": 1,
+        "whitepoint": 0,
+        "reference_mode_flag": false
+      }
+    }
+  ],
+  "length": 9,
+  "l1_avg_pq_cm_version": "V29",
+  "shots": [
+    {
+      "start": 0,
+      "duration": 3,
+      "metadata_blocks": [
+        {
+          "Level1": {
+            "min_pq": 0,
+            "max_pq": 2800,
+            "avg_pq": 900
+          }
+        },
+        {
+          "Level2": {
+            "target_max_pq": 2851,
+            "trim_slope": 1950,
+            "trim_offset": 1951,
+            "trim_power": 1952,
+            "trim_chroma_weight": 1953,
+            "trim_saturation_gain": 1954,
+            "ms_weight": 1955
+          }
+        },
+        {
+          "Level2": {
+            "target_max_pq": 2081,
+            "trim_slope": 2150,
+            "trim_offset": 2151,
+            "trim_power": 2152,
+            "trim_chroma_weight": 2153,
+            "trim_saturation_gain": 2154,
+            "ms_weight": 2155
+          }
+        },
+        {
+          "Level3": {
+            "min_pq_offset": 2008,
+            "max_pq_offset": 1748,
+            "avg_pq_offset": 2198
+          }
+        },
+        {
+          "Level8": {
+            "length": 10,
+            "target_display_index": 27,
+            "trim_slope": 1900,
+            "trim_offset": 1901,
+            "trim_power": 1902,
+            "trim_chroma_weight": 1903,
+            "trim_saturation_gain": 1904,
+            "ms_weight": 1905
+          }
+        },
+        {
+          "Level8": {
+            "length": 10,
+            "target_display_index": 1,
+            "trim_slope": 2100,
+            "trim_offset": 2101,
+            "trim_power": 2102,
+            "trim_chroma_weight": 2103,
+            "trim_saturation_gain": 2104,
+            "ms_weight": 2105
+          }
+        }
+      ]
+    },
+    {
+      "start": 3,
+      "duration": 2,
+      "metadata_blocks": [
+        {
+          "Level1": {
+            "min_pq": 20,
+            "max_pq": 2000,
+            "avg_pq": 500
+          }
+        }
+      ]
+    },
+    {
+      "start": 5,
+      "duration": 2,
+      "metadata_blocks": [
+        {
+          "Level1": {
+            "min_pq": 5,
+            "max_pq": 3000,
+            "avg_pq": 1500
+          }
+        },
+        {
+          "Level3": {
+            "min_pq_offset": 0,
+            "max_pq_offset": 2048,
+            "avg_pq_offset": 4095
+          }
+        }
+      ]
+    },
+    {
+      "start": 7,
+      "duration": 2,
+      "metadata_blocks": [
+        {
+          "Level1": {
+            "min_pq": 0,
+            "max_pq": 2600,
+            "avg_pq": 1200
+          }
+        },
+        {
+          "Level2": {
+            "target_max_pq": 2547,
+            "trim_slope": 2300,
+            "trim_offset": 2301,
+            "trim_power": 2302,
+            "trim_chroma_weight": 2303,
+            "trim_saturation_gain": 2304,
+            "ms_weight": -1
+          }
+        },
+        {
+          "Level8": {
+            "length": 10,
+            "target_display_index": 1,
+            "trim_slope": 1800,
+            "trim_offset": 1801,
+            "trim_power": 1802,
+            "trim_chroma_weight": 1803,
+            "trim_saturation_gain": 1804,
+            "ms_weight": 1805
+          }
+        }
+      ]
+    }
+  ]
+}

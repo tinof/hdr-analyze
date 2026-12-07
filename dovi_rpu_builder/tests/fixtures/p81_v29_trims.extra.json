@@ -1,0 +1,62 @@
+{
+  "profile": "8.1",
+  "level6": {
+    "max_display_mastering_luminance": 1000,
+    "min_display_mastering_luminance": 50,
+    "max_content_light_level": 1000,
+    "max_frame_average_light_level": 400
+  },
+  "cm_version": "V29",
+  "length": 4,
+  "l1_avg_pq_cm_version": "V29",
+  "shots": [
+    {
+      "start": 0,
+      "duration": 2,
+      "metadata_blocks": [
+        {
+          "Level1": {
+            "min_pq": 0,
+            "max_pq": 2800,
+            "avg_pq": 900
+          }
+        },
+        {
+          "Level2": {
+            "target_max_pq": 3079,
+            "trim_slope": 1700,
+            "trim_offset": 1701,
+            "trim_power": 1702,
+            "trim_chroma_weight": 1703,
+            "trim_saturation_gain": 1704,
+            "ms_weight": 1705
+          }
+        },
+        {
+          "Level2": {
+            "target_max_pq": 2081,
+            "trim_slope": 2400,
+            "trim_offset": 2401,
+            "trim_power": 2402,
+            "trim_chroma_weight": 2403,
+            "trim_saturation_gain": 2404,
+            "ms_weight": 2405
+          }
+        }
+      ]
+    },
+    {
+      "start": 2,
+      "duration": 2,
+      "metadata_blocks": [
+        {
+          "Level1": {
+            "min_pq": 0,
+            "max_pq": 3100,
+            "avg_pq": 1300
+          }
+        }
+      ]
+    }
+  ]
+}
