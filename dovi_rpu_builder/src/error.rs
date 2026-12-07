@@ -20,8 +20,8 @@ pub enum Error {
     /// A value the RPU cannot carry: it does not fit the field the `dolby_vision` crate stores it
     /// in, the crate's writer would refuse it (L2 count, L5, L6, L9, L11, an 8.1 source range above
     /// 12 bits, a trim field above 12 bits, more than 5 L8), the 8.1 source range is empty or
-    /// inverted, an L3 offset is outside -2048..=2047, or one shot repeats an L2 target or an L8
-    /// target display index.
+    /// inverted, an L3 offset is outside -2048..=2047, one shot repeats an L2 target or an L8
+    /// target display index, or an L8 names a target display that is not a preset.
     #[error("value out of range: {0}")]
     OutOfRange(String),
     /// A T.35 payload without the HDR10+ identity (country 0xB5, provider 0x003C, oriented code 1,

@@ -586,11 +586,12 @@ mod tests {
                 avg_pq_offset: 4095,
                 max_pq_offset: 0,
             }),
-            l8: (0..MAX_L8_TRIMS as u8)
-                .map(|i| L8Trim {
+            l8: [1, 16, 27, 37, 48][..MAX_L8_TRIMS]
+                .iter()
+                .map(|&index| L8Trim {
                     trim_slope: 0,
                     ms_weight: 4095,
-                    ..L8Trim::neutral(if i == 0 { 255 } else { i })
+                    ..L8Trim::neutral(index)
                 })
                 .collect(),
             l2: [0, 1, 2, 3, 4095]
@@ -647,7 +648,15 @@ mod tests {
                 "six L8",
                 p81(),
                 ShotTrims {
-                    l8: (1..=6).map(L8Trim::neutral).collect(),
+                    l8: [1, 16, 18, 21, 27, 28].map(L8Trim::neutral).to_vec(),
+                    ..Default::default()
+                },
+            ),
+            (
+                "L8 on a target display that is not a preset",
+                p81(),
+                ShotTrims {
+                    l8: vec![L8Trim::neutral(2)],
                     ..Default::default()
                 },
             ),

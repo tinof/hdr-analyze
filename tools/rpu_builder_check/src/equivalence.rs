@@ -258,7 +258,7 @@ fn trim_variants() -> Vec<(&'static str, ShotTrims)> {
                 l8: vec![L8Trim {
                     trim_slope: 0,
                     trim_power: 4095,
-                    ..l8(0, 2000)
+                    ..l8(48, 2000)
                 }],
                 l2: vec![L2Trim {
                     trim_slope: 4095,

@@ -47,7 +47,7 @@ pub use params::{
     MASTERING_MIN_NITS, MASTERING_PEAK_NITS, MAX_TRIM_TARGETS,
 };
 pub use static_l1::{static_84_params, STATIC_84_L1, STATIC_84_L1_AVG_CM_VERSION};
-pub use trims::{L2Trim, L3Offsets, L8Trim, ShotTrims, MAX_L8_TRIMS};
+pub use trims::{is_preset_target_display, L2Trim, L3Offsets, L8Trim, ShotTrims, MAX_L8_TRIMS};
 
 /// This crate's version, for the playback manifest's `producer.rpu_builder_version`.
 pub const VERSION: &str = env!("CARGO_PKG_VERSION");

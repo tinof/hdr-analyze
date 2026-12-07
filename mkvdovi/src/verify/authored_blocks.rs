@@ -18,7 +18,6 @@
 
 use colored::Colorize;
 use dolby_vision::rpu::dovi_rpu::DoviRpu;
-use dolby_vision::rpu::extension_metadata::blocks::level10::PRESET_TARGET_DISPLAYS;
 use dolby_vision::rpu::extension_metadata::blocks::ExtMetadataBlock;
 use std::path::Path;
 
@@ -62,12 +61,11 @@ pub(super) struct Finding {
     pub frames: usize,
 }
 
-/// Whether an L8 `target_display_index` names a preset display, one that needs no L10 block:
-/// the crate's preset list (`PRESET_TARGET_DISPLAYS`, the indices an L10 block may not take)
-/// and 24 and 25, which `ExtMetadataBlockLevel8::trim_target_nits` maps to 300 nits (owner
-/// decision 2026-11-15).
+/// Whether an L8 `target_display_index` names a preset display, one that needs no L10 block. One
+/// rule with the builder, which refuses an L8 trim on any other index
+/// ([`dovi_rpu_builder::is_preset_target_display`]).
 fn is_preset(target: u8) -> bool {
-    PRESET_TARGET_DISPLAYS.contains(&target) || matches!(target, 24 | 25)
+    dovi_rpu_builder::is_preset_target_display(target)
 }
 
 /// The problems of one frame's CM v4.0 blocks, each problem once. A frame without CM v4.0

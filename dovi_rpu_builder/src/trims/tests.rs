@@ -221,8 +221,8 @@ fn each_field_is_checked_at_12_bits() {
             );
         }
     }
-    // Both ends of the index pass.
-    assert!(l8([0, 255]).blocks(&v40(&[])).is_ok());
+    // The lowest and highest preset index pass.
+    assert!(l8([1, 49]).blocks(&v40(&[])).is_ok());
 }
 
 #[test]
@@ -245,8 +245,22 @@ fn the_l2_count_includes_the_defaults_once() {
 
 #[test]
 fn at_most_five_l8() {
-    assert!(l8(1..=5).blocks(&v40(&[])).is_ok());
-    assert!(out_of_range(l8(1..=6).blocks(&v40(&[]))));
+    assert!(l8([1, 16, 18, 21, 27]).blocks(&v40(&[])).is_ok());
+    assert!(out_of_range(l8([1, 16, 18, 21, 27, 28]).blocks(&v40(&[]))));
+}
+
+#[test]
+fn an_l8_must_name_a_preset_display() {
+    // The crate's preset list and 24, 25 (300 nits): mkvdovi's `--verify` accepts these without an
+    // L10 block, and this crate writes none.
+    for index in [1, 16, 18, 21, 24, 25, 27, 28, 37, 38, 42, 48, 49] {
+        assert!(is_preset_target_display(index), "{index}");
+        assert!(l8([index]).blocks(&v40(&[])).is_ok(), "{index}");
+    }
+    for index in [0, 2, 20, 26, 50, 255] {
+        assert!(!is_preset_target_display(index), "{index}");
+        assert!(out_of_range(l8([index]).blocks(&v40(&[]))), "{index}");
+    }
 }
 
 #[test]

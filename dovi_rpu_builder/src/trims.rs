@@ -10,6 +10,7 @@
 //! [`RpuParams::extra_json`]: crate::RpuParams::extra_json
 //! [`RpuBuilder::shot_with_trims`]: crate::RpuBuilder::shot_with_trims
 
+use dolby_vision::rpu::extension_metadata::blocks::level10::PRESET_TARGET_DISPLAYS;
 use dolby_vision::rpu::extension_metadata::blocks::{
     ExtMetadataBlock, ExtMetadataBlockLevel2, ExtMetadataBlockLevel3, ExtMetadataBlockLevel8,
 };
@@ -27,6 +28,16 @@ const L8_LENGTH: u64 = 10;
 
 /// The most L8 blocks an RPU carries (`CmV40DmData::validate`).
 pub const MAX_L8_TRIMS: usize = 5;
+
+/// Whether an L8 `target_display_index` names a preset display, one that needs no L10 block:
+/// the `dolby_vision` crate's preset list (`PRESET_TARGET_DISPLAYS`, the indices an L10 block may
+/// not take) and 24 and 25, which `ExtMetadataBlockLevel8::trim_target_nits` maps to 300 nits
+/// (owner decision 2026-11-15). This crate writes no L10, so an L8 trim must name one of these;
+/// mkvdovi's `--verify` applies the same rule to every RPU it checks.
+pub fn is_preset_target_display(target_display_index: u8) -> bool {
+    PRESET_TARGET_DISPLAYS.contains(&target_display_index)
+        || matches!(target_display_index, 24 | 25)
+}
 
 /// L3: offsets on the shot's L1 minimum, average and maximum, as 12-bit codes where 2048 is no
 /// offset.
@@ -65,7 +76,8 @@ impl L3Offsets {
 }
 
 /// L8: a CM v4.0 trim for one target display (`target_display_index`, as in Dolby's metadata
-/// XML). Written with length 10: mid contrast and clip trim are not written.
+/// XML; a preset display, [`is_preset_target_display`]). Written with length 10: mid contrast
+/// and clip trim are not written.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub struct L8Trim {
     pub target_display_index: u8,
@@ -140,8 +152,9 @@ impl ShotTrims {
     /// The checked blocks: L2 in the caller's order, L3, then L8 in the caller's order (the
     /// `dolby_vision` crate sorts them on insertion, so the order does not change the RPU).
     /// Refuses L3 or L8 under CM v2.9 as `Error::BlockLevel`, and as `Error::OutOfRange` two L2
-    /// for one target or two L8 for one index (the crate would keep the last one silently), a
-    /// value the RPU writer would refuse, more than [`MAX_TRIM_TARGETS`] distinct L2 targets
+    /// for one target or two L8 for one index (the crate would keep the last one silently), an L8
+    /// for a target display that is not a preset (no L10 defines it), a value the RPU writer
+    /// would refuse, more than [`MAX_TRIM_TARGETS`] distinct L2 targets
     /// together with the defaults, and more than [`MAX_L8_TRIMS`] L8.
     pub(crate) fn blocks(&self, context: &TrimContext) -> Result<Vec<TrimBlock>> {
         if self.is_empty() {
@@ -159,6 +172,16 @@ impl ShotTrims {
                 .map(|trim| u16::from(trim.target_display_index)),
             "L8 target display index",
         )?;
+        if let Some(trim) = self
+            .l8
+            .iter()
+            .find(|trim| !is_preset_target_display(trim.target_display_index))
+        {
+            return Err(Error::OutOfRange(format!(
+                "L8 target display index {}: not a preset display, and no L10 defines it",
+                trim.target_display_index
+            )));
+        }
         let blocks: Vec<TrimBlock> = self
             .l2
             .iter()
