@@ -8,6 +8,8 @@
 //!   L5, the L1 average floor). The same defaults mkvdovi writes for the same source.
 //! - [`RpuBuilder`] → [`ShotRpu`] → [`ShotRpu::write`]: the base once per params, the L1 once per
 //!   shot, one write per access unit. [`build`] does all three.
+//! - [`ShotTrims`]: a shot's L3, L8 and L2 trims as raw codes, for
+//!   [`RpuBuilder::shot_with_trims`] and [`ExtraShot`].
 //! - [`Hdr10PlusFrame`] / [`hdr10plus_l1`]: L1 from one HDR10+ payload, the [`SceneKey`] that
 //!   tells when `dovi_tool` would start a new scene, and [`Hdr10PlusHold`], which applies that
 //!   rule to frames in presentation order.
@@ -20,7 +22,8 @@
 //! refusal is an [`Error`], including the inputs on which the `dolby_vision` crate would panic
 //! (composer shapes it cannot write, metadata blocks of the wrong CM version, an HDR10+ payload
 //! without the selected peak). [`RpuBuilder::new`] refuses every value a later write would, so a
-//! builder that exists writes every shot. The workspace's `panic = "abort"` covers only its own
+//! builder that exists writes every shot; [`RpuBuilder::shot_with_trims`] refuses trims the same
+//! way, so a shot that exists writes every access unit. The workspace's `panic = "abort"` covers only its own
 //! binaries: a consumer's profile decides, and an FFI caller still uses `catch_unwind`. The
 //! crate never parses an RPU from outside. Design and byte contract: `docs/RPU_BUILDER.md`.
 
@@ -31,6 +34,7 @@ mod hdr10plus;
 pub mod manifest;
 mod params;
 mod static_l1;
+mod trims;
 
 pub use builder::{build, RpuBuilder, ShotRpu, L1, RPU_NAL_HEADER};
 pub use composer::HlgComposer;
@@ -43,6 +47,7 @@ pub use params::{
     MASTERING_MIN_NITS, MASTERING_PEAK_NITS, MAX_TRIM_TARGETS,
 };
 pub use static_l1::{static_84_params, STATIC_84_L1, STATIC_84_L1_AVG_CM_VERSION};
+pub use trims::{L2Trim, L3Offsets, L8Trim, ShotTrims, MAX_L8_TRIMS};
 
 /// This crate's version, for the playback manifest's `producer.rpu_builder_version`.
 pub const VERSION: &str = env!("CARGO_PKG_VERSION");

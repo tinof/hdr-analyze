@@ -18,6 +18,7 @@ use serde_json::{json, Value};
 use crate::builder::L1;
 use crate::composer::HlgComposer;
 use crate::error::{Error, Result};
+use crate::trims::{ShotTrims, TrimBlock, TrimContext};
 
 /// Content mapping version of the RPU's display management data.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
@@ -75,7 +76,7 @@ pub const MAX_TRIM_TARGETS: usize = 8;
 
 /// A block the `dolby_vision` writer would refuse (its `validate`, run on every write) as
 /// `Error::OutOfRange`, so that `RpuBuilder::new` refuses what every later write would.
-fn writable(level: &str, check: anyhow::Result<()>) -> Result<()> {
+pub(crate) fn writable(level: &str, check: anyhow::Result<()>) -> Result<()> {
     check.map_err(|error| Error::OutOfRange(format!("{level}: {error:#}")))
 }
 
@@ -235,12 +236,13 @@ pub struct RpuParams {
 }
 
 /// One `extra.json` shot: frames `start .. start + duration` with this L1, unclamped (the
-/// generator clamps it).
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+/// generator clamps it), and its trims (empty for none).
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ExtraShot {
     pub start: u64,
     pub duration: u64,
     pub l1: L1,
+    pub trims: ShotTrims,
 }
 
 /// The shots of an `extra.json` and the RPU count they cover.
@@ -304,11 +306,38 @@ impl RpuParams {
         self.cm.cm_version()
     }
 
+    /// What [`ShotTrims::blocks`] checks a shot's trims against: the CM version and the distinct
+    /// PQ codes of the default L2 targets.
+    pub(crate) fn trim_context(&self) -> TrimContext {
+        let default_l2_codes = match &self.cm {
+            CmMetadata::V29 => Vec::new(),
+            CmMetadata::V40 {
+                trim_targets_nits, ..
+            } => {
+                // nits_to_pq_code caps at 4095, so every code fits.
+                let mut codes: Vec<u16> = trim_targets_nits
+                    .iter()
+                    .map(|&target| nits_to_pq_code(target) as u16)
+                    .collect();
+                codes.sort_unstable();
+                codes.dedup();
+                codes
+            }
+        };
+        TrimContext {
+            cm_version: self.cm_version(),
+            default_l2_codes,
+        }
+    }
+
     /// The `extra.json` of `dovi_tool generate` for these parameters, byte-identical (through
     /// `serde_json::to_writer_pretty`) to what mkvdovi has always written. `shots` adds `length`,
-    /// `l1_avg_pq_cm_version` and the shots; without shots `l1_avg_pq_cm_version` is written only
-    /// when it differs from the CM version, because `dovi_tool` defaults it to the CM version.
-    pub fn extra_json(&self, shots: Option<&ExtraShots>) -> Value {
+    /// `l1_avg_pq_cm_version` and the shots, each with its L1 and then its trims
+    /// ([`ShotTrims::blocks`]); without shots `l1_avg_pq_cm_version` is written only when it
+    /// differs from the CM version, because `dovi_tool` defaults it to the CM version. Refuses a
+    /// shot's trims as [`RpuBuilder::shot_with_trims`](crate::RpuBuilder::shot_with_trims) does;
+    /// shots without trims are never refused.
+    pub fn extra_json(&self, shots: Option<&ExtraShots>) -> Result<Value> {
         let level6 = self.level6;
         let mut json_content = json!({
             "profile": self.profile.name(),
@@ -382,23 +411,26 @@ impl RpuParams {
 
         let l1_avg_name = self.l1_avg_pq_cm_version.json_name();
         if let Some(shots) = shots {
-            let shots_json: Vec<Value> = shots
+            let context = self.trim_context();
+            let shots_json = shots
                 .shots
                 .iter()
                 .map(|shot| {
-                    json!({
+                    let mut blocks = vec![json!({
+                        "Level1": {
+                            "min_pq": shot.l1.min_pq,
+                            "max_pq": shot.l1.max_pq,
+                            "avg_pq": shot.l1.avg_pq,
+                        }
+                    })];
+                    blocks.extend(shot.trims.blocks(&context)?.iter().map(TrimBlock::json));
+                    Ok(json!({
                         "start": shot.start,
                         "duration": shot.duration,
-                        "metadata_blocks": [{
-                            "Level1": {
-                                "min_pq": shot.l1.min_pq,
-                                "max_pq": shot.l1.max_pq,
-                                "avg_pq": shot.l1.avg_pq,
-                            }
-                        }],
-                    })
+                        "metadata_blocks": blocks,
+                    }))
                 })
-                .collect();
+                .collect::<Result<Vec<Value>>>()?;
             json_content["length"] = json!(shots.length);
             json_content["l1_avg_pq_cm_version"] = json!(l1_avg_name);
             json_content["shots"] = json!(shots_json);
@@ -406,7 +438,7 @@ impl RpuParams {
             json_content["l1_avg_pq_cm_version"] = json!(l1_avg_name);
         }
 
-        json_content
+        Ok(json_content)
     }
 
     /// The default blocks of [`extra_json`](Self::extra_json) as `dolby_vision` blocks, in the
@@ -534,6 +566,7 @@ mod tests {
                 start: 0,
                 duration: 2,
                 l1: L1::new(0, 1500, 3000),
+                trims: ShotTrims::default(),
             }],
         }
     }
@@ -543,6 +576,7 @@ mod tests {
         let key = |params: &RpuParams, shots: Option<&ExtraShots>| {
             params
                 .extra_json(shots)
+                .unwrap()
                 .get("l1_avg_pq_cm_version")
                 .cloned()
         };
@@ -562,18 +596,20 @@ mod tests {
         p81.profile = Profile::P81 {
             source_range: Some((7, 3696)),
         };
-        let json = p81.extra_json(None);
+        let json = p81.extra_json(None).unwrap();
         assert_eq!(
             (json["source_min_pq"].clone(), json["source_max_pq"].clone()),
             (json!(7), json!(3696))
         );
-        let without = params(CmMetadata::V29, CmVersion::V29).extra_json(None);
+        let without = params(CmMetadata::V29, CmVersion::V29)
+            .extra_json(None)
+            .unwrap();
         assert!(without.get("source_min_pq").is_none());
         let mut p84 = p81.clone();
         p84.profile = Profile::P84 {
             composer: HlgComposer::Bt2100,
         };
-        let json = p84.extra_json(None);
+        let json = p84.extra_json(None).unwrap();
         assert_eq!(json["profile"], "8.4");
         assert!(json.get("source_min_pq").is_none() && json.get("source_max_pq").is_none());
     }
@@ -628,6 +664,67 @@ mod tests {
         assert_eq!(source_range_81(1.5, 1000.0), None);
         assert_eq!(source_range_81(f64::NAN, 1000.0), None);
         assert_eq!(source_range_84(), (62, 3079));
+    }
+
+    #[test]
+    fn a_shot_writes_its_l1_and_then_its_trims() {
+        use crate::trims::{L2Trim, L3Offsets, L8Trim};
+        let mut with_trims = shots();
+        with_trims.shots[0].trims = ShotTrims {
+            l3: Some(L3Offsets::from_signed(-1, 2, -3).unwrap()),
+            l8: vec![L8Trim {
+                trim_power: 1900,
+                ..L8Trim::neutral(27)
+            }],
+            l2: vec![L2Trim {
+                trim_saturation_gain: 2200,
+                ..L2Trim::neutral(2851)
+            }],
+        };
+        let json = params(CmMetadata::mkvdovi_default(), CmVersion::V29)
+            .extra_json(Some(&with_trims))
+            .unwrap();
+        assert_eq!(
+            json["shots"][0]["metadata_blocks"],
+            json!([
+                {"Level1": {"min_pq": 0, "max_pq": 3000, "avg_pq": 1500}},
+                {"Level2": {"target_max_pq": 2851, "trim_slope": 2048, "trim_offset": 2048,
+                    "trim_power": 2048, "trim_chroma_weight": 2048, "trim_saturation_gain": 2200,
+                    "ms_weight": 2048}},
+                {"Level3": {"min_pq_offset": 2047, "avg_pq_offset": 2050, "max_pq_offset": 2045}},
+                {"Level8": {"length": 10, "target_display_index": 27, "trim_slope": 2048,
+                    "trim_offset": 2048, "trim_power": 1900, "trim_chroma_weight": 2048,
+                    "trim_saturation_gain": 2048, "ms_weight": 2048}},
+            ])
+        );
+        let plain = params(CmMetadata::mkvdovi_default(), CmVersion::V29)
+            .extra_json(Some(&shots()))
+            .unwrap();
+        assert_eq!(
+            plain["shots"][0]["metadata_blocks"],
+            json!([{"Level1": {"min_pq": 0, "max_pq": 3000, "avg_pq": 1500}}])
+        );
+    }
+
+    #[test]
+    fn shots_without_trims_are_never_refused() {
+        // Nine targets with distinct codes: `RpuBuilder::new` refuses them, `extra_json` writes
+        // them as it always did, with or without (trim-free) shots.
+        let nine = params(
+            CmMetadata::V40 {
+                config: CmV40Config::default(),
+                trim_targets_nits: (1..=9).map(|i| 100 * i).collect(),
+            },
+            CmVersion::V29,
+        );
+        assert!(nine.extra_json(None).is_ok());
+        assert!(nine.extra_json(Some(&shots())).is_ok());
+        let mut with_l2 = shots();
+        with_l2.shots[0].trims.l2 = vec![crate::trims::L2Trim::neutral(2081)];
+        assert!(matches!(
+            nine.extra_json(Some(&with_l2)),
+            Err(Error::OutOfRange(_))
+        ));
     }
 
     #[test]
