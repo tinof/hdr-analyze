@@ -6,6 +6,31 @@ detail that used to sit inside the roadmap items. `ROADMAP.md` keeps the open wo
 
 ## Progress log
 
+### 2026-12-07: WS4.1 `dovi_rpu_builder` writes per-shot L3, L8 and L2 trims (PR #182)
+
+Step text:
+
+- [WS4.1][desk] `dovi_rpu_builder` writes per-shot L3, L8 and L2 trims (`extra.json` and the
+  in-process builders). Gate: `rpu_builder_check` byte-identical to `dovi_tool generate` with them.
+
+Evidence:
+
+- New `dovi_tool` 2.3.4 fixtures `p81_v40_trims`, `p81_v29_trims` and `p84_preset_trims`
+  (`make_fixtures.sh` left the nine existing ones byte-identical); `dovi_tool_fixtures.rs` and the
+  live `dovi_tool_live.rs` compare the builder with them, and `tools/rpu_builder_check`'s trims grid
+  (54 cells: 8.1 and 8.4 preset, four CM configurations, eight trim variants, each a trims shot then
+  a plain one) compares `extra_json` read as `dovi_tool` reads it with `shot_with_trims`.
+- mkvdovi passes no trims: 16 RPU-baseline inputs captured at 126deec match `p12-1-f4ce701` in
+  `rpu-baseline compare --require-identical-l1` and `cmp` of `RPU.bin` (local evidence
+  `~/mkvdovi-work/rpu-baseline/ws4-1/`).
+- Cold review round 1: CodeRabbit and the Neon extra pass, both LGTM. The pre-PR panel found one
+  P3 (an L8 on a non-preset target display was accepted); fixed by sharing
+  `is_preset_target_display` with mkvdovi `--verify`.
+
+Resolution: `ShotTrims` (raw L3, L8 and L2 codes) goes into `ExtraShot::trims` and
+`RpuBuilder::shot_with_trims` through one checked conversion; bad trims are refused, never clamped,
+and `RpuParams::extra_json` returns a `Result`.
+
 ### 2026-12-07: WS4 trims on the C9, a CM v4.0 reference and a blinded look test (no step closed)
 
 Request (owner): generate the levels an HDR10 conversion leaves neutral, with a best guess for the

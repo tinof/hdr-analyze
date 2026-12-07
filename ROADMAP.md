@@ -54,18 +54,15 @@ confirms the block instead of re-ranking unless something changed (its ready que
 Only IDs inside an owner-list entry's bold lead count as waiting for the owner.
 
 ### Next up (checked 2026-12-07 at main@21fefee)
-<!-- roadmap-next: rev=7 scope=all config=926d049b55c4 probes=gpu:ok,corpus:ok,setsid:ok ready=703f4b5e3472 skip=P6.4,P12.2,WS1.6 -->
+<!-- roadmap-next: rev=7 scope=all config=926d049b55c4 probes=gpu:ok,corpus:ok,setsid:ok ready=e29cbd14b257 skip=P6.4,P12.2,WS1.6 -->
 
 Ranked on the WSL host (GPU and corpus present). The owner's Focus puts WS4 first, then P10.5;
 WS4 has no Priorities row, so the queue sorts it last and P6.4, P12.2 and WS1.6 are passed over.
 
-1. **WS4.1 `dovi_rpu_builder` writes per-shot L3, L8 and L2 trims** (WS4, Focus). Gate:
-   `rpu_builder_check` byte-identical to `dovi_tool generate` with them. Why: first WS4 step, a
-   desk step that WS4.3 needs. Branch: `feat/ws4-1-rpu-builder-trims`. Release: none
-2. **WS4.2 Sidecar v9: each scene's mean light level** (WS4, Focus). Gate: `scripts/cuda-parity.sh`;
+1. **WS4.2 Sidecar v9: each scene's mean light level** (WS4, Focus). Gate: `scripts/cuda-parity.sh`;
    an older sidecar re-analyses with a warning. Why: the other WS4.3 prerequisite; needs the GPU
    host. Branch: `feat/ws4-2-sidecar-v9-scene-mean`. Release: minor
-3. **P10.5 Decide whether the measured L1 minimum reaches the RPU** (priority 3, Focus). Gate: the
+2. **P10.5 Decide whether the measured L1 minimum reaches the RPU** (priority 3, Focus). Gate: the
    blinded C9 A/B of four cuts. Why: next in Focus after WS4. Branch: `feat/p10-5-l1-min-ab`. Release: none
 
 ### Waiting for the owner
@@ -480,12 +477,10 @@ The detailed gap table and validation method live in
 
 ### WS4: generated L3 and trims (the look)
 
-- **Status:** Open; Focus. The C9 applies L8, L3 and, in CM v2.9 RPUs, L2. In a blinded A/B on one
-  HDR10 episode the owner chose L3 plus a built-in look, "clearly", as the default, and L3 alone
-  as the fallback (2026-12-07). Design, evidence, decisions: [`docs/LOOK.md`](docs/LOOK.md).
+- **Status:** Open; Focus. The owner chose L3 plus a built-in look as the HDR10 default
+  ([`docs/LOOK.md`](docs/LOOK.md)); the builder writes per-shot trims since WS4.1
+  ([log](docs/ROADMAP_LOG.md)); open: the sidecar mean (WS4.2), then `mkvdovi --look`.
 - **Gate:** met for the default on one title and one display (owner); WS4.5 widens it.
-- [WS4.1][desk] `dovi_rpu_builder` writes per-shot L3, L8 and L2 trims (`extra.json` and the
-  in-process builders). Gate: `rpu_builder_check` byte-identical to `dovi_tool generate` with them.
 - [WS4.2][gpu] Sidecar v9: each scene's mean light level, on all three sides. Gate:
   `scripts/cuda-parity.sh`; an older sidecar re-analyses with a warning.
 - [WS4.3][corpus] `mkvdovi --look <auto|l3|off|FILE>` for generated 8.1 RPUs, default `auto`,
