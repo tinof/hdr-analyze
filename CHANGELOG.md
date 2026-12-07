@@ -98,6 +98,7 @@ This document provides a historical record of completed milestones, feature impl
 ### Developer and internal
 
 - **`dovi_rpu_builder::manifest` library API.** Adds the playback manifest schema, non-panicking parser (`Error::Manifest`, code 8), and `AuMatcher` producing RPUs byte-identical to `dovi_tool` 2.3.4.
+- **`dovi_rpu_builder` writes per-shot L3, L8 and L2 trims.** `ShotTrims` goes into `extra.json` (`ExtraShot::trims`) and into `RpuBuilder::shot_with_trims`, byte-identical to `dovi_tool generate` 2.3.4. Out-of-range or unsupported trims are refused, never clamped, and `RpuParams::extra_json` now returns a `Result`. `mkvdovi` passes no trims, so its output is unchanged.
 - **Per-frame PQ histogram dump (`hdr_analyzer_mvp --dump-pq-hist <PATH>`).** Writes 4096-bin peak-domain PQ histograms (`pqhist` v1: 64-byte header + 16 KiB per frame, identical on CPU and CUDA at `--downscale 1`) without altering `.bin` or sidecar output. Refuses any output path that names the input or another file of the run before writing.
 - **Display tone-mapping simulator (`tools/display_sim`, not shipped in release archives).** Compares candidate vs. reference L1 streams in displayed luminance through statically linked `libplacebo` 7.387.0 (`scripts/build-libplacebo.sh`) across 100-, 600-, and 1000-nit targets.
 
