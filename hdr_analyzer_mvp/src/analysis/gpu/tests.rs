@@ -269,14 +269,16 @@ fn result_diff_hist_reads_the_words_after_the_sums() {
     assert_eq!(diff_hist[DIFF_VALUE_BANDS - 1][DIFF_BINS - 1], 13);
     let total: u32 = diff_hist.iter().flatten().sum();
     assert_eq!(total, 31);
-    assert_eq!(DIFF_WORD, 4392);
-    assert_eq!(RESULT_WORDS, 5416);
+    // kernels.cu: four u64 sums (8 words) from SUMS_WORD 4386, then the difference histogram.
+    assert_eq!(DIFF_WORD, 4394);
+    assert_eq!(RESULT_WORDS, 5418);
 }
 
 #[test]
 fn result_sums_read_the_kernels_u64_words() {
     let mut results = vec![0u32; RESULT_WORDS];
-    let expected = [u64::MAX - 5, 1u64 << 32, 8_294_400];
+    // Luma, max-RGB, pixel count and (word 3) the PQ path's light sum.
+    let expected = [u64::MAX - 5, 1u64 << 32, 8_294_400, (1u64 << 55) + 3];
     for (index, value) in expected.iter().enumerate() {
         let bytes = value.to_ne_bytes();
         let offset = SUMS_WORD + 2 * index;
@@ -438,6 +440,16 @@ fn reduced_set_on_the_gpu_matches_the_cpu_on_odd_crops() {
                 assert_eq!(
                     gpu_stats.selected_peak_pq.to_bits(),
                     cpu.reduced_max_pq.to_bits()
+                );
+                // The PQ light level (sidecar v9) is equal bit for bit, and present.
+                let light = |nits: Option<f64>| nits.map(f64::to_bits);
+                assert!(cpu_frame.l1.luminance_nits.is_some(), "{crop:?}");
+                assert_eq!(
+                    light(gpu_frame.l1.luminance_nits),
+                    light(cpu_frame.l1.luminance_nits),
+                    "{layout} {crop:?} level {level}: GPU {:?} vs CPU {:?} nits",
+                    gpu_frame.l1.luminance_nits,
+                    cpu_frame.l1.luminance_nits
                 );
             }
             if let Some((high, low)) = previous {

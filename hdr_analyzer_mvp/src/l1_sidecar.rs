@@ -10,6 +10,11 @@ use crate::analysis::histogram::pq_to_nits;
 use crate::cli::{PeakDomain, PeakEstimator};
 use crate::crop::CropRect;
 
+/// Version 9 adds each PQ frame's mean light level, `frames.luminance_nits`: the mean
+/// linear-light BT.2020 luminance (0.2627 R + 0.6780 G + 0.0593 B, each component through the
+/// ST 2084 EOTF) over the analyzed pixels of the crop, in nits rounded to 0.001; and each scene's
+/// `mean_luminance_nits`, the mean of its frames' unrounded values, rounded the same way. HLG
+/// sidecars carry neither key. The other fields are unchanged.
 /// Version 8 changes no field. From it on, the histogram readers take a luminance bin at the PQ
 /// it was written with (ROADMAP E8.1), so `--peak-source histogram99`/`histogram999` frame
 /// peaks read up to about three times higher than before (bin `b` used to read as PQ `b / 255`);
@@ -50,7 +55,7 @@ use crate::crop::CropRect;
 /// (`dovi84_composer::LEGACY_LUMINANCE_MAPPINGS`), and the version stays 5. Version 2 added analyzer/source/analysis
 /// provenance and moved `crop` to full-resolution source coordinates (`crop_space: "full"`).
 /// Version 1 stored the crop in analysis space.
-pub const L1_SIDECAR_VERSION: u32 = 8;
+pub const L1_SIDECAR_VERSION: u32 = 9;
 
 /// Coordinate space of `L1Sidecar::crop` since version 2.
 pub const CROP_SPACE_FULL: &str = "full";
@@ -67,6 +72,9 @@ pub struct FrameL1Measurement {
     /// Frame mean in nits (linear light) of the peak-domain PQ histogram; the frame-average
     /// light level when the peak domain is max-RGB.
     pub fall_nits: f64,
+    /// Frame mean light level in nits: the linear-light BT.2020 luminance of the analyzed pixels
+    /// of the crop (`analysis::frame::light`). `None` for HLG.
+    pub luminance_nits: Option<f64>,
 }
 
 #[derive(Debug, Deserialize, Serialize)]
@@ -156,6 +164,9 @@ pub struct SceneL1Metadata {
     pub avg_luma_pq_12bit: u16,
     pub avg_max_rgb_pq_12bit: u16,
     pub max_pq_12bit: u16,
+    /// Added in version 9 (PQ only): the mean of the scene's frame light levels, in nits.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub mean_luminance_nits: Option<f64>,
 }
 
 #[derive(Debug, Deserialize, Serialize)]
@@ -165,6 +176,9 @@ pub struct FrameL1Metadata {
     pub avg_max_rgb_pq_12bit: Vec<u16>,
     /// Added in version 6. Each scene's `max_pq_12bit` is the maximum of its frames here.
     pub max_pq_12bit: Vec<u16>,
+    /// Added in version 9 (PQ only): each frame's mean light level in nits, rounded to 0.001.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub luminance_nits: Vec<f64>,
 }
 
 pub fn sidecar_path(output_path: &Path) -> PathBuf {
@@ -250,6 +264,9 @@ pub fn write_l1_sidecar(
                 .iter()
                 .map(|frame| pq_to_12bit(frame.peak_pq_2020))
                 .collect(),
+            luminance_nits: luminance_series(measurements)
+                .map(|series| series.into_iter().map(round_millinits).collect())
+                .unwrap_or_default(),
         },
     };
 
@@ -325,6 +342,10 @@ fn build_scene_metadata(
         .iter()
         .map(|frame| frame.peak_pq_2020)
         .fold(0.0, f64::max);
+    // The mean of the unrounded frame values, rounded once.
+    let mean_luminance_nits = luminance_series(scene_measurements).map(|series| {
+        round_millinits(series.iter().sum::<f64>() / scene_measurements.len() as f64)
+    });
 
     Some(SceneL1Metadata {
         start: scene.start,
@@ -333,7 +354,21 @@ fn build_scene_metadata(
         avg_luma_pq_12bit: pq_to_12bit(avg_luma_pq),
         avg_max_rgb_pq_12bit: pq_to_12bit(avg_max_rgb_pq),
         max_pq_12bit: pq_to_12bit(max_pq),
+        mean_luminance_nits,
     })
+}
+
+/// The frames' unrounded light levels, or `None` unless every frame has one (an HLG run has none).
+fn luminance_series(measurements: &[FrameL1Measurement]) -> Option<Vec<f64>> {
+    measurements
+        .iter()
+        .map(|measurement| measurement.luminance_nits)
+        .collect()
+}
+
+/// Nits rounded to 0.001, the precision the sidecar stores light levels at.
+fn round_millinits(nits: f64) -> f64 {
+    (nits * 1000.0).round() / 1000.0
 }
 
 fn pq_to_12bit(pq: f64) -> u16 {
@@ -558,6 +593,9 @@ mod tests {
             assert_eq!(json["analysis"]["luminance_mapping"], mapping);
             // A luma peak domain has no max-RGB frame average, so no light levels are written.
             assert!(json.get("light_level").is_none());
+            // HLG measures no mean light level: neither key is written, not even empty.
+            assert!(json["scenes"][0].get("mean_luminance_nits").is_none());
+            assert!(json["frames"].get("luminance_nits").is_none());
             let parsed: L1Sidecar = serde_json::from_reader(File::open(&path).unwrap()).unwrap();
             assert_eq!(parsed.analysis.luminance_mapping, mapping);
             assert_eq!(
@@ -565,6 +603,71 @@ mod tests {
                 Some(composer)
             );
         }
+    }
+
+    #[test]
+    fn scene_luminance_is_the_mean_of_its_frames() {
+        let dir = tempfile::tempdir().unwrap();
+        let output = dir.path().join("m.bin");
+        let scenes = [(0, 2), (3, 4)].map(|(start, end)| MadVRScene {
+            start,
+            end,
+            ..Default::default()
+        });
+        let frames: Vec<MadVRFrame> = (0..5).map(|_| MadVRFrame::default()).collect();
+        // Scene 0 rounds after the mean (1.000533 nits): rounding each frame first would give
+        // 1.000. Scene 1 holds a dark and a bright frame.
+        let measurements = [1.0004, 1.0004, 1.0008, 0.0, 250.1234].map(|nits| FrameL1Measurement {
+            luminance_nits: Some(nits),
+            ..Default::default()
+        });
+        let path = write_l1_sidecar(
+            &output,
+            &scenes,
+            &frames,
+            &measurements,
+            0.1,
+            "none",
+            PeakDomain::MaxRgb,
+            PeakEstimator::Max,
+            "max",
+            99.9,
+            CropRect {
+                x: 0,
+                y: 0,
+                width: 1920,
+                height: 1080,
+            },
+            &SidecarProvenance {
+                source: SourceMetadata {
+                    file_name: "input.mkv".into(),
+                    size_bytes: 1,
+                    width: 1920,
+                    height: 1080,
+                    transfer_function: "PQ (SMPTE 2084)".into(),
+                    stream_frames: 5,
+                    leading_skipped_frames: 0,
+                },
+                analysis: AnalysisMetadata {
+                    downscale: 1,
+                    sample_rate: 1,
+                    gpu: false,
+                    no_crop: true,
+                    luminance_mapping: crate::analysis::hlg::PQ_MAPPING.into(),
+                },
+            },
+        )
+        .unwrap();
+
+        let json: serde_json::Value = serde_json::from_reader(File::open(path).unwrap()).unwrap();
+        assert_eq!(json["version"], 9);
+        assert_eq!(
+            json["frames"]["luminance_nits"],
+            serde_json::json!([1.0, 1.0, 1.001, 0.0, 250.123])
+        );
+        assert_eq!(json["scenes"][0]["mean_luminance_nits"], 1.001);
+        // (0 + 250.1234) / 2 = 125.0617.
+        assert_eq!(json["scenes"][1]["mean_luminance_nits"], 125.062);
     }
 
     #[test]

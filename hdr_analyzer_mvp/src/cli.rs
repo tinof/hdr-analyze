@@ -54,7 +54,8 @@ pub enum TransferOverride {
 #[command(about = "HDR10 to Dolby Vision converter - Phase 1 MVP")]
 // mkvdovi reads this line (`ANALYZER_FRAME_PEAK_CAPABILITY`, and `au-table-v1` for the AU table of
 // `crate::au_table`): keep the names; a new version of either gets a new token.
-#[command(after_help = "Capabilities: l1-sidecar-frame-peak, au-table-v1")]
+// `l1-sidecar-luminance`: the sidecar v9 light levels of `crate::l1_sidecar` (PQ only).
+#[command(after_help = "Capabilities: l1-sidecar-frame-peak, au-table-v1, l1-sidecar-luminance")]
 pub struct Cli {
     /// Path to the input video file (positional)
     #[arg(value_name = "INPUT")]

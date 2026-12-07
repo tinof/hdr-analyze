@@ -31,6 +31,7 @@ fn test_help_flag() {
         // mkvdovi probes these capability tokens before it relies on the outputs they name.
         .stdout(predicate::str::contains("l1-sidecar-frame-peak"))
         .stdout(predicate::str::contains("au-table-v1"))
+        .stdout(predicate::str::contains("l1-sidecar-luminance"))
         .stdout(predicate::str::contains("--au-table-only"));
 }
 

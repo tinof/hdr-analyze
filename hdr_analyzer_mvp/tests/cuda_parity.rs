@@ -288,14 +288,31 @@ fn check_parity(
         .as_array()
         .map_or(0, Vec::len);
     assert!(frame_count > 0, "{label}: the clip produced no frames");
-    // `section_differences` below passes a key both sides lack, so check the frame peaks exist.
+    // `section_differences` below passes a key both sides lack, so check the frame peaks exist,
+    // and the sidecar v9 light levels: one per frame and per scene for PQ, none for HLG.
+    let light_frames = if mapping == "pq" { frame_count } else { 0 };
     for (name, run) in [("cpu", &cpu), ("gpu", &gpu)] {
+        assert_eq!(run.sidecar["version"], 9, "{label}: {name} sidecar version");
         assert_eq!(
             run.sidecar["frames"]["max_pq_12bit"]
                 .as_array()
                 .map_or(0, Vec::len),
             frame_count,
             "{label}: {name} sidecar frame peaks"
+        );
+        assert_eq!(
+            run.sidecar["frames"]["luminance_nits"]
+                .as_array()
+                .map_or(0, Vec::len),
+            light_frames,
+            "{label}: {name} sidecar frame light levels"
+        );
+        let scenes = run.sidecar["scenes"].as_array().expect("scenes array");
+        assert!(
+            scenes
+                .iter()
+                .all(|scene| scene["mean_luminance_nits"].is_f64() == (mapping == "pq")),
+            "{label}: {name} sidecar scene light levels"
         );
     }
     assert!(
@@ -594,7 +611,7 @@ fn check_nvdec_cpu_analysis(case: &DecodeCase) {
     let nvdec = run("nvdec.bin", "cuda");
 
     for (name, run) in [("software", &software), ("nvdec", &nvdec)] {
-        assert_eq!(run.sidecar["version"], 8, "{label}: {name} sidecar version");
+        assert_eq!(run.sidecar["version"], 9, "{label}: {name} sidecar version");
         assert_eq!(
             run.sidecar["analysis"]["gpu"],
             Value::Bool(false),

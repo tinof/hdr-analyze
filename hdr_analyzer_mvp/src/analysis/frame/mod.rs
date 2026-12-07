@@ -15,14 +15,18 @@ use crate::crop::CropRect;
 use crate::ffmpeg_io::TransferFunction;
 use crate::l1_sidecar::FrameL1Measurement;
 
+mod light;
 mod peak;
 pub(crate) mod reduced_set;
 
+use self::light::light_fixed_point;
+pub(crate) use self::light::mean_luminance_nits;
 use self::peak::record_cross_quad_diff;
 pub(crate) use self::peak::{
     effective_tail_count, high_percentile_pq, low_percentile_pq, robust_peak_pq,
     sigma_from_diff_hist, DIFF_BINS, DIFF_VALUE_BANDS,
 };
+use self::reduced_set::PQ_EOTF_LUT;
 
 const PQ_HIST_BINS: usize = 4096;
 
@@ -142,6 +146,8 @@ struct FrameAccumulator {
     max_rgb_pq: f64,
     sum_luma_pq: f64,
     sum_max_rgb_pq: f64,
+    /// PQ path: the pixels' linear-light luminance in 32.32 fixed point (`light.rs`).
+    sum_light: u64,
     pixel_count: u64,
     /// `(x, y, max-RGB)` of every pixel, only with `FrameAnalysisOptions::dump_max_rgb`.
     pixels: Vec<(u32, u32, f32)>,
@@ -157,6 +163,7 @@ impl FrameAccumulator {
             max_rgb_pq: 0.0,
             sum_luma_pq: 0.0,
             sum_max_rgb_pq: 0.0,
+            sum_light: 0,
             pixel_count: 0,
             pixels: Vec::new(),
         }
@@ -170,6 +177,7 @@ impl FrameAccumulator {
         self.max_rgb_pq = self.max_rgb_pq.max(other.max_rgb_pq);
         self.sum_luma_pq += other.sum_luma_pq;
         self.sum_max_rgb_pq += other.sum_max_rgb_pq;
+        self.sum_light += other.sum_light;
         self.pixel_count += other.pixel_count;
         self.pixels.extend(other.pixels);
         for (bin, other_bin) in self.pq_hist.iter_mut().zip(other.pq_hist.iter()) {
@@ -322,6 +330,7 @@ pub fn analyze_native_frame_cropped(
     let cy_end = y_end.div_ceil(2);
     let dovi84 = dovi84_decoder(options.hlg_composer);
     let dovi84_luma_lut = dovi84_pq_lut(options.hlg_composer);
+    let eotf_lut = PQ_EOTF_LUT.as_slice();
 
     // HLG: the chroma MMR runs once per chroma sample on down-sampled luma (the spec
     // composer's structure), over the crop's chroma samples plus the neighbours the bilinear
@@ -434,6 +443,8 @@ pub fn analyze_native_frame_cropped(
                                 let red = y_signal + 1.4746 * cr;
                                 let blue = y_signal + 1.8814 * cb;
                                 let green = (y_signal - 0.2627 * red - 0.0593 * blue) / 0.6780;
+                                accumulator.sum_light +=
+                                    light_fixed_point(eotf_lut, [red, green, blue]);
                                 f64::from(red.max(green.max(blue)).clamp(0.0, 1.0))
                             }
                         };
@@ -565,6 +576,9 @@ pub fn analyze_native_frame_cropped(
             avg_max_rgb_pq,
             max_rgb_pq: accumulator.max_rgb_pq,
             fall_nits: mean_nits_from_pq_hist(accumulator.pq_hist.as_ref()),
+            // HLG is measured through the Profile 8.4 decode, which has no light level yet.
+            luminance_nits: (options.transfer_function != TransferFunction::Hlg)
+                .then(|| mean_luminance_nits(accumulator.sum_light, accumulator.pixel_count)),
         },
         peak_stats: FramePeakStats {
             selected_peak_pq,

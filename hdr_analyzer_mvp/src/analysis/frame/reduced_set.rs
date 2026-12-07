@@ -32,7 +32,7 @@ pub(crate) static PQ_EOTF_LUT: LazyLock<Vec<f32>> = LazyLock::new(|| {
 
 /// Linear light of a PQ signal in [0, 1] by linear interpolation in [`PQ_EOTF_LUT`]; as
 /// `pq_eotf` in `kernels.cu`. Rust never contracts these operations into an FMA.
-fn eotf(lut: &[f32], signal: f32) -> f32 {
+pub(crate) fn eotf(lut: &[f32], signal: f32) -> f32 {
     let position = signal * EOTF_LUT_INTERVALS as f32;
     let index = (position as usize).min(EOTF_LUT_INTERVALS - 1);
     let fraction = position - index as f32;
