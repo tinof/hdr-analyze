@@ -83,7 +83,11 @@ result.
   vf_libplacebo is v7.374.0, not the 7.387.0 that `scripts/build-libplacebo.sh` pins for the
   curves. Result (WS6.11, 2026-11-25, C9 through Shield Plex, DV Cinema): L1 max, avg and min
   pulsed; L2 trims, L6 and L11 stayed steady, which means no per-scene response, not that the TV
-  never reads them. The control was not reported.
+  never reads them. The control was not reported. Those L2 trims sat in CM v4.0 RPUs. Round 2
+  (2026-12-07, same chain) pulsed L8 slope at 100 and 600 nits, L8 saturation and mid contrast,
+  L3, and L2 in a CM v2.9 RPU; L8 slope at 1000 nits stayed steady. A pulse result holds
+  only for the CM version of its RPU, so a guide names it: on the C9, L8 acts with L254 and L2
+  without it.
 - **Reference renders.** libplacebo with pinned settings: `apply_dolbyvision=1`,
   `upscaler=bilinear`, clip tone mapping and clip gamut mapping for numeric checks. The libplacebo
   version goes into `versions.txt`. With its default chroma upscaler, vf_libplacebo v7.374.0

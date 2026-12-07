@@ -1,0 +1,110 @@
+# Generated L3 and trims: the look
+
+Design and evidence for [roadmap](../ROADMAP.md) item WS4. Nothing here is in the binaries yet:
+`mkvdovi` 0.9.0 writes measured L1 with neutral L2 and a neutral L3. The experiment ran outside
+the repo on 2026-12-07; its tools and records are in the owner's work directory.
+
+## What a display applies
+
+Two pulse rounds on the LG OLED C9 (Plex on the Shield TV Pro, Dolby Vision Cinema). Each file
+alternates one level every 2 s over a fixed pattern.
+
+| Level changed | RPU | Result |
+|---|---|---|
+| L1 max, avg, min | CM v4.0 | pulse |
+| L2 slope at 100, 600, 1000 nits | CM v4.0 (L254, no L8) | steady |
+| L2 slope at all three targets | CM v2.9 (no L254) | pulse |
+| L8 slope at 100 nits, at 600 nits | CM v4.0 | pulse |
+| L8 slope at 1000 nits | CM v4.0 | steady |
+| L8 saturation gain, L8 mid contrast | CM v4.0 | pulse |
+| L3 average offset | CM v4.0 | pulse |
+| L6, L11 | CM v4.0 | steady |
+
+The C9 runs its CM v4.0 mapping when the RPU carries L254 and then reads L8 and L3, not L2.
+Without L254 it reads L2. The 2026-11-25 reading "the C9 ignores L2 trims" came from L2 inside
+CM v4.0 RPUs. No open renderer applies L3 or a trim, so only a device can show their effect.
+
+## What a retail CM v4.0 title carries
+
+One retail Profile 7 episode with CM v4.0 metadata (424 shots), read with `dovi_tool` and
+measured with `hdr_analyzer_mvp` 0.9.0:
+
+- L8 exists for the 100-nit target only and is nearly constant over the episode: power 1816,
+  chroma weight and saturation gain 1843, mid contrast 1638, slope between 1972 and 2102
+  (median 2038).
+- L1 sits on the format's floors: average 1229 on 99% of shots, maximum 2081 on 69%, minimum at
+  most 12. L3 carries the difference: average offsets with a median of -306, maximum offsets down
+  to -1041, minimum offsets up to +212.
+- L1 + L3 against our measurement, per shot: minimum median difference 0 (MAE 29); maximum
+  median +50 (MAE 181); average r = 0.967, but as `0.51 × mean + 595`, not the mean. The two
+  lines cross at 1214 codes, so the authored average is higher than the mean in dark shots.
+- The 100-nit L2 equals L8 in chroma weight, saturation gain and tone detail on every shot. Its
+  slope, offset and power differ on every shot. The 1000-nit L2 is neutral within 2 codes.
+
+In 18 retail CM v2.9 cuts (9 titles, 266 shots) the 100-nit L2 is a per-title look. Title means
+of the slope run from 1264 to 2201 with a standard deviation of 13 to 91 codes inside a title, and no trim
+correlates with L1 above 0.31. A linear model on L1, tested on the titles it had not seen, is
+worse than neutral (slope RMS 373 against 345 codes). A shot's statistics do not predict a
+colourist's trim.
+
+## The blinded comparison
+
+One HDR10 episode (955 shots, 1000-nit master, measured peaks to 4501 nits). `mkvdovi` 0.9.0
+delivers L1 as measured in 28 of its 955 scenes: the generator lowers the minimum in 895, raises
+the average in 468 and the maximum in 14. Three scenes (a candle-lit interior, a night exterior
+with a diner, desert daylight) were cut from five versions that share one video stream:
+
+| Version | RPU |
+|---|---|
+| A | `mkvdovi` 0.9.0 output |
+| B | A plus L3 = measured L1 minus written L1 |
+| C | A plus L3 with the retail-like average (below) |
+| D | C plus the look (below) |
+| E | C plus a stronger lift (gamma +0.25 in dark scenes) |
+
+The owner, on the C9, in scrambled order: D "provided best results, clearly"; it becomes the
+default, with C as the fallback. The order of the other versions was not reported. Before the
+test the owner had called the plain conversion of this episode "a bit too dark".
+
+## The default look (`auto`)
+
+For a generated Profile 8.1 CM v4.0 RPU, per shot:
+
+- **L3.** Minimum and maximum offsets are the measured value minus the written one. The
+  average offset targets `max(mean, 595 + 0.51 × mean)`. Offsets are limited to -2048..2047.
+- **Dark weight.** `w = clamp((30 - APL) / 24, 0, 1)`: 1 at 6 nits and below, 0 at 30 nits and
+  above (the taper of P14). In the experiment APL was the mean linear luminance of the shot's
+  middle frame over the active area, as the median over the shot and three neighbours on each
+  side, so a scene keeps one look across its cuts.
+- **L8, 600-nit target (index 27).** Gamma `+0.10 × w`; saturation `+0.04 × w + 0.06 × (1 - w)`.
+- **L8, 100-nit target (index 1).** Gamma `+0.10 + 0.08 × w`; saturation `+0.06`.
+- **L2.** The saturation gain of the same target's L8; every other field neutral.
+- Slope, offset, chroma weight and tone detail stay neutral. Mid contrast and highlight clipping
+  are not written.
+
+Controls map to codes as in Dolby's metadata XML: power `2048 + 2048 × (2 / (1 + gamma / 2) - 2)`,
+saturation `2048 + 2048 × value`. A gamma lift raises the mid-tones and leaves black and the
+highlights in place.
+
+## Decisions (owner, 2026-12-07)
+
+- D is the default for generated HDR10 conversions; C (`l3`) is the fallback; `off` keeps today's
+  neutral output.
+- The look is a built-in formula. No model runs inside a conversion. A separate advisor may let
+  headless Claude Code view a title's contact sheets and write a look file that `mkvdovi` reads.
+- The average mapping's two constants are fitted on one retail title's shipped metadata.
+  `docs/PROVENANCE.md` gets a sentence saying so when the code lands.
+- `mkvdovi` keeps a record of each conversion (measured and written L1, L3, the look and its
+  inputs), so the constants and the look can be reviewed weekly against real conversions.
+
+## Limits and open questions
+
+- One title, one viewer, one display, three scenes. WS4.5 adds titles.
+- Nothing previews L8 before a device plays it; the sizes above were chosen from contact sheets.
+- The APL in code needs a source. The sidecar has no linear mean yet (WS4.2); the weights it
+  produces must match the experiment's on the test title (WS4.3 gate).
+- The fit rests on a dark title with two shots above 1400 codes; above the crossing the mean is
+  kept. HDR10+ hybrid input takes the same rule. HLG (Profile 8.4) is out of scope.
+- A CM v2.9 display reads only L2 and so gets the saturation, not the gamma lift. Dolby's own
+  L8-to-L2 conversion of the luminance trims is not public.
+- The C9 ignored the 1000-nit L8, so no 1000-nit trim is written.

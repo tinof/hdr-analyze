@@ -6,6 +6,40 @@ detail that used to sit inside the roadmap items. `ROADMAP.md` keeps the open wo
 
 ## Progress log
 
+### 2026-12-07: WS4 trims on the C9, a CM v4.0 reference and a blinded look test (no step closed)
+
+Request (owner): generate the levels an HDR10 conversion leaves neutral, with a best guess for the
+artistic ones. All work ran outside the repo; nothing in the binaries changed.
+
+Pulse round 2 (nine 30 s files over the WS6.10 pattern, built from `dovi_rpu_builder` at e121287
+with dovi_tool 2.3.4; Plex on the Shield TV Pro, LG OLED C9, Dolby Vision Cinema, DV on every
+file). The owner's words: L8 slope at 600 nits "pulse, brightness pumped"; L3 average offset
+(+900 codes) "pulse, brightness pumped"; L1 max "pulse, white brightness pumped"; L8 saturation
+gain on all targets "pulse, colors pumped a bit"; L8 slope at 100 nits "pulse, brightness pumped";
+L2 slope on all targets in a CM v2.9 RPU "pulse, brightness pumped"; L8 slope at 1000 nits
+"steady, no visible change"; L8 mid contrast "pulse, grey scaled pumped brightness/contrast". The
+control was not reported. Reading: the C9 applies L8 and L3 when the RPU carries L254 and L2 when
+it does not. WS6.11's steady L2 files were CM v4.0 RPUs without L8, so its resolution "ignores
+per-scene L2 trims" holds only for L2 inside a CM v4.0 RPU.
+
+Retail trims: in 18 CM v2.9 cuts (9 titles, 266 shots) a leave-one-title-out linear model on L1
+predicts the 100-nit L2 worse than neutral (slope RMS 373 against 345 codes, power 490 against
+435, saturation 384 against 271); the mean of the other titles gives 306, 393 and 336. One retail
+CM v4.0 episode (424 shots) has L8 at 100 nits only, nearly constant, L1 on the floors and the
+difference in L3; its L1 + L3 average is `0.51 × mean + 595` of the analyzer's mean (r = 0.967).
+Numbers and the table: [`LOOK.md`](LOOK.md).
+
+Blinded comparison: one HDR10 episode (955 shots), three scenes, five versions over one video
+stream (0.9.0 output; L3 from the measured values; L3 with the retail-like average; that plus a
+look; that plus a stronger lift), 15 files in scrambled order. Each file's video is identical
+within a scene and its RPU is a contiguous slice of the full-episode RPU. The owner: the version
+with the retail-like L3 and the look "provided best results, clearly. This should be our
+default"; the L3-only version is the fallback. The order of the other three was not reported.
+
+Decisions (owner): the look is a built-in formula with an optional headless-Claude advisor that
+writes a look file; the fitted average constants go in with a PROVENANCE sentence; conversions
+keep records for a weekly review. WS4 is open with steps WS4.1 to WS4.5 and leads the Focus.
+
 ### 2026-12-04: WS0.1 Grow the corpus: the WS8 synthetic cases in the CI L1 gate (PR #176)
 
 Step text:
