@@ -1,4 +1,5 @@
 mod format;
+mod luminance;
 mod probe;
 mod rpu_config;
 mod sidecar;

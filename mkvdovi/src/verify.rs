@@ -770,6 +770,7 @@ mod tests {
                     avg_luma_pq_12bit: avg,
                     avg_max_rgb_pq_12bit: avg,
                     max_pq_12bit: max,
+                    mean_luminance_nits: None,
                 })
                 .collect(),
             ..Default::default()

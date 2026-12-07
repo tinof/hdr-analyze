@@ -341,6 +341,7 @@ fn cm_version_acceptance_rpu(
                 avg_luma_pq_12bit: 1200,
                 avg_max_rgb_pq_12bit: 1200,
                 max_pq_12bit: 2800,
+                mean_luminance_nits: None,
             },
             L1SidecarScene {
                 start: 2,
@@ -349,6 +350,7 @@ fn cm_version_acceptance_rpu(
                 avg_luma_pq_12bit: 1500,
                 avg_max_rgb_pq_12bit: 1500,
                 max_pq_12bit: 3000,
+                mean_luminance_nits: None,
             },
         ],
         ..Default::default()
@@ -496,6 +498,7 @@ fn l1_sidecar_scenes_become_source_honest_shots() {
                 avg_luma_pq_12bit: 592,
                 avg_max_rgb_pq_12bit: 614,
                 max_pq_12bit: 2437,
+                mean_luminance_nits: None,
             },
             L1SidecarScene {
                 start: 214,
@@ -504,6 +507,7 @@ fn l1_sidecar_scenes_become_source_honest_shots() {
                 avg_luma_pq_12bit: 441,
                 avg_max_rgb_pq_12bit: 462,
                 max_pq_12bit: 3416,
+                mean_luminance_nits: None,
             },
         ],
         ..Default::default()
@@ -548,6 +552,7 @@ fn undecodable_leading_pictures_shift_the_shots_and_lengthen_the_rpu() {
         version: L1_SIDECAR_MAX_VERSION,
         scenes: vec![scene(0, 9, 1, 500, 2400), scene(10, 19, 2, 600, 2500)],
         source: accounted_source(22, 2),
+        frames: light_frames(20),
         ..Default::default()
     };
     assert!(validate_l1_sidecar(&sidecar, &SidecarExpectation::default()).is_ok());
@@ -638,16 +643,142 @@ fn scene(start: u64, end: u64, min: u16, avg: u16, max: u16) -> L1SidecarScene {
         avg_luma_pq_12bit: avg,
         avg_max_rgb_pq_12bit: avg,
         max_pq_12bit: max,
+        // A sidecar v9 light level; older versions ignore it.
+        mean_luminance_nits: Some(12.5),
     }
 }
 
-/// The version 2 fixture stamped with the newest version, for tests about other properties.
+/// The version 2 fixture stamped with the newest version, for tests about other properties. It
+/// carries the PQ light levels of sidecar v9: each scene's is the mean of its frames.
 fn current_sidecar_json() -> Value {
     let mut sidecar = v2_sidecar_json();
     sidecar["version"] = json!(L1_SIDECAR_MAX_VERSION);
     sidecar["source"]["stream_frames"] = json!(20);
     sidecar["source"]["leading_skipped_frames"] = json!(0);
+    sidecar["scenes"][0]["mean_luminance_nits"] = json!(4.25);
+    sidecar["scenes"][1]["mean_luminance_nits"] = json!(6.5);
+    let light: Vec<f64> = (0..20).map(|f| if f < 10 { 4.25 } else { 6.5 }).collect();
+    sidecar["frames"]["luminance_nits"] = json!(light);
     sidecar
+}
+
+/// Per-frame data for `count` frames with the sidecar v9 light levels (12.5 nits, as [`scene`]
+/// gives every scene).
+fn light_frames(count: usize) -> Option<L1SidecarFrames> {
+    Some(L1SidecarFrames {
+        min_pq_12bit: vec![0; count],
+        luminance_nits: vec![12.5; count],
+        ..Default::default()
+    })
+}
+
+#[test]
+fn a_v9_pq_sidecar_without_luminance_is_invalid() {
+    let validate = |json: Value| {
+        let sidecar: L1Sidecar = serde_json::from_value(json).unwrap();
+        validate_l1_sidecar(&sidecar, &SidecarExpectation::default())
+    };
+    assert!(validate(current_sidecar_json()).unwrap().is_empty());
+    let mut no_scene_light = current_sidecar_json();
+    no_scene_light["scenes"][1]
+        .as_object_mut()
+        .unwrap()
+        .remove("mean_luminance_nits");
+    let mut no_frame_light = current_sidecar_json();
+    no_frame_light["frames"]
+        .as_object_mut()
+        .unwrap()
+        .remove("luminance_nits");
+    let mut short = current_sidecar_json();
+    short["frames"]["luminance_nits"] = json!(vec![4.25; 19]);
+    let mut no_frames = current_sidecar_json();
+    no_frames.as_object_mut().unwrap().remove("frames");
+    let mut negative_scene = current_sidecar_json();
+    negative_scene["scenes"][0]["mean_luminance_nits"] = json!(-0.5);
+    let mut bright_frame = current_sidecar_json();
+    bright_frame["frames"]["luminance_nits"][7] = json!(10_000.5);
+    for (json, reason) in [
+        (no_scene_light, "scene 1 has no mean light level"),
+        (no_frame_light, "per-frame light levels have 0"),
+        (short, "per-frame light levels have 19"),
+        (no_frames, "v9 has no per-frame data"),
+        (negative_scene, "scene 0 has a light level of -0.5 nits"),
+        (bright_frame, "frame 7 has a light level of 10000.5 nits"),
+    ] {
+        let result = validate(json);
+        assert!(
+            matches!(&result, Err(SidecarError::Invalid(message)) if message.contains(reason)),
+            "{reason}: {result:?}"
+        );
+    }
+    // The limits themselves are valid light levels.
+    let mut limits = current_sidecar_json();
+    limits["scenes"][0]["mean_luminance_nits"] = json!(0.0);
+    limits["frames"]["luminance_nits"][0] = json!(10_000.0);
+    assert!(validate(limits).is_ok());
+    // A sidecar before v9 needs none of it.
+    let mut v8 = current_sidecar_json();
+    v8["version"] = json!(8);
+    v8["frames"]
+        .as_object_mut()
+        .unwrap()
+        .remove("luminance_nits");
+    assert!(validate(v8).is_ok());
+}
+
+/// A version 9 sidecar as the analyzer writes it for an HLG source: no light levels.
+fn v9_hlg_sidecar() -> L1Sidecar {
+    let mut json = v3_hlg_sidecar_json();
+    json["version"] = json!(9);
+    json["source"]["stream_frames"] = json!(20);
+    json["source"]["leading_skipped_frames"] = json!(0);
+    serde_json::from_value(json).unwrap()
+}
+
+#[test]
+fn a_v9_hlg_sidecar_needs_no_luminance() {
+    let sidecar = v9_hlg_sidecar();
+    assert!(sidecar
+        .scenes
+        .iter()
+        .all(|scene| scene.mean_luminance_nits.is_none()));
+    assert!(sidecar.frames.as_ref().unwrap().luminance_nits.is_empty());
+    assert!(validate_l1_sidecar(&sidecar, &hlg_expectation()).is_ok());
+    // A run that needs the light level cannot get it for HLG; re-analysis would not add it.
+    let error = validate_l1_sidecar(&sidecar, &hlg_expectation().with_luminance(true)).unwrap_err();
+    assert!(matches!(error, SidecarError::HlgLuminance), "{error:?}");
+    assert!(!error.to_string().contains("re-analysis"), "{error}");
+}
+
+#[test]
+fn a_sidecar_before_v9_is_re_analyzed_only_when_luminance_is_needed() {
+    let expect = |luminance| SidecarExpectation::default().with_luminance(luminance);
+    for version in [5, 8] {
+        let mut json = current_sidecar_json();
+        json["version"] = json!(version);
+        json["frames"]
+            .as_object_mut()
+            .unwrap()
+            .remove("luminance_nits");
+        let sidecar: L1Sidecar = serde_json::from_value(json).unwrap();
+        assert!(
+            validate_l1_sidecar(&sidecar, &expect(false)).is_ok(),
+            "v{version}"
+        );
+        let error = validate_l1_sidecar(&sidecar, &expect(true)).unwrap_err();
+        assert!(
+            matches!(error, SidecarError::NoLuminance(v) if v == version),
+            "v{version}: {error:?}"
+        );
+        assert!(
+            error.to_string().ends_with("(re-analysis required)"),
+            "{error}"
+        );
+    }
+    let current: L1Sidecar = serde_json::from_value(current_sidecar_json()).unwrap();
+    assert!(validate_l1_sidecar(&current, &expect(true))
+        .unwrap()
+        .is_empty());
 }
 
 /// A version 5 source record for `stream` pictures with `leading` undecodable ones.
@@ -747,8 +878,8 @@ fn under_nvdec_a_cpu_sidecar_before_v7_at_downscale_1_is_re_analyzed() {
     assert!(validate(8, analysis(false, 1), true).is_ok());
     for nvdec_route in [true, false] {
         assert!(matches!(
-            validate(9, analysis(false, 1), nvdec_route),
-            Err(SidecarError::UnsupportedVersion(9))
+            validate(10, analysis(false, 1), nvdec_route),
+            Err(SidecarError::UnsupportedVersion(10))
         ));
     }
 }
@@ -883,6 +1014,7 @@ fn current_sidecar_matching_the_input_validates_without_advisories() {
         frames: Some(20),
         hlg_composer: None,
         nvdec_route: false,
+        luminance: false,
     };
     assert!(validate_l1_sidecar(&sidecar, &expect).unwrap().is_empty());
     assert!(sidecar
@@ -913,6 +1045,7 @@ fn sidecar_for_a_different_input_is_rejected() {
         frames: None,
         hlg_composer: None,
         nvdec_route: false,
+        luminance: false,
     };
     assert!(matches!(
         validate_l1_sidecar(&sidecar, &expect),
@@ -1004,6 +1137,7 @@ fn avg_above_max_is_an_advisory_not_an_error() {
         version: L1_SIDECAR_MAX_VERSION,
         scenes: vec![scene(0, 9, 1, 3000, 2900), scene(10, 19, 1, 5, 40)],
         source: accounted_source(20, 0),
+        frames: light_frames(20),
         ..Default::default()
     };
     let advisories = validate_l1_sidecar(&sidecar, &SidecarExpectation::default()).unwrap();
@@ -1021,6 +1155,7 @@ fn ordering_advisory_lists_at_most_five_scenes() {
         version: L1_SIDECAR_MAX_VERSION,
         scenes,
         source: accounted_source(80, 0),
+        frames: light_frames(80),
         ..Default::default()
     };
     let advisories = validate_l1_sidecar(&sidecar, &SidecarExpectation::default()).unwrap();
@@ -2872,6 +3007,7 @@ fn extra_json_for_profile_81_with_sidecar_shots_is_byte_identical() {
                 avg_luma_pq_12bit: 480,
                 avg_max_rgb_pq_12bit: 500,
                 max_pq_12bit: 2400,
+                mean_luminance_nits: None,
             },
             L1SidecarScene {
                 start: 10,
@@ -2880,6 +3016,7 @@ fn extra_json_for_profile_81_with_sidecar_shots_is_byte_identical() {
                 avg_luma_pq_12bit: 590,
                 avg_max_rgb_pq_12bit: 600,
                 max_pq_12bit: 2500,
+                mean_luminance_nits: None,
             },
         ],
         source: accounted_source(22, 2),
@@ -3135,6 +3272,7 @@ fn two_scene_sidecar() -> L1Sidecar {
                 avg_luma_pq_12bit: 480,
                 avg_max_rgb_pq_12bit: 500,
                 max_pq_12bit: 2400,
+                mean_luminance_nits: None,
             },
             L1SidecarScene {
                 start: 10,
@@ -3143,6 +3281,7 @@ fn two_scene_sidecar() -> L1Sidecar {
                 avg_luma_pq_12bit: 590,
                 avg_max_rgb_pq_12bit: 600,
                 max_pq_12bit: 2500,
+                mean_luminance_nits: None,
             },
         ],
         source: accounted_source(22, 2),
