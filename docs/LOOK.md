@@ -30,18 +30,19 @@ One retail Profile 7 episode with CM v4.0 metadata (424 shots), read with `dovi_
 measured with `hdr_analyzer_mvp` 0.9.0:
 
 - L8 exists for the 100-nit target only and is nearly constant over the episode: power 1816,
-  chroma weight and saturation gain 1843, mid contrast 1638, slope within 17 values near 2038.
+  chroma weight and saturation gain 1843, mid contrast 1638, slope between 1972 and 2102
+  (median 2038).
 - L1 sits on the format's floors: average 1229 on 99% of shots, maximum 2081 on 69%, minimum at
   most 12. L3 carries the difference: average offsets with a median of -306, maximum offsets down
   to -1041, minimum offsets up to +212.
 - L1 + L3 against our measurement, per shot: minimum median difference 0 (MAE 29); maximum
   median +50 (MAE 181); average r = 0.967, but as `0.51 × mean + 595`, not the mean. The two
-  lines cross at 1213 codes, so the authored average is higher than the mean in dark shots.
+  lines cross at 1214 codes, so the authored average is higher than the mean in dark shots.
 - The 100-nit L2 equals L8 in chroma weight, saturation gain and tone detail on every shot. Its
-  slope, offset and power differ on every shot. The 1000-nit L2 is neutral.
+  slope, offset and power differ on every shot. The 1000-nit L2 is neutral within 2 codes.
 
 In 18 retail CM v2.9 cuts (9 titles, 266 shots) the 100-nit L2 is a per-title look. Title means
-of the slope run from 1264 to 2201 with a spread of 20 to 90 codes inside a title, and no trim
+of the slope run from 1264 to 2201 with a standard deviation of 13 to 91 codes inside a title, and no trim
 correlates with L1 above 0.31. A linear model on L1, tested on the titles it had not seen, is
 worse than neutral (slope RMS 373 against 345 codes). A shot's statistics do not predict a
 colourist's trim.
