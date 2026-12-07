@@ -111,7 +111,8 @@ improvements with measured evidence; then research. Items 1 to 5 are about what 
 and 7 about how it is judged. The evidence for each priority is in its items and in
 [`docs/ROADMAP_LOG.md`](docs/ROADMAP_LOG.md#priority-table).
 
-**Focus (set 2026-12-03):** P10.5, P12.2, P6.4, WS1.6; v0.10.0 is cut first (owner). Then the P10.5
+**Focus (owner, 2026-12-07):** WS4 first: generated L3 and the built-in look as the HDR10
+default. Then, as set 2026-12-03: P10.5, P12.2, P6.4, WS1.6; v0.10.0 is cut first (owner). Then the P10.5
 A/B files, so the C9 viewing runs beside the rest; P6.4 and P12.2 end priorities 4 and 5; then the
 default peak estimator, whose plan states what HLG and downscaled runs get.
 
@@ -159,12 +160,12 @@ default peak estimator, whose plan states what HLG and downscaled runs get.
    Outcome: metadata changes exactly where the film cuts, also in fast action and between
    look-alike shots.
    Gate: precision and recall against authored shot lists, no loss on the other cuts.
-9. **Research, default unchanged** (WS1, WS2.2, WS2.4, WS4): ST 2094-10 reduced-set and grain-robust
-   peak; per-frame L1 inside detected transitions; L4; automatic trims. Each stays opt-in or unbuilt
+9. **Research, default unchanged** (WS1, WS2.2, WS2.4): ST 2094-10 reduced-set and grain-robust
+   peak; per-frame L1 inside detected transitions; L4. Each stays opt-in or unbuilt
    until its gate is met.
    Outcome: new peak and transition methods can be tried as options; none becomes the default
    before it beats the current one on real films.
-   Gate: per item (WS4: blinded A/B on a device; WS1 and WS2.2–WS2.4: in the items).
+   Gate: per item (WS1 and WS2.2–WS2.4). WS4 left this row on 2026-12-07 (Focus).
 10. **Per-shot dynamic contrast, opt-in** (P14): `mkvdovi --dynamic-contrast`, off by default
     (P14.1), then the playback acceptance (P14.2). Its own priority since 2026-12-03 (owner).
     Outcome: a title that looks dull can be converted with more contrast per shot, on request;
@@ -205,8 +206,7 @@ default peak estimator, whose plan states what HLG and downscaled runs get.
   E7.2 and E7.3, only after their checks pass (E7 gate (3), owner, 2026-11-07).
   The WS6 corpus and playback procedure grow alongside items 1 to 3, which
   each need a playback check.
-- **Deferred:** display-target optimizers (P4), automatic creative trims (WS4, behind the WS7 gate),
-  and broader hardware acceleration (E5). Neutral trims stay.
+- **Deferred:** display-target optimizers (P4) and broader hardware acceleration (E5).
 
 ## Conversion quality
 
@@ -476,13 +476,24 @@ The detailed gap table and validation method live in
 - [WS2.4][gpu][corpus] Robust aggregation (investigated with WS1.3). Gate: the WS1 gate. Needs:
   WS1.1.
 
-### WS4: automatic trims
+### WS4: generated L3 and trims (the look)
 
-- **Status:** Deferred; experimental. Optional L2/L8 trims from an open tone-mapping baseline such
-  as ITU-R BT.2390. Not started before WS7 exists, and WS7 alone cannot pass it: no open renderer
-  applies trims, so a trim can only be validated on a device.
-- **Gate:** blinded A/B testing on a device demonstrates an improvement; until then neutral trims
-  remain the default.
+- **Status:** Open; Focus. The C9 applies L8, L3 and, in CM v2.9 RPUs, L2. In a blinded A/B on one
+  HDR10 episode the owner chose L3 plus a built-in look, "clearly", as the default, and L3 alone
+  as the fallback (2026-12-07). Design, evidence, decisions: [`docs/LOOK.md`](docs/LOOK.md).
+- **Gate:** met for the default on one title and one display (owner); WS4.5 widens it.
+- [WS4.1][desk] `dovi_rpu_builder` writes per-shot L3, L8 and L2 trims (`extra.json` and the
+  in-process builders). Gate: `rpu_builder_check` byte-identical to `dovi_tool generate` with them.
+- [WS4.2][gpu] Sidecar v9: each scene's mean light level, on all three sides. Gate:
+  `scripts/cuda-parity.sh`; an older sidecar re-analyses with a warning.
+- [WS4.3][corpus] `mkvdovi --look <auto|l3|off|FILE>` for generated 8.1 RPUs, default `auto`,
+  with `--verify`, the resume fingerprint, a conversion record per file and the PROVENANCE
+  sentence. Gate: tests red on the parent; the A/B title's plan reproduced within 2 codes;
+  `--look off` keeps every RPU baseline byte-identical. Needs: WS4.1, WS4.2.
+- [WS4.4][desk] Look advisor outside the binaries: contact sheets, headless Claude, a look file.
+  Gate: a missing or invalid file falls back to `auto` with a warning. Needs: WS4.3.
+- [WS4.5][owner][reassess] Weekly review of the conversion records and a second title's A/B.
+  Gate: the owner's verdict, in the log. Needs: WS4.3.
 
 ### WS5: CM metadata XML export
 
@@ -492,8 +503,9 @@ The detailed gap table and validation method live in
 
 ### WS6: final-RPU corpus and playback procedure
 
-- **Status:** Open. `code / 1023` holds on the C9, and the pulse viewing showed it applies L1 but
-  not L2, L6 or L11 per scene ([log](docs/ROADMAP_LOG.md), 2026-11-25). Open: WS6.1, WS6.9
+- **Status:** Open. `code / 1023` holds on the C9. It applies L1, L3, L8 and, in CM v2.9 RPUs,
+  L2; L2 in a CM v4.0 RPU, L6 and L11 changed nothing ([log](docs/ROADMAP_LOG.md), 2026-11-25,
+  2026-12-07). Open: WS6.1, WS6.9
   (metered; method in [`docs/PLAYBACK.md`](docs/PLAYBACK.md) "Metered tests").
 - Final-RPU regression corpus covering grain, saturated highlights, raised blacks, fades, flashes,
   rapid cuts and changing aspect ratios; checks run on the RPU extracted from the muxed file.
@@ -940,7 +952,8 @@ During the `0.x` series, minor releases may include breaking changes under the p
 - **The video stream is never re-encoded.** Every `mkvdovi` path copies the video bit-exactly; a
   feature that needs an encode is out of scope.
 - **No silent degradation.** A path that produces weaker metadata must be explicit and visible.
-- **Source-faithful defaults.** Measured L1 and neutral trims stay the default; display-targeted
-  behavior stays opt-in.
+- **Source-faithful defaults.** Measured L1 stays the default. Generated 8.1 RPUs are to carry L3
+  and the built-in look by default, with an opt-out (owner, 2026-12-07, WS4); other
+  display-targeted behavior stays opt-in.
 - **Measured research claims only.** Unmeasured expectations, such as the retired "80-90% of FEL
   intent" estimate, are not targets.

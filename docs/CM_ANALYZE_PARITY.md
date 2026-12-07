@@ -118,7 +118,7 @@ Key facts:
 | **L4** | None; optimizer smooths madVR `target_nits`, not L1. `--mdfix` drops an authored L4 and says so | Every retail RPU of the test cuts has L4 on every frame; its anchor follows the per-frame average (r = 0.94 to 0.99 in eight of nine, 0.71 in one). Emission is deferred until something can validate it: no open renderer reads L4 | WS2 / P11 |
 | **L5** | Offsets from the committed crop (HDR10/HLG); sampled source L5 for Dolby Vision inputs | Per-scene offsets for changing aspect ratios | P3 / WS3 |
 | **L6 / source range** | Container/MediaInfo values with warned fallbacks; measured MaxCLL/MaxFALL fill fields the source does not state. `source_min_pq` / `source_max_pq` for 8.1 from the mastering values (2026-10-04) | Generator L1 limits remain (P10 step 3) | P6 / P10 |
-| **L2/L3/L8** | Neutral L2 for 100/600/1000-nit targets; neutral L3 from the generator under CM v4.0; no L8. `--mdfix` replaces authored L2 with neutral L2 | Authored L2 in the retail RPUs is far from neutral (up to 928 codes on slope and 1189 on power at the 100-nit target on one MEL title). Generated trims stay behind an evaluation gate and device A/B. In WS6.11 (2026-11-25, C9 through Shield Plex, DV Cinema) a per-scene L2 trim_slope change of 1.0 to 1.25 at each target left the picture steady, so that path may not act on per-scene L2. `--mdfix` does not keep authored levels (owner decision 2026-10-13) and names the ones it replaces or drops | WS4 / WS7 / P11 |
+| **L2/L3/L8** | Neutral L2 for 100/600/1000-nit targets; neutral L3 from the generator under CM v4.0; no L8. `--mdfix` replaces authored L2 with neutral L2 | Authored L2 in the retail RPUs is far from neutral (up to 928 codes on slope and 1189 on power at the 100-nit target on one MEL title). Generated trims stay behind an evaluation gate and device A/B. In WS6.11 (2026-11-25, C9 through Shield Plex, DV Cinema) a per-scene L2 trim_slope change of 1.0 to 1.25 at each target left the picture steady: those RPUs were CM v4.0, where the C9 reads L8 and L3 instead. A second round (2026-12-07) showed that it applies L8 at 100 and 600 nits, L8 saturation and mid contrast, L3, and L2 in a CM v2.9 RPU. A blinded comparison on one HDR10 episode made L3 plus a built-in look the planned default ([`LOOK.md`](LOOK.md), WS4). `--mdfix` does not keep authored levels (owner decision 2026-10-13) and names the ones it replaces or drops | WS4 / WS7 / P11 |
 | **L9** | Auto-detected with CLI override | Maintain and expand inconsistent-source diagnostics | P5 / P6 |
 | **L11/L254** | Emitted | Maintain validation coverage | None |
 | **XML** | No export | Resolve/Metafier-compatible metadata interchange | WS5 |
@@ -209,9 +209,14 @@ cut contains a dissolve or a fade, so how authored metadata treats transitions i
 
 ### Trims
 
-Neutral L2 remains the safe default. Any non-neutral L2/L8 derivation must begin with a documented open
-operator such as ITU-R BT.2390 and remain opt-in unless blinded real-content comparisons show it is at
-least as good as neutral output.
+Neutral L2 is what `mkvdovi` writes today. The owner chose a generated L3 and a built-in look as
+the default for HDR10 conversions after a blinded comparison on the C9 (2026-12-07); the design, the
+evidence and its limits are in [`LOOK.md`](LOOK.md), the steps in roadmap item WS4.
+
+A retail CM v4.0 episode measured for that work keeps L1 on the format's floors and carries the
+difference in L3. Its L1 + L3 average follows the analyzer's mean with r = 0.967 as
+`0.51 × mean + 595`, so the authored average is not a mean; its minimum matches the measured one
+(median difference 0, MAE 29 codes).
 
 Authored trims are not neutral. In the retail RPUs of the test cuts (all CM v2.9, no L3 or L8) the
 100-nit L2 has slope 1120 to 1384 and power 859 to 1149 on one MEL title and differs from the
