@@ -490,17 +490,11 @@ The detailed gap table and validation method live in
 - [WS4.7][desk] Add `mkvdovi/src/look/**` to Tier 2 paths and `highRisk`. Gate: `panel-trigger`.
 - [WS4.6][gpu] Cut the CPU cost of the light level (WS4.2: analysis 23% slower). Gate: CPU
   fps within 5% of 0f170cc; parity; WS4.3's APL check holds. Before the next release.
-- [WS4.8][desk] The playback manifest carries the look: `mkvdovi manifest --look` (default
-  `auto`, HDR10 only) writes per-shot L3, L8 and L2 as an optional `look` key in manifest
-  version 1, and `dovi_rpu_builder::manifest` parses, validates and builds it. Gate: every AU's
-  RPU from the manifest equals `mkvdovi --look <same> --keep-source` byte for byte; `--look off`
-  and HLG manifests unchanged; a look manifest parses at the fork's pin `eb727a0` and builds its
-  L1-only RPUs. Needs: WS4.3. Fork: DV4 step; add-on: H1 step.
-- **Decided 2026-12-08 (owner):** a pre-v9 sidecar re-analyses only when a run needs the light.
-- **Decided 2026-12-08 (owner):** the manifest gets the look (reverses WS4.3's "manifest stays
-  at `--look off`"); existing manifests are not regenerated; the fork applies a present look with
-  a hidden debug switch to turn it off. Agent: an additive key in version 1, not a version 2, so
-  shipped players keep writing L1 only.
+- [WS4.8][desk] The manifest carries the look: `mkvdovi manifest --look` (default `auto`) adds
+  per-shot L3, L8, L2 as an optional `look` key in version 1. Gate: manifest RPUs equal
+  `mkvdovi --look` byte for byte; `off` and HLG unchanged; the fork's pin `eb727a0` still parses.
+- **Decided 2026-12-08 (owner):** a pre-v9 sidecar re-analyses only when a run needs the light;
+  the manifest gets the look (reverses WS4.3), old manifests stay, the fork gets an off switch.
 
 ### WS5: CM metadata XML export
 
