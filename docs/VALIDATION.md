@@ -423,6 +423,7 @@ with it. The measurements above check the analyzer's numbers; this checks the RP
 scripts/rpu-baseline.sh capture ~/mkvdovi-work/rpu-baseline/v0.5.1 sample.mkv [more.mkv ...]
 # capture the same inputs with a candidate build
 MKVDOVI=target/release/mkvdovi scripts/rpu-baseline.sh capture /tmp/candidate sample.mkv
+# against a baseline from before --look, capture the candidate with: ... sample.mkv -- --look off
 # compare one input
 scripts/rpu-baseline.sh compare ~/mkvdovi-work/rpu-baseline/v0.5.1/sample /tmp/candidate/sample
 ```
