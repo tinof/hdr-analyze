@@ -31,13 +31,16 @@ the reasons and the code paths. What users see: [FORMAT_COMPATIBILITY.md](FORMAT
   `pipeline::deliver::inject_base_layer` chooses the path.
 - `metadata/`: `CmV40Config`, L2/L5/L9/L11 generation; submodules `format`, `probe`, `rpu_config`,
   `sidecar`, `static_metadata`.
+- `look/`: the look of a generated 8.1 RPU (ROADMAP WS4.3, [LOOK.md](LOOK.md)), pure:
+  `look::plan` turns the settled sidecar's scenes into per-shot L3, L8 and L2 (`ShotTrims`),
+  `file.rs` reads a look file (version 1), `record.rs` writes the conversion record.
 - `pipeline/`: `convert_file` in `mod.rs`; by phase `temp_dir`, `measure`, `config`, `deliver`;
   plus `analyzer`, `dovi_steps`, `hdr10plus`, `hdr10plus_coverage` (the HDR10+ payload count, ROADMAP
-  P9.4), `timing` (the source's video timestamps in the mux
+  P9.4), `look` (which look a file gets and its plan, "RPU generation" below), `timing` (the source's video timestamps in the mux
   and the check of the output's, ROADMAP E7.3), `rpu_count` (the output's RPU count against its
   video frames, E7.2), and `manifest/` (`mkvdovi manifest`: the AU table
   reader, the manifest build, `import.rs` for `--rpu`, no temp dir; [PLAYBACK_MANIFEST.md](PLAYBACK_MANIFEST.md)).
-- `verify.rs`, `progress.rs`.
+- `verify.rs` (with `verify/look.rs`, the look check), `progress.rs`.
 
 ## External tools
 
@@ -176,6 +179,12 @@ the reasons and the code paths. What users see: [FORMAT_COMPATIBILITY.md](FORMAT
     comparison below. ` dovi_inject=external` is appended only under `--dovi-inject external`,
     so the escape hatch never reuses a `BL_RPU.hevc` the in-process injector wrote.
     ` peak_estimator=<value>` is appended only for a `--peak-estimator` other than `max`.
+    ` look=auto`, ` look=l3` or ` look=file:<12 hex digits of its SHA-256>` is appended when the
+    file gets a look (`pipeline::look::settle`, before the fingerprint, also for an HDR10+ input
+    whose L1 later takes the metadata path). `--look off`, the default under `--cm-version v29` or
+    `--legacy-madvr-l1`, and HLG and Dolby Vision inputs keep the earlier fingerprint, so a
+    same-version temp dir without the token is discarded under the default look and resumes under
+    `--look off`.
     **Add any new artifact-affecting flag to `resume_settings`.**
   - The HDR10+ payload count (`hdr10plus_coverage.json`) is sealed with `video.hevc` and changes no
     artifact, so it adds no token.
@@ -298,15 +307,17 @@ This section covers the code on each side.
   `check_luminance_values` rejects a v9 PQ sidecar with a missing or out-of-range value (0 to
   10000 nits). `SidecarExpectation::luminance` (`with_luminance`) marks a run that needs the light
   level. Such a run re-analyzes an older sidecar (`SidecarError::NoLuminance`) and refuses an HLG
-  one (`SidecarError::HlgLuminance`). `measure::find_reusable_measurements` passes
-  `needs_luminance`; every caller passes false for now. `hybrid::apply` gives each piece the mean
-  of its frames' light levels (`piece_luminance`). The analyzer's `--help` names the capability
-  `l1-sidecar-luminance`.
+  one (`SidecarError::HlgLuminance`). The look sets it (`Measured::needs_light`, true for `auto`
+  and a look file): `measure::find_reusable_measurements` re-analyzes older measurements, and
+  `config::load_fresh_sidecar` refuses a fresh sidecar without the light levels from an analyzer
+  that named them, under the hybrid too. `hybrid::apply` gives each piece the mean of its frames'
+  light levels (`piece_luminance`). The analyzer's `--help` names the capability
+  `l1-sidecar-luminance`, which `pipeline::look::settle` probes.
 - **Stream frames (v5):** an open-GOP cut at a CRA starts with RASL pictures that no decoder
   outputs, but the injection (`dovi_tool inject-rpu`, and its in-process port) maps RPU `n` to
   presentation picture `n`, and those pictures come first. The analyzer counts them from the packets' NAL types (`leading_pictures.rs`) and fails
   on any other difference between decoded frames and pictures (packets that carry a slice)
-  (`pipeline::account_stream_frames`). `metadata::generate_extra_json` shifts the shots by the count
+  (`pipeline::account_stream_frames`). `metadata::sidecar_shots` shifts the shots by the count
   (`L1Sidecar::stream_frame_count` = RPU length), `verify.rs` compares in stream frames, and
   `tools/l1_diff` shifts our frames by the count against a stream-frame reference and labels
   `--export-reference` rows in stream frames. A length mismatch at injection is a hard failure for
@@ -415,6 +426,14 @@ This section covers the code on each side.
   reported.
 - The pipeline passes no sidecar for HDR10+ on the metadata path and under
   `--legacy-madvr-l1`, because then the RPU's L1 does not come from it.
+- The look (`verify/look.rs`, `DeliveryExpectation::look`): with a look, every frame must carry
+  its shot's planned L3, exactly its planned L8, the planned L2 for the 100- and 600-nit targets
+  and neutral L2 for any other target, compared in RPU frames (the first shot covers the
+  undecodable leading pictures, as in `extra.json`). A CM v4.0 RPU from the measured shots of an
+  HDR10 or HDR10+ input without a look must carry no L8, a neutral (or no) L3 and neutral L2.
+  CM v2.9, HLG, Dolby Vision inputs and L1 from HDR10+ metadata are not checked
+  (`pipeline::look::expectation`). A clean run prints "Look: the planned L3, L8 and L2 on all N
+  frames (S shots)." or "No look: ...".
 - RPU extraction (E7.4): ffmpeg writes the output's raw HEVC to stdout and `dovi_tool
   extract-rpu -` reads it into `verify_rpu.bin` (`external::run_piped_commands`); no full-size
   `verify_video.hevc` is written. A stale `verify_rpu.bin` is removed first. A consumer that exits
@@ -424,8 +443,8 @@ This section covers the code on each side.
 
 - **Generator clamps:** `dovi_tool generate` clamps L1. Min is written as at most 12 codes, max as
   at least 2081 (100 nits), and avg as at least 819, because mkvdovi sets
-  `l1_avg_pq_cm_version: V29` under CM v4.0 too (`metadata::generate_extra_json`). A measured value
-  outside those limits does not reach the RPU.
+  `l1_avg_pq_cm_version: V29` under CM v4.0 too (`metadata::rpu_params`). A measured value
+  outside those limits does not reach the RPU unless the look's L3 carries it (below).
 - **Source range, 8.1:** mkvdovi passes `source_min_pq`/`source_max_pq` explicitly in `extra.json`
   (`metadata::source_range_pq_81`: `dolby_vision::utils::nits_to_pq_12_bit` of the mastering
   min/max, the crate's CM XML convention). Without them `dovi_tool generate` falls back to a coarse
@@ -437,7 +456,27 @@ This section covers the code on each side.
 - **Source range, 8.4: never pass it.** `change_source_levels` overrides on any value, and both HLG
   composers and the HLG measurement assume the preset's 62/3079 (`metadata::source_range_pq_84`).
 - `extra.json` itself comes from `dovi_rpu_builder` (`RpuParams::extra_json`,
-  `metadata::generate_extra_json`); mkvdovi still runs `dovi_tool generate`.
+  `metadata::write_extra_json`); mkvdovi still runs `dovi_tool generate`.
+- **The look** (`--look`, ROADMAP WS4.3, [LOOK.md](LOOK.md)). `pipeline::look::settle` decides
+  per file, before the fingerprint and any temp work: HDR10 and HDR10+ inputs only (keyed on the
+  detected type, so a Dolby Vision input rebuilt under `--mdfix` gets none); off by default under
+  `--cm-version v29` and `--legacy-madvr-l1`; an unusable look file warns and uses `auto`; an
+  analyzer whose `--help` lacks `l1-sidecar-luminance` turns the default into `l3` with a warning
+  and refuses an explicit `auto` or look file; more than 8 distinct L2 targets with
+  `--trim-targets` are refused. `config::prepare_configuration` then plans the settled sidecar's
+  scenes (the hybrid pieces for HDR10+) with `look::plan`, puts each shot's trims into the
+  `extra.json` shots (`look::apply`) and writes them (`metadata::write_extra_json`). L3 offsets
+  are the measured L1 minus `L1::clamped(V29)` with the average at `max(avg, 595 + 0.51 × avg)`,
+  limited to -2048..2047 (the limited shots are counted in an info line). The dark weight reads
+  `frames.luminance_nits` at each scene's middle frame, in measured frames. HDR10+ on the
+  metadata path has no shots and gets no look. `mkvdovi manifest` sets `--look off`.
+- **The record** (`look/record.rs`, `pipeline::look::write_record`): after a successful
+  conversion with a look, before the temp dir and the source go, `<output stem>.look.json` beside
+  the output, or `$MKVDOVI_RECORD_DIR/<output stem>.<first 8 hex digits of the SHA-256 of the
+  output's absolute path>.look.json`. Per shot: start and frames (RPU frames), measured and written
+  L1, L3, middle-frame and scene light levels, the median and the dark weight, the L8 power and
+  saturation and the L2 saturation; above them the look, its controls in look-file form, the
+  mapping constants and counts. No file name or path. A failed write only warns.
 - **`--mdfix`** regenerates the RPU with `dovi_tool generate`: authored L2 trims are replaced by
   neutral ones, L3 becomes neutral, L4/L8/L10 are dropped (the generator emits none), L5 is one
   sampled value, and L6 takes the mastering display from the container, else from the sampled
@@ -454,9 +493,11 @@ This section covers the code on each side.
 ### Generated DV metadata levels (CM v4.0 by default)
 
 - **L1** per-frame luminance (from HDR10+ or the analyzer) · **L2** trims for 100/600/1000-nit
-  targets · **L6** static mastering metadata (MaxCLL/MaxFALL) · **L9** source primaries
+  targets (neutral; the look sets the saturation at 100 and 600 nits) · **L3** the look's offsets
+  (neutral under `--look off`) · **L6** static mastering metadata (MaxCLL/MaxFALL) · **L8** the
+  look's trims at 100 and 600 nits (`auto` and a look file) · **L9** source primaries
   (auto-detected) · **L11** content type + reference mode.
-- `--cm-version v29` writes `"cm_version": "V29"` (`metadata::generate_extra_json`; without it
+- `--cm-version v29` writes `"cm_version": "V29"` (`RpuParams::extra_json`; without it
   `dovi_tool generate` defaults to CM v4.0, which was ROADMAP P13). The RPU then carries L1, L5 and
   L6 only: no L2 and no CM v4.0 levels (L3, L9, L11, L254).
 - Defaults: `--cm-version v40` (or `v29`); `--content-type movies` (valid: `default`, `movies`,

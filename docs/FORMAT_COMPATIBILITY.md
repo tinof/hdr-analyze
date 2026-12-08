@@ -215,7 +215,9 @@ values are unchanged. CPU and CUDA analysis write identical values.
 
 From version 9, `mkvdovi` rejects a PQ sidecar that lacks a scene or frame light level, or holds one
 outside 0 to 10000 nits. A run that needs the light level re-analyzes an older sidecar with a
-warning, and refuses an HLG one. No conversion needs it yet, so older sidecars stay reusable. In
+warning, and refuses an HLG one. The default look (`--look auto`) and a look file need it, so a
+default conversion re-analyzes measurements older than version 9; `--look l3` and `--look off` reuse
+them. The look reads `frames.luminance_nits` at each scene's middle frame ([LOOK.md](LOOK.md)). In
 the HDR10+ hybrid, each piece takes the mean of its frames' light levels.
 
 `mkvdovi` accepts versions 1–9. When it decodes with NVDEC (`--hwaccel cuda`, which `auto` becomes on
@@ -355,9 +357,11 @@ output.
 | Level | Current output |
 |-------|----------------|
 | **L1** | HDR10/HLG: per-scene minimum, max-RGB mean, and maximum from the analyzer's L1 sidecar, after the `dovi_tool generate` clamps (minimum at most 12 codes, maximum at least 2081, average at least 819). HDR10+: union pieces with the HDR10+ peak and the measured minimum and average, same clamps as HDR10; with `--hdr10plus-l1 hdr10plus`, derived from source scenes (average at least 1229) |
-| **L2** | Neutral compatibility trims for 100/600/1000-nit targets |
+| **L2** | Compatibility trims for 100/600/1000-nit targets, neutral except the saturation of the 100- and 600-nit targets under the default look (`--look`) |
+| **L3** | HDR10 and HDR10+ with measured L1 (`--look auto` or `l3`): per shot, the measured L1 minus the clamped L1 the RPU writes, with the average raised to `max(avg, 595 + 0.51 × avg)`, each offset within -2048..2047. Neutral under `--look off` and for other inputs |
 | **L5** | HDR10/HLG and the HDR10+ hybrid: offsets from the committed crop. Dolby Vision inputs: sampled source L5. Full-frame content: `dovi_tool` zero default |
 | **L6** | Static mastering-display metadata and MaxCLL/MaxFALL, read with MediaInfo. HDR10/HLG and the HDR10+ hybrid: a MaxCLL or MaxFALL the source does not state (or states as 0) is taken from the analyzer's measurement (see below). Otherwise warned defaults when MediaInfo is absent or a field is missing |
+| **L8** | HDR10 and HDR10+ with measured L1 under `--look auto` or a look file: per shot, trims for the 100-nit (index 1) and 600-nit (index 27) targets, power from a gamma lift and a saturation gain, both weighted by the shot's dark weight; every other field neutral. None under `--look l3` or `off` and for other inputs |
 | **L9** | Mastering-display primaries, preferring MediaInfo mastering metadata over container primaries; warned BT.2020 fallback (also used when MediaInfo is absent) and CLI override |
 | **L11** | Content type and reference mode (`movies` / `false` by default) |
 | **L254** | Default CM v4.0 algorithm metadata added by `dovi_tool` |
@@ -370,8 +374,10 @@ taken, because a sampling stride can miss a small highlight. A filled value is a
 MaxFALL does not exceed MaxCLL; a source-stated value is never changed. A sidecar without the block
 (older analyzer, `--peak-domain luma`, or `--pre-denoise median3`) keeps the defaults: delete the measurements to re-analyze.
 
-`mkvdovi` does not synthesize L3 offsets or creative L8 trims. L2 values are neutral (`2048`), and
-experimental non-neutral trim derivation remains opt-in roadmap work. Note that while `dovi_tool` 2.3.4
+The default look (`--look auto`, [LOOK.md](LOOK.md)) writes L3 and the L8 and L2 trims above for HDR10
+and HDR10+ inputs with measured L1. It is a fixed formula chosen in a blinded comparison on one
+title, not a colourist's grade. `--look l3` writes the L3 alone, and `--look off` keeps the neutral
+L2 and L3 of earlier versions. Note that while `dovi_tool` 2.3.4
 parses Level 253 extension metadata blocks, the `dolby_vision` crate (3.4.0) used in-process (for inspect
 sampling and MEL/FEL classification) does not yet support L253 blocks; support will be updated when the crate releases it.
 
@@ -432,7 +438,10 @@ the maximum); any other difference fails. The output reports how many scenes tho
 per field and by how much (one line per scene with `--verbose`). It also notes scenes whose L1 max
 lies above `source_max_pq`. HDR10+ output from the hybrid is compared with the
 hybrid pieces. HDR10+ output from the metadata path and `--legacy-madvr-l1` output are not compared with
-the measurements, because their L1 does not come from them. On every frame, generated or passed
+the measurements, because their L1 does not come from them. For a CM v4.0 RPU from the measured
+shots of an HDR10 or HDR10+ input, every frame must carry the look its shot was planned with: the
+L3, exactly the planned L8, the planned L2 at 100 and 600 nits and neutral L2 elsewhere; without a
+look (`--look off`), no L8 and a neutral L3 and L2. On every frame, generated or passed
 through, it fails two L8 blocks or two L10 blocks for the same target display, and an L8 target that
 is neither a preset display (24 and 25 included) nor an L10 block of the same frame; an RPU the
 `dolby_vision` parser cannot read (an L253 block, for example) skips this check with a warning. For HLG output it also

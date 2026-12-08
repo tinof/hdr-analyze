@@ -74,11 +74,17 @@ are those of v5.6.4 and are not guaranteed to carry forward.
 | Profile 8.4 HLG decode (luma curve, chroma MMR curves, YCbCr-to-RGB matrix) | MIT-licensed [`dolby_vision`](https://crates.io/crates/dolby_vision) crate (`Profile84` preset `rpu_data_mapping()` and `dm_data()`, from iPhone-recorded 8.4 RPUs); evaluation checked against libplacebo's renderer on grey and colour patches |
 | Fitted Profile 8.4 composer (`--hlg-composer bt2100`, the default) | Fitted by this project (`tools/fit_hlg_composer`) to the ITU-R BT.2100 HLG-to-PQ conversion through display light at 1000 cd/m², as ITU-R BT.2408 describes it; colour error weighted by ITU-R BT.2124 ΔE_ITP; composer syntax from ETSI GS CCM 001. Design: [`docs/HLG_COMPOSER.md`](HLG_COMPOSER.md) |
 | Tone-mapping reference (planned trims) | ITU-R BT.2390 (EETF) |
+| Default look's L1 average mapping, `max(avg, 595 + 0.51 × avg)` (`mkvdovi --look`, ROADMAP WS4.3) | Fitted by this project to the per-shot L1 + L3 average of one retail CM v4.0 title's shipped RPU (observable metadata, read with `dovi_tool`), against this project's own measurement of the same title. Design and evidence: [`docs/LOOK.md`](LOOK.md) |
+| Default look's L8 and L2 trim codes | Control-to-code mapping of the MIT-licensed [`dolby_vision`](https://crates.io/crates/dolby_vision) crate's CM XML parser (gamma to power `2048 + 2048 × (2 / (1 + gamma / 2) - 2)`, saturation `2048 + 2048 × value`); the control values were chosen from contact sheets of one title and picked in a blinded viewing on a consumer display, with no Dolby material |
 | Display-mapping simulator curves (`tools/display_sim`, ROADMAP WS7.1) | LGPL-2.1+ [libplacebo](https://code.videolan.org/videolan/libplacebo) 7.387.0 (commit `275f7dea`), linked statically as the reference implementation of its spline, st2094-10 and bt2390 curves and built by `scripts/build-libplacebo.sh`. The renderer's parameter steps in `tools/display_sim/src/tm_shim.c` (MIT) are restated from libplacebo's behaviour (`src/shaders/colorspace.c`), not copied. The tool is never distributed; the released binaries do not link libplacebo |
 | Static HDR metadata (MaxCLL/MaxFALL) | CTA-861 |
 | madVR measurement file format | MIT-licensed [`madvr_parse`](https://crates.io/crates/madvr_parse) by quietvoid |
 | RPU authoring & injection | MIT-licensed [`dovi_tool`](https://github.com/quietvoid/dovi_tool) by quietvoid (external, user-installed) |
 | HDR10+ metadata extraction | MIT-licensed [`hdr10plus_tool`](https://github.com/quietvoid/hdr10plus_tool) by quietvoid (external, user-installed) |
+
+The two constants of the default look's average mapping (`0.51` and `595`) are fitted to the
+shipped metadata of one retail title: they encode how that title's colourist set L1 + L3 against
+the measured mean, and no Dolby tool or document was used to obtain them.
 
 The boundary is strict: this project computes per-frame luminance statistics from decoded
 pixels and emits generic measurement data plus a configuration JSON; the RPU bitstream itself
