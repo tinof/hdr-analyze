@@ -40,7 +40,11 @@ pub const HLG_TAGS: &str =
 
 #[allow(deprecated)]
 pub fn mkvdovi_cmd() -> Command {
-    Command::cargo_bin("mkvdovi").expect("Failed to find mkvdovi binary")
+    let mut command = Command::cargo_bin("mkvdovi").expect("Failed to find mkvdovi binary");
+    // A conversion with a look writes its record into $MKVDOVI_RECORD_DIR when set: keep test
+    // records out of the developer's real record folder.
+    command.env_remove("MKVDOVI_RECORD_DIR");
+    command
 }
 
 pub fn run(command: &mut Command) -> Output {
@@ -363,7 +367,9 @@ pub fn write_manifest(dir: &Path, flags: &[&str]) -> Outcome {
 }
 
 /// Converts `<dir>/clip.mkv` with `--keep-source` and the same flags, in its own directory so it
-/// analyzes on its own, and returns the output path.
+/// analyzes on its own, and returns the output path. With `--look off`: a manifest describes
+/// the RPUs of a conversion without a look (docs/PLAYBACK_MANIFEST.md), and `mkvdovi manifest`
+/// has no `--look`, so the shared flags cannot carry it.
 pub fn convert(dir: &Path, flags: &[&str]) -> PathBuf {
     let conversion = dir.join("conversion");
     std::fs::create_dir_all(&conversion).unwrap();
@@ -371,7 +377,7 @@ pub fn convert(dir: &Path, flags: &[&str]) -> PathBuf {
     let output = mkvdovi_cmd()
         .current_dir(&conversion)
         .arg(SOURCE)
-        .args(["--keep-source", "--hwaccel", "none"])
+        .args(["--keep-source", "--hwaccel", "none", "--look", "off"])
         .args(flags)
         .output()
         .unwrap();

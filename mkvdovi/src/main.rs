@@ -9,6 +9,7 @@ use walkdir::WalkDir;
 mod cli;
 mod external;
 mod inject;
+mod look;
 mod metadata;
 mod pipeline;
 mod progress;

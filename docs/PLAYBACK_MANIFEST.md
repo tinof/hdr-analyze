@@ -175,7 +175,10 @@ change L1 or the RPU, with the conversion's defaults: `--hlg-composer`, `--cm-ve
   format detection needs both to tell Dolby Vision and HDR10+ from HDR10).
 - The measurements are the conversion's (`--transfer hlg`, `--hlg-composer`, the sampling of
   `--analysis-quality`) plus `--au-table`. The manifest does not take mkvdovi's opt-in
-  `--peak-estimator`: it describes the RPUs of the default `max` estimator. A pair already in the work directory is reused only
+  `--peak-estimator`: it describes the RPUs of the default `max` estimator. Nor does it take
+  `--look`: it describes the RPUs of a conversion with `--look off`, without L3 offsets or L8 and
+  L2 trims (`ManifestArgs::conversion_args`), because the player's builder writes per-shot L1 only.
+  The look in the manifest is left to a later step. A pair already in the work directory is reused only
   when the sidecar is valid for the input and composer, was sampled exactly as asked, the table
   is version 1 and bound to these sidecar bytes, its structure passes the parser's AU rules, its
   source still matches the file, and both count the same pictures and leading pictures.
@@ -209,7 +212,8 @@ measurement. Code: `mkvdovi/src/pipeline/manifest/import.rs`.
 - Accepted only when the builder rebuilds every picture's RPU byte for byte. Otherwise the refusal
   names the first picture, its AU in decode order, and what differs: the HLG composer, the
   scene-refresh flag, L1 (per-frame L1), L2 (per-frame or authored trims), another level, or the
-  header or DM fields. A shot whose L1 lies outside the range `dovi_tool generate` writes is
+  header or DM fields. The `RPU.bin` of a conversion with a look (the default since `--look`)
+  carries per-shot L3, L8 and L2 and is refused; convert with `--look off` for an import. A shot whose L1 lies outside the range `dovi_tool generate` writes is
   named as such, since no manifest can carry it. A count that differs from the pictures is refused
   before that.
 - `analysis` states only `luminance_mapping`, and the coverage is `approximate`. The flags that shape

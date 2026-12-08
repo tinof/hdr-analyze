@@ -5,7 +5,11 @@ use std::process::Command;
 
 #[allow(deprecated)]
 fn mkvdovi_cmd() -> Command {
-    Command::cargo_bin("mkvdovi").expect("Failed to find mkvdovi binary")
+    let mut command = Command::cargo_bin("mkvdovi").expect("Failed to find mkvdovi binary");
+    // A conversion with a look writes its record into $MKVDOVI_RECORD_DIR when set: keep test
+    // records out of the developer's real record folder.
+    command.env_remove("MKVDOVI_RECORD_DIR");
+    command
 }
 
 fn have_dovi_tool() -> bool {

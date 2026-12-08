@@ -12,6 +12,7 @@ use dovi84_composer::Composer;
 use super::analyzer::{print_sidecar_advisories, warn_if_gpu_analysis_missing};
 use super::hdr10plus::inspect_hdr10plus_scene_peaks;
 use super::hybrid;
+use super::look::{self, AppliedLook, LookSetting};
 use super::manifest::au_table_path;
 use super::measure::Measured;
 use super::source_checks::{self, Severity};
@@ -25,6 +26,8 @@ use crate::rpu_check::{Level5Offsets, SourceL6};
 pub(super) struct Configured {
     /// Source range written for Profile 8.1/8.4, checked again by `--verify`.
     pub(super) source_range: Option<(u16, u16)>,
+    /// The look the RPU carries, checked again by `--verify`.
+    pub(super) look: Option<AppliedLook>,
 }
 
 /// The RPU inputs the configuration settles: what `extra.json` and the playback manifest's `rpu`
@@ -38,14 +41,16 @@ pub(super) struct Settled {
 }
 
 /// Writes `extra.json` for `dovi_tool generate`. Settles which L1 sidecar the RPU carries
-/// (`measured.l1_sidecar`). `None`: the phase printed why; `convert_file` returns `Ok(false)`.
-/// `source_l6` is the sampled source RPU's L6 (see `settle_configuration`).
+/// (`measured.l1_sidecar`) and puts the file's look on its shots. `None`: the phase printed why;
+/// `convert_file` returns `Ok(false)`. `source_l6` is the sampled source RPU's L6 (see
+/// `settle_configuration`).
 pub(super) fn prepare_configuration(
     input_file: &str,
     temp_dir: &Path,
     args: &Args,
     resume_enabled: bool,
     hlg_composer: Option<Composer>,
+    look: &LookSetting,
     measured: &mut Measured,
     level5_offsets: Option<Level5Offsets>,
     source_l6: Option<&SourceL6>,
@@ -65,23 +70,32 @@ pub(super) fn prepare_configuration(
     let extra_json_path = temp_dir.join("extra.json");
     // Validated in main before any file is processed.
     let final_trims = args.trim_targets_nits().unwrap_or_default();
-    // Withdrawn before `extra.json` changes: an interruption between the two must not leave the
-    // new configuration beside an RPU built from the old one.
-    let next_config = temp_dir.join("extra.json.next");
-    metadata::generate_extra_json(
-        &next_config,
+    let params = metadata::rpu_params(
         settled.dv_profile,
         &settled.static_meta,
         &final_trims,
         settled.cm_v40_config.as_ref(),
         settled.level5_offsets,
-        measured.l1_sidecar.as_ref(),
+        measured.l1_sidecar.is_some(),
     )?;
+    let mut shots = measured.l1_sidecar.as_ref().map(metadata::sidecar_shots);
+    let applied = match look::apply(look, measured, shots.as_mut()) {
+        Ok(applied) => applied,
+        Err(refusal) => {
+            progress::print_error(&refusal);
+            return Ok(None);
+        }
+    };
+    // Withdrawn before `extra.json` changes: an interruption between the two must not leave the
+    // new configuration beside an RPU built from the old one.
+    let next_config = temp_dir.join("extra.json.next");
+    metadata::write_extra_json(&next_config, &params, shots.as_ref())?;
     commit_config(temp_dir, &next_config, &extra_json_path, resume_enabled)?;
     progress::print_info("Configuration written.");
 
     Ok(Some(Configured {
         source_range: settled.source_range,
+        look: applied,
     }))
 }
 
@@ -303,7 +317,8 @@ fn load_fresh_sidecar(
             // The inject step still refuses an RPU whose length differs from the video.
             let expect = metadata::SidecarExpectation::default()
                 .with_hlg_composer(hlg_composer)
-                .with_nvdec_route(args.hwaccel == HwAccel::Cuda);
+                .with_nvdec_route(args.hwaccel == HwAccel::Cuda)
+                .with_luminance(measured.needs_light);
             // Measurements refused for the decode route are removed whatever the run does next:
             // a later run with --hwaccel none would reuse them.
             match metadata::load_l1_sidecar(measurements, &expect) {
@@ -327,6 +342,14 @@ fn load_fresh_sidecar(
                     progress::print_error(&format!(
                         "The analyzer's L1 sidecar cannot be used ({error}). This hdr_analyzer_mvp analyzes NVDEC frames on the CPU through a conversion that moves their codes: update it to one that writes sidecar v{}, or run with --hwaccel none. Also, {removal}.",
                         metadata::L1_SIDECAR_EXACT_DECODE_VERSION
+                    ));
+                    return false;
+                }
+                // The look needs light levels, and the analyzer probed before the fingerprint
+                // named them in its --help but did not write them: refused under the hybrid too.
+                Err(error @ metadata::SidecarError::NoLuminance(_)) => {
+                    progress::print_error(&format!(
+                        "The analyzer's L1 sidecar cannot be used for the look ({error}): this hdr_analyzer_mvp lists the light levels in its --help but did not write them. Update it, or convert with --look l3 or --look off."
                     ));
                     return false;
                 }
@@ -775,6 +798,18 @@ mod tests {
             mode: Hdr10PlusMode,
             hlg_composer: Option<Composer>,
         ) -> (bool, Measured) {
+            self.load_for_look(hwaccel, hdr_type, mode, hlg_composer, false)
+        }
+
+        /// [`FreshAnalysis::load`] for a look that needs light levels when `needs_light`.
+        fn load_for_look(
+            &self,
+            hwaccel: &str,
+            hdr_type: HdrFormat,
+            mode: Hdr10PlusMode,
+            hlg_composer: Option<Composer>,
+            needs_light: bool,
+        ) -> (bool, Measured) {
             let args = Args::try_parse_from(["mkvdovi", "--hwaccel", hwaccel]).unwrap();
             let mut measured = Measured {
                 hdr_type,
@@ -783,6 +818,7 @@ mod tests {
                 bl_source_file: self.input(),
                 l1_sidecar: None,
                 hdr10plus_mode: mode,
+                needs_light,
             };
             let loaded = load_fresh_sidecar(&args, hlg_composer, &mut measured);
             (loaded, measured)
@@ -891,6 +927,42 @@ mod tests {
         let fresh = FreshAnalysis::new(Some(&invalid));
         assert!(!fresh.load_pq("cuda", Hdr10PlusMode::Metadata).0);
         assert_eq!(fresh.files(), KEPT);
+    }
+
+    #[test]
+    fn a_fresh_sidecar_without_light_levels_is_refused_when_the_look_needs_them() {
+        let modes = [
+            Hdr10PlusMode::Metadata,
+            Hdr10PlusMode::ImplicitHybrid,
+            Hdr10PlusMode::ExplicitHybrid,
+        ];
+        for mode in modes {
+            // An analyzer that names the light levels in its --help but wrote sidecar v8.
+            let fresh = FreshAnalysis::new(Some(&fresh_sidecar(8, "pq")));
+            let pq = HdrFormat::Hdr10WithMeasurements;
+            let (loaded, measured) = fresh.load_for_look("none", pq, mode, None, true);
+            assert!(!loaded, "{mode:?}");
+            assert!(measured.l1_sidecar.is_none(), "{mode:?}");
+            // Refused, not a fallback to the HDR10+ metadata; the measurements stay.
+            assert_eq!(measured.hdr10plus_mode, mode);
+            assert_eq!(fresh.files(), KEPT, "{mode:?}");
+            // Without the look's need the same sidecar loads.
+            let (loaded, measured) = fresh.load_for_look("none", pq, mode, None, false);
+            assert!(loaded && measured.l1_sidecar.is_some(), "{mode:?}");
+        }
+        // A v9 sidecar with its light levels loads for the look.
+        let mut v9 = fresh_sidecar(9, "pq");
+        v9["scenes"][0]["mean_luminance_nits"] = json!(12.5);
+        v9["frames"]["luminance_nits"] = json!([12.0, 13.0, 12.5, 12.5]);
+        let fresh = FreshAnalysis::new(Some(&v9));
+        let (loaded, measured) = fresh.load_for_look(
+            "none",
+            HdrFormat::Hdr10WithMeasurements,
+            Hdr10PlusMode::Metadata,
+            None,
+            true,
+        );
+        assert!(loaded && measured.l1_sidecar.is_some());
     }
 
     #[test]

@@ -5,10 +5,11 @@ This document provides a historical record of completed milestones, feature impl
 ---
 
 ## [Unreleased]
-<!-- release-headline: Faster in-process RPU injection, less temp disk space, and opt-in peak estimators -->
+<!-- release-headline: A graded look for HDR10 conversions, faster in-process RPU injection, and opt-in peak estimators -->
 
 ### Highlights
 
+- **A graded look for HDR10 and HDR10+ conversions (`--look`):** generated Dolby Vision files now carry per-shot L3 offsets and L8 trims that lift the mid-tones of dark scenes, the version the owner preferred "clearly" in a blinded comparison on an LG OLED C9. `--look off` keeps the neutral output of earlier versions.
 - **Faster conversions with half the temp disk space:** `mkvdovi` now injects Dolby Vision metadata straight into the video stream in process, cutting conversion time by ~20–30% on 4K episodes and removing a full-size temporary video copy (`--verify` also skips the extra temp copy).
 - **Opt-in peak estimators (`--peak-estimator`):** Try the ST 2094-10 or 99.99th-percentile peak estimator on fresh analyses to reduce bright-spike inflation on grainy sources.
 - **Safer Dolby Vision input checks:** `mkvdovi` now cross-checks Profile 8 headers against the actual RPU so mislabeled FEL, Profile 8.2 (SDR), and Profile 8.0 files are caught upfront.
@@ -16,12 +17,18 @@ This document provides a historical record of completed milestones, feature impl
 
 ### Upgrade notes
 
+- **HDR10 and HDR10+ outputs change, and older measurements are measured again once:** the default `--look auto` writes L3, L8 and L2 trims, so a new conversion differs from 0.9.0's; pass `--look off` for the neutral RPU. The look needs the light levels of L1 sidecar version 9, so a default conversion re-analyzes measurements made before it; `--look l3` and `--look off` reuse them. Convert with `--look off` for `mkvdovi manifest --rpu`.
 - **Update `mkvdovi` and `hdr_analyzer_mvp` together:** the analyzer writes L1 sidecar version 9, which `mkvdovi` 0.9.0 does not read.
 - **CPU analysis is slower:** measuring each frame's light level costs about 23% of the CPU analysis rate (36 to 29 fps on a 4K clip). CUDA analysis shows no measurable change.
 - **Re-measure `--legacy-madvr-l1` and histogram peak files:** measurements made with `--peak-source histogram99` or `histogram999` re-analyze automatically with a warning. Users of `--legacy-madvr-l1` should delete older `.bin` files and re-measure because earlier target nits read too low.
 
 ### Added
 
+- **Write a graded look into generated HDR10 and HDR10+ RPUs (`--look <auto|l3|off|FILE>`, default `auto`).** Per shot, an L3 carries the measured L1 past `dovi_tool`'s limits with the average raised to `max(avg, 595 + 0.51 × avg)`, fitted on one retail title; L8 trims for the 100- and 600-nit targets add a gamma lift and saturation weighted by the shot's light level, and the same saturation goes into L2. Design: `docs/LOOK.md`.
+  - `l3` writes the L3 alone; a look file (JSON, version 1) sets the controls of `auto`, and an unusable file warns and uses `auto`. HLG, Dolby Vision inputs and L1 from HDR10+ metadata get no look; the default is off under `--cm-version v29` and `--legacy-madvr-l1`, where an explicit look is refused.
+  - An analyzer without light levels turns the default into `l3` with a warning and refuses an explicit `auto` or look file before any temp work. When `--trim-targets` plus the look's two L2 targets exceed 8, the default also falls back to `l3` with a warning and an explicit look is refused.
+  - `--verify` checks every frame's L3, L8 and L2 against the plan, and that a file without a look carries none.
+  - Each conversion with a look writes a record, `<output stem>.look.json`, beside the output or into `$MKVDOVI_RECORD_DIR`: per shot the measured and written L1, the L3, the light levels and the trims, with no file name or path.
 - **Choose an opt-in peak estimator in `mkvdovi` (`--peak-estimator <max|st2094-10|percentile>`).** Passes the chosen L1 peak estimator to every fresh analysis while keeping the default `max` and its resume fingerprint unchanged.
   - `st2094-10` is refused before any temp work on HLG input, with `--analysis-quality balanced` or `fast`, and with an analyzer whose `--help` does not list it.
   - `--hdr10plus-l1 hybrid` accepts only `max`. The default HDR10+ mode uses the metadata with a notice.
@@ -29,7 +36,7 @@ This document provides a historical record of completed milestones, feature impl
 
 ### Changed
 
-- **The analyzer now records each frame's and scene's mean light level for PQ input.** L1 sidecar version 9 adds `frames.luminance_nits` and `scenes[].mean_luminance_nits`: the mean linear-light BT.2020 luminance over the crop, in nits. CPU and CUDA write identical values; HLG sidecars omit both keys. The `.bin` and the L1 metadata are unchanged. `mkvdovi` and `tools/l1_diff` read versions 1–9, and the analyzer's `--help` lists the `l1-sidecar-luminance` capability. No conversion uses the light level yet, so older measurements stay reusable.
+- **The analyzer now records each frame's and scene's mean light level for PQ input.** L1 sidecar version 9 adds `frames.luminance_nits` and `scenes[].mean_luminance_nits`: the mean linear-light BT.2020 luminance over the crop, in nits. CPU and CUDA write identical values; HLG sidecars omit both keys. The `.bin` and the L1 metadata are unchanged. `mkvdovi` and `tools/l1_diff` read versions 1–9, and the analyzer's `--help` lists the `l1-sidecar-luminance` capability. The default look reads it (see Added).
 - **`mkvdovi` injects Dolby Vision RPUs in process, cutting temp disk use and runtime.** Writes the RPU byte-for-byte like `dovi_tool inject-rpu` 2.3.4 by piping FFmpeg's raw HEVC directly without writing a full-size `BL.hevc` copy. On a 99,175-frame 4K episode on an idle host, base-layer injection dropped from 1m45s–2m33s to 59s–68s, and full conversion from 3m50s–4m46s to 3m15s–3m21s. A mismatched RPU length is refused before writing; `--dovi-inject external` keeps the previous path for one release, and unreadable RPUs fall back to it with a warning.
 - **`--verify` no longer writes a full-size temporary video copy.** Pipes FFmpeg's raw HEVC straight into `dovi_tool extract-rpu` (taking about 17 s on a 99,175-frame 4K episode).
 - **Release archives now bundle `assets/`.** Includes `assets/readme/hero.svg` next to `README.md` and `docs/` so the README image displays offline.

@@ -1,10 +1,10 @@
 # Generated L3 and trims: the look
 
-Design and evidence for [roadmap](../ROADMAP.md) item WS4. Nothing here is in the binaries yet:
-`dovi_rpu_builder` can write per-shot L3, L8 and L2 trims ([RPU_BUILDER](RPU_BUILDER.md)), but
-`mkvdovi` passes none. `mkvdovi` 0.9.0 writes measured L1 with neutral L2 and a neutral L3. The
-experiment ran outside the repo on 2026-12-07; its tools and records are in the owner's work
-directory.
+Design and evidence for [roadmap](../ROADMAP.md) item WS4. `mkvdovi` writes the default look
+below into every generated HDR10 and HDR10+ RPU (`--look`, WS4.3; "In mkvdovi" below), through the
+per-shot L3, L8 and L2 of `dovi_rpu_builder` ([RPU_BUILDER](RPU_BUILDER.md)). `mkvdovi` 0.9.0 wrote
+measured L1 with neutral L2 and a neutral L3, which `--look off` keeps. The experiment ran outside
+the repo on 2026-12-07; its tools and records are in the owner's work directory.
 
 ## What a display applies
 
@@ -75,9 +75,12 @@ For a generated Profile 8.1 CM v4.0 RPU, per shot:
 - **L3.** Minimum and maximum offsets are the measured value minus the written one. The
   average offset targets `max(mean, 595 + 0.51 × mean)`. Offsets are limited to -2048..2047.
 - **Dark weight.** `w = clamp((30 - APL) / 24, 0, 1)`: 1 at 6 nits and below, 0 at 30 nits and
-  above (the taper of P14). In the experiment APL was the mean linear luminance of the shot's
-  middle frame over the active area, as the median over the shot and three neighbours on each
-  side, so a scene keeps one look across its cuts.
+  above (the taper of P14). APL is the mean linear luminance of the shot's middle frame over the
+  active area, as the median of the logarithms over the shot and three neighbours on each side
+  (fewer at the ends of the title; an even count takes the mean of the two middle values; at
+  least 0.01 nits), so a scene keeps one look across its cuts. `mkvdovi` reads the middle frame's
+  value from sidecar v9 (`frames.luminance_nits` at `(start + end) / 2`, in measured frames); the
+  experiment read it from a 480x270 downscale of the same frame.
 - **L8, 600-nit target (index 27).** Gamma `+0.10 × w`; saturation `+0.04 × w + 0.06 × (1 - w)`.
 - **L8, 100-nit target (index 1).** Gamma `+0.10 + 0.08 × w`; saturation `+0.06`.
 - **L2.** The saturation gain of the same target's L8; every other field neutral.
@@ -99,12 +102,73 @@ highlights in place.
 - `mkvdovi` keeps a record of each conversion (measured and written L1, L3, the look and its
   inputs), so the constants and the look can be reviewed weekly against real conversions.
 
+## Decisions for WS4.3 (2026-12-08)
+
+Owner:
+
+- The WS4.3 gate's "plan reproduced within 2 codes" is met by three checks. `l3` and `auto` match
+  the plan's written L1 and L3 on every shot. `auto`'s L8 and L2 codes are within 2 on at least
+  891 of 955 shots, none above 40. `auto` equals a port of the experiment's planner fed the same
+  sidecar v9 light on every shot. The rest is the experiment's 480x270 downscale.
+- `mkvdovi manifest` and `manifest --rpu` stay at `--look off`; the fork gets the look in a later
+  step.
+- The record is `<output stem>.look.json` beside the output. `MKVDOVI_RECORD_DIR` collects records
+  in one folder instead. A failed write only warns.
+
+Agent (recommended; owner may override): the APL is the middle frame's light level, not the
+scene mean (64 shots off against 219); the look is CM v4.0 only, so `--cm-version v29` gets none;
+near-black shots keep the plan as viewed; an analyzer without light levels gives `l3` with a
+warning under the default, and an explicit `--look auto` or look file refuses.
+
+## In mkvdovi
+
+`--look <auto|l3|off|FILE>` ([CLI reference](CLI_REFERENCE.md)), default `auto`, for an HDR10 or
+HDR10+ input whose Profile 8.1 CM v4.0 RPU `mkvdovi` generates from measured shots (the hybrid
+pieces for HDR10+). Code: `mkvdovi/src/look/` (the formula, the look file, the record) and
+`mkvdovi/src/pipeline/look.rs` (the conversion phase); [MKVDOVI_PIPELINE](MKVDOVI_PIPELINE.md)
+"RPU generation".
+
+- `auto` is the look above. `l3` writes the L3 alone (version C). `off` writes the neutral L3 and
+  no trims, the RPU 0.9.0 wrote.
+- A look file holds the controls of `auto` and replaces them. It is JSON, version 1, and refuses
+  unknown fields:
+
+  ```json
+  {"version": 1,
+   "dark_weight": {"full_at_nits": 6, "none_at_nits": 30},
+   "target_100": {"gamma": {"bright": 0.10, "dark": 0.18}, "saturation": {"bright": 0.06, "dark": 0.06}},
+   "target_600": {"gamma": {"bright": 0.0, "dark": 0.10}, "saturation": {"bright": 0.06, "dark": 0.04}}}
+  ```
+
+  A control is `dark × w + bright × (1 - w)`. The file is usable when `0 <= full_at_nits <
+  none_at_nits`, every gamma is above -2 and every control gives a code within 0..4095 at both
+  ends. An unusable or unreadable file warns and the conversion uses `auto`. L3 is not
+  configurable. The resume fingerprint names the file by the first 12 hex digits of its SHA-256.
+- `auto` and a look file need the light levels of sidecar v9: older measurements are re-analyzed.
+  An analyzer whose `--help` does not name `l1-sidecar-luminance` turns the default into `l3` with
+  a warning, and refuses an explicit `auto` or look file before any temp work. More than 8
+  distinct L2 targets with `--trim-targets` do the same.
+- No look for HLG, Dolby Vision inputs (also under `--mdfix`), L1 from HDR10+ metadata, or under
+  `--cm-version v29` and `--legacy-madvr-l1` (an explicit look with either is refused at
+  startup). `mkvdovi manifest` describes the RPUs of `--look off`.
+- `--verify` checks every frame's L3, L8 and L2 against the plan.
+- The record of each conversion with a look is `<output stem>.look.json` beside the output, or
+  `$MKVDOVI_RECORD_DIR/<output stem>.<8 hex digits>.look.json`. Per shot it holds the measured
+  and written L1, the L3, the middle-frame and scene light levels, the median and the dark
+  weight, and the L8 and L2 codes; above them the look, its controls, the mapping constants and
+  counts (L3 offsets at their limit, shots whose rebuilt average lies above their maximum). It
+  names no file and no path.
+
 ## Limits and open questions
 
 - One title, one viewer, one display, three scenes. WS4.5 adds titles.
 - Nothing previews L8 before a device plays it; the sizes above were chosen from contact sheets.
-- The APL in code comes from sidecar v9's scene light level (`mean_luminance_nits`, PQ only). The
-  weights it produces must match the experiment's on the test title (WS4.3 gate).
+- The APL in code is the middle frame's light level from sidecar v9 (PQ only), not the scene mean.
+  On the A/B title `mkvdovi --look auto` reproduces the viewed plan's L1 and L3 on all 955 shots,
+  and its L8 and L2 within 2 codes on 891 (64 shots differ, by up to 40 codes, because the
+  experiment measured a 480x270 downscale); it equals the experiment's planner fed the same light
+  levels on every shot (WS4.3 gate, 2026-12-08). `--look l3` reproduces version C on all 955. Four
+  near-black shots keep an L1 + L3 average above their maximum, as viewed; the record counts them.
 - The fit rests on a dark title with two shots above 1400 codes; above the crossing the mean is
   kept. HDR10+ hybrid input takes the same rule. HLG (Profile 8.4) is out of scope.
 - A CM v2.9 display reads only L2 and so gets the saturation, not the gamma lift. Dolby's own

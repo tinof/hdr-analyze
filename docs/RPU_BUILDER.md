@@ -99,7 +99,7 @@ shot's L1 for the rest of it, is the caller's job.
 An L8 trim is written with length 10: mid contrast, clip trim and the vector fields are not
 written. The builder writes no L10, so an L8 must name a preset target display. A neutral L3
 gives the same RPU as none, but `Some(L3Offsets::NEUTRAL)` adds an L3 block to `extra.json`.
-mkvdovi passes empty trims, so its `extra.json` and RPUs are unchanged.
+mkvdovi passes the trims of its `--look` ([`LOOK.md`](LOOK.md)); under `--look off` they are empty.
 
 ### Defaults
 

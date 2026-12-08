@@ -363,6 +363,8 @@ fn acquire_pair(
         bl_source_file: PathBuf::from(input_file),
         l1_sidecar: None,
         hdr10plus_mode: Hdr10PlusMode::Metadata,
+        // A manifest describes the RPUs of `--look off` (`ManifestArgs::conversion_args`).
+        needs_light: false,
     };
     if let Some((sidecar, pair)) = reusable_pair(input_file, args, hlg_composer, paths, identity) {
         // `settle_configuration` loads a sidecar only when none is set.

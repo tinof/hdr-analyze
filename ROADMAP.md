@@ -53,18 +53,20 @@ confirms the block instead of re-ranking unless something changed (its ready que
 `file:line`) on each examined item lets a later run re-check only what changed since that commit.
 Only IDs inside an owner-list entry's bold lead count as waiting for the owner.
 
-### Next up (checked 2026-12-07 at main@21fefee)
-<!-- roadmap-next: rev=7 scope=all config=926d049b55c4 probes=gpu:ok,corpus:ok,setsid:ok ready=aafabb1a53ad skip=P6.4,P12.2,WS1.6 -->
+### Next up (checked 2026-12-08 at main@0233705)
+<!-- roadmap-next: rev=7 scope=all config=926d049b55c4 probes=gpu:ok,corpus:ok,setsid:ok ready=a850242e4303 skip=P6.4,P12.2,WS1.6 -->
 
-Ranked on the WSL host (GPU and corpus present). The owner's Focus puts WS4 first, then P10.5;
-WS4 has no Priorities row, so the queue sorts it last and P6.4, P12.2 and WS1.6 are passed over.
+Ranked on the WSL host (GPU and corpus present). Focus puts WS4 first; WS4 has no Priorities row,
+so the queue sorts it last and P6.4, P12.2 and WS1.6 are passed over.
 
-1. **P10.5 Decide whether the measured L1 minimum reaches the RPU** (priority 3, Focus). Gate: the
+1. **WS4.6 Cut the CPU cost of the light level** (Focus, WS4). Gate: CPU fps within 5% of 0f170cc;
+   parity; WS4.3's APL check. Why: the 23% slowdown is in Unreleased and v0.10.0 waits for it.
+   Branch: `fix/ws4-6-light-cpu-cost`. Release: patch (ships in v0.10.0)
+2. **P10.5 Decide whether the measured L1 minimum reaches the RPU** (priority 3, Focus). Gate: the
    blinded C9 A/B of four cuts. Why: next in Focus after WS4. Branch: `feat/p10-5-l1-min-ab`. Release: none
 
-**Reassess:** new-defect (WS4.2, PR #183): WS4.6 cuts the 23% CPU cost before the next release.
-- Recheck before WS4.3: only `find_reusable_measurements` takes the light need; add it to
-  `load_fresh_sidecar` (`pipeline/config.rs:304`) and probe `l1-sidecar-luminance`.
+**Reassess:** new-defect (WS4.3, PR #185): WS4.7 added; the default look re-analyses pre-v9
+measurements, so WS4.6's CPU cost now hits every default conversion on a CPU-only host.
 
 ### Waiting for the owner
 
@@ -99,7 +101,7 @@ tagged `Release: minor` merges.
 | Release | Content | Trigger / gate |
 |---|---|---|
 | none | E13.6–E13.21, E14.3–E14.6 (tests and the pre-PR gate only; order in E14) | No user-visible change |
-| next minor (v0.10.0) | Merged since v0.9.0: E8.1 (L1 sidecar v8) and E9.1 (they move the default `.bin`), E7.4, P6.3, E12.3, E20.1, WS1.7 (opt-in `--peak-estimator`) | MINOR by rule 1 (changed sidecar contract); cut now, no rc (owner, 2026-12-03) |
+| next minor (v0.10.0) | Merged since v0.9.0: E8.1 (L1 sidecar v8) and E9.1 (they move the default `.bin`), E7.4, P6.3, E12.3, E20.1, WS1.7 (opt-in `--peak-estimator`), WS4.2 (sidecar v9), WS4.3 (`--look`); WS4.6 before the cut | MINOR by rule 1 (changed sidecar contract); cut now, no rc (owner, 2026-12-03) |
 | a later minor | WS1.6 (default estimator change; the opt-in WS1.5 shipped in v0.9.0) | MINOR |
 | 1.0.0 | P8 playback verified on the LG OLED C9 (met 2026-10-13) and the WS6 `code / 1023` question answered (met 2026-10-29, WS6.6); a second device is not required (owner, 2026-10-17); sidecar schema and CLI unchanged for one minor cycle (the semantics-only sidecars v7 and v8 do not restart it: owner, 2026-11-18 and 2026-11-27); no open priority-1 defect | Owner decision |
 
@@ -478,17 +480,14 @@ The detailed gap table and validation method live in
 
 ### WS4: generated L3 and trims (the look)
 
-- **Status:** Open; Focus. Per-shot trims (WS4.1) and the sidecar v9 light level (WS4.2) are in
-  ([log](docs/ROADMAP_LOG.md)); open: `mkvdovi --look` (WS4.3), the CPU cost (WS4.6).
+- **Status:** Open; Focus. Trims (WS4.1), light level (WS4.2) and `mkvdovi --look` (WS4.3) are in
+  ([log](docs/ROADMAP_LOG.md)); open: CPU cost (WS4.6), advisor, review, Tier 2 paths.
 - **Gate:** met for the default on one title and one display (owner); WS4.5 widens it.
-- [WS4.3][corpus] `mkvdovi --look <auto|l3|off|FILE>` for generated 8.1 RPUs, default `auto`,
-  with `--verify`, the resume fingerprint, a conversion record per file and the PROVENANCE
-  sentence. Gate: tests red on the parent; the A/B title's plan reproduced within 2 codes;
-  `--look off` keeps every RPU baseline byte-identical. Needs: WS4.1, WS4.2.
 - [WS4.4][desk] Look advisor outside the binaries: contact sheets, headless Claude, a look file.
   Gate: a missing or invalid file falls back to `auto` with a warning. Needs: WS4.3.
 - [WS4.5][owner][reassess] Weekly review of the conversion records and a second title's A/B.
   Gate: the owner's verdict, in the log. Needs: WS4.3.
+- [WS4.7][desk] Add `mkvdovi/src/look/**` to Tier 2 paths and `highRisk`. Gate: `panel-trigger`.
 - [WS4.6][gpu] Cut the CPU cost of the light level (WS4.2: analysis 23% slower). Gate: CPU
   fps within 5% of 0f170cc; parity; WS4.3's APL check holds. Before the next release.
 - **Decided 2026-12-08 (owner):** a pre-v9 sidecar re-analyses only when a run needs the light.
@@ -764,7 +763,7 @@ The detailed gap table and validation method live in
   would need a baseline-path convention and an update mode for PRs that change the RPU on purpose;
   it is not planned. The mkvdovi gate (E13.12-E13.17, E13.22, E17.1): fmt, clippy, tests, and
   `scripts/rpu-baseline.sh compare --require-identical-l1` against the `default/`, `mdfix/`,
-  `preset/` and `hdr10plus/` (no-flag) sets of `~/mkvdovi-work/rpu-baseline/p12-1-f4ce701/` (since
+  `preset/` and `hdr10plus/` sets (candidates with `-- --look off`) of `~/mkvdovi-work/rpu-baseline/p12-1-f4ce701/` (since
   P12.1; they equal `0.8.0/` except `mdfix/r5`, which P12.1 changed on purpose).
 - [E13.6][gpu][corpus] Split `run_native_analysis_pipeline` (455 lines, `pipeline/analyze.rs`) by
   phase. Gate: fmt, clippy (also `--features cuda`), tests; the L1 regression gate without

@@ -104,6 +104,7 @@ These tests print `Skipping` and return when their tools or media are missing. D
 - `mkvdovi/tests/inject_equivalence.rs` (E20.1 both `--dovi-inject` modes end to end) skips on the same tools and sibling analyzer as `rpu_count.rs`, and its HDR10+ case also without hdr10plus_tool.
 - `mkvdovi/tests/peak_estimator.rs` (WS1.7 `--peak-estimator` measures and re-analyzes) skips on the same tools and sibling analyzer as `rpu_count.rs`.
 - `mkvdovi/tests/mdfix_source_l6.rs` (P12.1 `--mdfix` mastering display from the source L6) skips on the same tools and sibling analyzer as `rpu_count.rs`.
+- `mkvdovi/tests/look.rs` (WS4.3 `--look`) skips on the same tools and sibling analyzer as `rpu_count.rs`. `pipeline::tests::hdr10plus_with_no_dynamic_metadata_keeps_the_looks_need_for_light_levels` skips without hdr10plus_tool.
 - `mkvdovi/tests/p8_record.rs` (P6.3 Profile 8 record check) skips on the same tools and sibling analyzer as `rpu_count.rs`.
 - The clip-based unit tests in `mkvdovi/src/metadata/tests.rs` (format detection, static metadata; `missing_clip_tools`) skip without ffmpeg with libx265 or, per test, mediainfo/ffprobe, mkvmerge and dovi_tool (Profile 8.1). `hdr10plus_clip_is_hdr10plus` also skips when libx265 writes no HDR10+ SEI (a build without HDR10_PLUS, for example Ubuntu's). `corpus_cuts_are_classified_like_their_manifests` runs only with `MKVDOVI_CORPUS_DIR` set.
 - `hdr_analyzer_mvp/tests/real_content_consistency.rs` skips without its media, and its reference-bias check without `HDR_ANALYZE_REFERENCE_CSV`/`HDR_ANALYZE_SHOTLIST`.

@@ -430,6 +430,7 @@ mod tests {
     use serde_json::json;
 
     use super::super::config::prepare_configuration;
+    use super::super::look::LookSetting;
     use super::super::measure::{Hdr10PlusMode, Measured};
     use super::*;
     use crate::cli::Args;
@@ -851,6 +852,17 @@ mod tests {
             sidecar: Option<L1Sidecar>,
             hdr10plus: &Value,
         ) -> (bool, Measured) {
+            self.configure_with_look(mode, sidecar, hdr10plus, &LookSetting::default())
+        }
+
+        /// [`ConfigRun::configure`] for a file that gets `look`.
+        fn configure_with_look(
+            &self,
+            mode: Hdr10PlusMode,
+            sidecar: Option<L1Sidecar>,
+            hdr10plus: &Value,
+            look: &LookSetting,
+        ) -> (bool, Measured) {
             let json_path = self.dir.path().join("hdr10plus.json");
             std::fs::write(&json_path, serde_json::to_vec(hdr10plus).unwrap()).unwrap();
             let input = self.dir.path().join("clip.mkv");
@@ -867,6 +879,7 @@ mod tests {
                 bl_source_file: input.clone(),
                 l1_sidecar: sidecar,
                 hdr10plus_mode: mode,
+                needs_light: false,
             };
             let args =
                 Args::try_parse_from(["mkvdovi", "--source-primaries", "2"]).expect("flags parse");
@@ -876,6 +889,7 @@ mod tests {
                 &args,
                 true,
                 None,
+                look,
                 &mut measured,
                 None,
                 None,
@@ -970,6 +984,36 @@ mod tests {
             assert_eq!(run.extra_json(), hybrid_config);
             assert_eq!(run.sealed(), [true, true, true]);
         }
+    }
+
+    #[test]
+    fn the_look_is_planned_on_the_hybrid_pieces_and_not_after_a_fallback() {
+        let l3 = LookSetting {
+            look: Some(crate::look::Look::L3),
+            explicit: false,
+            in_scope: true,
+        };
+        let run = ConfigRun::new();
+        let (configured, _) =
+            run.configure_with_look(IMPLICIT, Some(fixture_sidecar(0)), &good_hdr10plus(), &l3);
+        assert!(configured);
+        let extra: Value = serde_json::from_slice(&run.extra_json()).unwrap();
+        // One L3 per union piece (0-3, 4-5, 6-9).
+        let shots = extra["shots"].as_array().unwrap();
+        assert_eq!(shots.len(), 3);
+        for shot in shots {
+            let blocks = shot["metadata_blocks"].as_array().unwrap();
+            assert!(
+                blocks.iter().any(|block| block.get("Level3").is_some()),
+                "{shot}"
+            );
+        }
+        // After a fallback the L1 comes from the HDR10+ metadata: no shots, no look.
+        let (configured, measured) =
+            run.configure_with_look(IMPLICIT, Some(fixture_sidecar(0)), &long_hdr10plus(), &l3);
+        assert!(configured);
+        assert_on_the_metadata_path(&measured);
+        assert_eq!(run.extra_json(), metadata_config(&long_hdr10plus()));
     }
 
     #[test]

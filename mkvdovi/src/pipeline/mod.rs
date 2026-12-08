@@ -20,6 +20,7 @@ mod estimator;
 mod hdr10plus;
 mod hdr10plus_coverage;
 mod hybrid;
+mod look;
 mod manifest;
 mod mdfix_notice;
 mod measure;
@@ -180,11 +181,25 @@ pub fn convert_file(input_file: &str, args: &Args) -> Result<bool> {
     } else {
         (Hdr10PlusMode::Metadata, None)
     };
+    // The look (ROADMAP WS4.3) too: its token is part of the fingerprint, and an explicit look
+    // that this analyzer cannot measure for is refused before any temp work.
+    let look = match look::settle(args, detected_hdr_type, look::analyzer_records_light) {
+        Ok(look) => look,
+        Err(refusal) => {
+            progress::print_error(&refusal);
+            return Ok(false);
+        }
+    };
     let custom_composer = hlg_composer.filter(|&composer| composer != Composer::Preset);
 
     let fingerprint = resume::Fingerprint::for_input(
         input_path,
-        resume_settings(args, hlg_composer, hdr10plus_mode.is_hybrid()),
+        resume_settings(
+            args,
+            hlg_composer,
+            hdr10plus_mode.is_hybrid(),
+            look.resume_token().as_deref(),
+        ),
     )
     .ok();
     let (temp_dir, resuming) = settle_leftover_temp_dir(
@@ -260,6 +275,7 @@ pub fn convert_file(input_file: &str, args: &Args) -> Result<bool> {
         hlg_composer,
         detected_hdr_type,
         hdr10plus_mode,
+        look.needs_light(),
         hdr10plus_notice.as_deref(),
         detection.authored.as_ref(),
         &mut total_steps,
@@ -277,12 +293,16 @@ pub fn convert_file(input_file: &str, args: &Args) -> Result<bool> {
         "Preparing Dolby Vision configuration...",
     );
 
-    let Some(Configured { source_range }) = prepare_configuration(
+    let Some(Configured {
+        source_range,
+        look: applied_look,
+    }) = prepare_configuration(
         input_file,
         &temp_dir,
         args,
         resume_enabled,
         hlg_composer,
+        &look,
         &mut measured,
         detection.level5,
         detection.level6.as_ref(),
@@ -372,6 +392,7 @@ pub fn convert_file(input_file: &str, args: &Args) -> Result<bool> {
                     .as_ref()
                     .filter(|_| measured.hdr_type != HdrFormat::Hdr10Plus),
                 source_range,
+                look: look::expectation(&look, applied_look.as_ref(), &measured, args.cm_version),
             }),
         );
         if !ok {
@@ -379,6 +400,10 @@ pub fn convert_file(input_file: &str, args: &Args) -> Result<bool> {
             return Ok(false);
         }
         progress::print_info("Verification passed.");
+    }
+    // Before the temp dir and the source go: a record that fails to write only warns.
+    if let Some(applied) = &applied_look {
+        look::write_record(&output_file, applied);
     }
 
     finish_success(
@@ -417,7 +442,18 @@ pub fn convert_file(input_file: &str, args: &Args) -> Result<bool> {
 /// default fingerprint is the one earlier builds wrote. Both paths write the same `BL_RPU.hevc`,
 /// but the escape hatch must not reuse what the in-process injector wrote: a temp dir of the
 /// other path is discarded, and the injection runs again.
-fn resume_settings(args: &Args, hlg_composer: Option<Composer>, hdr10plus_hybrid: bool) -> String {
+///
+/// `look_token` ([`look::LookSetting::resume_token`], ` look=auto`, ` look=l3` or
+/// ` look=file:<hash>`) is appended when the file gets a look (ROADMAP WS4.3), settled from the
+/// request and the analyzer before this point: a later change of path (an HDR10+ input without
+/// dynamic metadata measured as HDR10) keeps it. `--look off` and inputs the look does not apply
+/// to keep the fingerprint earlier builds wrote, so their temp dirs resume.
+fn resume_settings(
+    args: &Args,
+    hlg_composer: Option<Composer>,
+    hdr10plus_hybrid: bool,
+    look_token: Option<&str>,
+) -> String {
     let mut settings = format!(
         "hwaccel={:?} analysis_quality={:?} optimizer={:?} boost={} boost_experimental={} cm={:?} content_type={:?} reference_mode={} source_primaries={:?} trim_targets={} peak_source={:?} mdfix={} legacy_madvr_l1={}",
         args.hwaccel,
@@ -449,6 +485,9 @@ fn resume_settings(args: &Args, hlg_composer: Option<Composer>, hdr10plus_hybrid
             " peak_estimator={}",
             args.peak_estimator.analyzer_name()
         ));
+    }
+    if let Some(token) = look_token {
+        settings.push_str(token);
     }
     settings
 }
