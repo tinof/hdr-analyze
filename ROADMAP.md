@@ -53,18 +53,19 @@ confirms the block instead of re-ranking unless something changed (its ready que
 `file:line`) on each examined item lets a later run re-check only what changed since that commit.
 Only IDs inside an owner-list entry's bold lead count as waiting for the owner.
 
-### Next up (checked 2026-12-07 at main@21fefee)
+### Next up (checked 2026-12-08 at main@0233705)
 <!-- roadmap-next: rev=7 scope=all config=926d049b55c4 probes=gpu:ok,corpus:ok,setsid:ok ready=aafabb1a53ad skip=P6.4,P12.2,WS1.6 -->
 
-Ranked on the WSL host (GPU and corpus present). The owner's Focus puts WS4 first, then P10.5;
-WS4 has no Priorities row, so the queue sorts it last and P6.4, P12.2 and WS1.6 are passed over.
+Ranked on the WSL host (GPU and corpus present). Focus puts WS4 first; WS4 has no Priorities row,
+so the queue sorts it last and P6.4, P12.2 and WS1.6 are passed over.
 
-1. **P10.5 Decide whether the measured L1 minimum reaches the RPU** (priority 3, Focus). Gate: the
+1. **WS4.6 Cut the CPU cost of the light level** (Focus, WS4). Gate: CPU fps within 5% of 0f170cc;
+   parity; WS4.3's APL check. Why: the 23% slowdown is in Unreleased and v0.10.0 waits for it.
+   Branch: `fix/ws4-6-light-cpu-cost`. Release: patch (ships in v0.10.0)
+2. **WS4.3 `mkvdovi --look`** (Focus, WS4). Gate: tests red on the parent; the A/B plan within 2
+   codes; `--look off` keeps the RPU baselines. Why: the look itself. Branch: `feat/ws4-3-look`. Release: minor
+3. **P10.5 Decide whether the measured L1 minimum reaches the RPU** (priority 3, Focus). Gate: the
    blinded C9 A/B of four cuts. Why: next in Focus after WS4. Branch: `feat/p10-5-l1-min-ab`. Release: none
-
-**Reassess:** new-defect (WS4.2, PR #183): WS4.6 cuts the 23% CPU cost before the next release.
-- Recheck before WS4.3: only `find_reusable_measurements` takes the light need; add it to
-  `load_fresh_sidecar` (`pipeline/config.rs:304`) and probe `l1-sidecar-luminance`.
 
 ### Waiting for the owner
 
@@ -99,7 +100,8 @@ tagged `Release: minor` merges.
 | Release | Content | Trigger / gate |
 |---|---|---|
 | none | E13.6–E13.21, E14.3–E14.6 (tests and the pre-PR gate only; order in E14) | No user-visible change |
-| next minor (v0.10.0) | Merged since v0.9.0: E8.1 (L1 sidecar v8) and E9.1 (they move the default `.bin`), E7.4, P6.3, E12.3, E20.1, WS1.7 (opt-in `--peak-estimator`) | MINOR by rule 1 (changed sidecar contract); cut now, no rc (owner, 2026-12-03) |
+| next minor (v0.10.0) | Merged since v0.9.0: E8.1 (L1 sidecar v8) and E9.1 (they move the default `.bin`), E7.4, P6.3, E12.3, E20.1, WS1.7 (opt-in `--peak-estimator`), WS4.2 (sidecar v9); WS4.6 before the cut | MINOR by rule 1 (changed sidecar contract); cut now, no rc (owner, 2026-12-03) |
+| a later minor | WS4.3 (`mkvdovi --look`, a new default) | MINOR |
 | a later minor | WS1.6 (default estimator change; the opt-in WS1.5 shipped in v0.9.0) | MINOR |
 | 1.0.0 | P8 playback verified on the LG OLED C9 (met 2026-10-13) and the WS6 `code / 1023` question answered (met 2026-10-29, WS6.6); a second device is not required (owner, 2026-10-17); sidecar schema and CLI unchanged for one minor cycle (the semantics-only sidecars v7 and v8 do not restart it: owner, 2026-11-18 and 2026-11-27); no open priority-1 defect | Owner decision |
 
@@ -492,6 +494,10 @@ The detailed gap table and validation method live in
 - [WS4.6][gpu] Cut the CPU cost of the light level (WS4.2: analysis 23% slower). Gate: CPU
   fps within 5% of 0f170cc; parity; WS4.3's APL check holds. Before the next release.
 - **Decided 2026-12-08 (owner):** a pre-v9 sidecar re-analyses only when a run needs the light.
+- **Checked 2026-12-08 @0233705:** for WS4.3, `load_fresh_sidecar` builds its expectation without
+  `with_luminance` (`mkvdovi/src/pipeline/config.rs:304`); only `find_reusable_measurements`
+  (`pipeline/measure.rs:690`) and `pipeline/hybrid.rs:728` take it. Add it there and probe
+  `l1-sidecar-luminance` (`hdr_analyzer_mvp/src/cli.rs:58`).
 
 ### WS5: CM metadata XML export
 
