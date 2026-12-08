@@ -906,6 +906,7 @@ mod tests {
                 &none,
                 None,
                 false,
+                false,
                 &mut measurements_file,
                 &mut l1_sidecar,
             )

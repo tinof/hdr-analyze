@@ -236,7 +236,7 @@ pub(super) fn apply(
         .map(|&start| hdr10plus_peak_nits(&scene_info[start as usize], peak_source))
         .collect();
     let frames = sidecar.frames.as_ref().ok_or("no per-frame values")?;
-    let (pieces, report) = build_pieces(
+    let (mut pieces, report) = build_pieces(
         &sidecar.scenes,
         &frames.avg_max_rgb_pq_12bit,
         &frames.min_pq_12bit,
@@ -245,6 +245,9 @@ pub(super) fn apply(
         &starts,
         &peaks,
     );
+    for piece in &mut pieces {
+        piece.mean_luminance_nits = piece_luminance(piece, &frames.luminance_nits);
+    }
     sidecar.scenes = pieces;
     Ok((sidecar, report))
 }
@@ -377,9 +380,18 @@ pub(super) fn build_pieces(
             avg_luma_pq_12bit: 0,
             avg_max_rgb_pq_12bit: piece_avg,
             max_pq_12bit: max,
+            // `apply` fills it in from the frame light levels (sidecar v9).
+            mean_luminance_nits: None,
         });
     }
     (pieces, report)
+}
+
+/// A piece's light level (sidecar v9): the mean of its frames' light levels, `None` when the
+/// sidecar has none for its frames (before v9, or HLG).
+fn piece_luminance(piece: &L1SidecarScene, luminance_nits: &[f64]) -> Option<f64> {
+    let frames = luminance_nits.get(piece.start as usize..=piece.end as usize)?;
+    Some(frames.iter().sum::<f64>() / frames.len() as f64)
 }
 
 /// The 12-bit PQ code `dovi_tool generate --hdr10plus-json` writes for an HDR10+ peak (whole
@@ -435,6 +447,7 @@ mod tests {
             avg_luma_pq_12bit: 0,
             avg_max_rgb_pq_12bit: 0,
             max_pq_12bit: max,
+            mean_luminance_nits: None,
         }
     }
 
@@ -664,6 +677,7 @@ mod tests {
                 min_pq_12bit: MIN.to_vec(),
                 avg_max_rgb_pq_12bit: AVG.to_vec(),
                 max_pq_12bit: MAX.to_vec(),
+                luminance_nits: Vec::new(),
             }),
             peak_domain: Some("max-rgb".into()),
             peak_estimator: Some("max".into()),
@@ -699,6 +713,48 @@ mod tests {
         .unwrap();
         assert_eq!(maxima(&hybrid.scenes), [2310, 2500, 2600]);
         assert_eq!(report.fallbacks.len(), 3);
+    }
+
+    #[test]
+    fn a_v9_hybrid_carries_each_piece_light_level() {
+        const LIGHT: [f64; 10] = [1.0, 2.0, 3.0, 4.0, 10.0, 20.0, 5.0, 5.0, 6.0, 8.0];
+        let mut sidecar = fixture_sidecar(0);
+        sidecar.version = 9;
+        // The analyzer's scenes [0-5] and [6-9]: 40 / 6 and 24 / 4 nits.
+        for (scene, nits) in sidecar.scenes.iter_mut().zip([40.0 / 6.0, 6.0]) {
+            scene.mean_luminance_nits = Some(nits);
+        }
+        sidecar.frames.as_mut().unwrap().luminance_nits = LIGHT.to_vec();
+        let needs_light = SidecarExpectation::default().with_luminance(true);
+        assert!(validate_l1_sidecar(&sidecar, &needs_light).is_ok());
+
+        let (hybrid, _) = apply(
+            sidecar,
+            &metadata(&[0, 4], 10, 10_000),
+            PeakSource::Histogram,
+        )
+        .unwrap();
+        assert_eq!(spans(&hybrid.scenes), [(0, 3), (4, 5), (6, 9)]);
+        let light: Vec<_> = hybrid
+            .scenes
+            .iter()
+            .map(|piece| piece.mean_luminance_nits)
+            .collect();
+        // (1 + 2 + 3 + 4) / 4, (10 + 20) / 2 and (5 + 5 + 6 + 8) / 4.
+        assert_eq!(light, [Some(2.5), Some(15.0), Some(6.0)]);
+        assert!(validate_l1_sidecar(&hybrid, &needs_light).is_ok());
+
+        // Before v9 the pieces have none.
+        let (older, _) = apply(
+            fixture_sidecar(0),
+            &metadata(&[0, 4], 10, 10_000),
+            PeakSource::Histogram,
+        )
+        .unwrap();
+        assert!(older
+            .scenes
+            .iter()
+            .all(|piece| piece.mean_luminance_nits.is_none()));
     }
 
     #[test]

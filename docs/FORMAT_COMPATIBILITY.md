@@ -196,7 +196,7 @@ the analyzer copies the NVDEC P010 frames into its analysis frames with each sam
 6; up to version 6 it converted them with swscale, which moved the codes. A version 6 or older
 sidecar does not record which decoder ran.
 
-Version 8 (current) changes no field. From it on, the analyzer reads a luminance histogram bin at
+Version 8 changes no field. From it on, the analyzer reads a luminance histogram bin at
 the PQ of its centre, with the bin edges the writer used. Up to version 7 it read bin `b` as PQ
 `b / 255`, so 1000 nits read as about 305. With `peak_source` `histogram99` or `histogram999` the
 frame peaks now read up to about three times higher. They never exceed the frame's direct maximum.
@@ -206,7 +206,19 @@ The default `max` peak source gives the same L1 as version 7.
 `histogram99` or `histogram999`. It reuses a sidecar without `peak_source` (before version 6) with
 an advisory that its peaks may read low.
 
-`mkvdovi` accepts versions 1–8. When it decodes with NVDEC (`--hwaccel cuda`, which `auto` becomes on
+Version 9 (current) adds each frame's mean light level for PQ input. `frames.luminance_nits` holds
+one value per analyzed frame. Each value is the mean linear-light BT.2020 luminance over the crop:
+0.2627 R + 0.6780 G + 0.0593 B, each component through the ST 2084 EOTF. Values are in nits,
+rounded to 0.001. Each scene's `mean_luminance_nits` is the mean of its frames' unrounded values,
+rounded the same way. HLG sidecars carry neither key. The other fields, the `.bin` and the L1
+values are unchanged. CPU and CUDA analysis write identical values.
+
+From version 9, `mkvdovi` rejects a PQ sidecar that lacks a scene or frame light level, or holds one
+outside 0 to 10000 nits. A run that needs the light level re-analyzes an older sidecar with a
+warning, and refuses an HLG one. No conversion needs it yet, so older sidecars stay reusable. In
+the HDR10+ hybrid, each piece takes the mean of its frames' light levels.
+
+`mkvdovi` accepts versions 1–9. When it decodes with NVDEC (`--hwaccel cuda`, which `auto` becomes on
 an NVIDIA host), it analyzes again instead of reusing a version 6 or older sidecar with
 `analysis.gpu: false` at downscale 1, in a conversion and in `mkvdovi manifest`. GPU analysis,
 downscale 2 and a sidecar without `analysis` (version 1) stay reusable, and with `--hwaccel none`

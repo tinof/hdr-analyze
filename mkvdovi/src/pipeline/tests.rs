@@ -1498,6 +1498,7 @@ fn find_reusable_measurements_without_candidates_loads_nothing() {
         &args,
         None,
         false,
+        false,
         &mut measurements_file,
         &mut l1_sidecar,
     ));
@@ -1589,8 +1590,43 @@ fn under_hwaccel_cuda_cpu_measurements_before_sidecar_v7_are_re_analyzed() {
     assert_eq!(reuse_measurements(&input, &cuda, false), (true, true, true));
 }
 
+#[test]
+fn measurements_before_sidecar_v9_are_re_analyzed_when_luminance_is_needed() {
+    let dir = tempfile::tempdir().unwrap();
+    let input = dir.path().join("in.mkv");
+    fs::write(&input, b"src").unwrap();
+    let measurements = dir.path().join("in_measurements.bin");
+    fs::write(&measurements, b"bin").unwrap();
+    let sidecar_path = metadata::l1_sidecar_path(&measurements);
+    let args = Args::try_parse_from(["mkvdovi", "--analysis-quality", "accurate"]).unwrap();
+
+    // A v8 sidecar has no light levels: reused unless the run needs them, plain or hybrid.
+    fs::write(&sidecar_path, hybrid_sidecar(8, 1).to_string()).unwrap();
+    for hybrid in [false, true] {
+        assert_eq!(
+            reuse_measurements_needing(&input, &args, hybrid, false),
+            (true, true, true),
+            "hybrid={hybrid}"
+        );
+        assert_eq!(
+            reuse_measurements_needing(&input, &args, hybrid, true),
+            (false, false, false),
+            "hybrid={hybrid}"
+        );
+    }
+    // A v9 sidecar carries them and is reused either way.
+    fs::write(&sidecar_path, hybrid_sidecar(9, 1).to_string()).unwrap();
+    for (hybrid, needs_luminance) in [(false, false), (false, true), (true, true)] {
+        assert_eq!(
+            reuse_measurements_needing(&input, &args, hybrid, needs_luminance),
+            (true, true, true),
+            "hybrid={hybrid} needs_luminance={needs_luminance}"
+        );
+    }
+}
+
 /// A sidecar for a 4-frame `in.mkv`. From version 6 on it records the per-frame peak and the
-/// analyzer's peak source, as the analyzer writes them.
+/// analyzer's peak source, and from version 9 on the light levels, as the analyzer writes them.
 fn hybrid_sidecar(version: u32, sample_rate: u32) -> serde_json::Value {
     let mut sidecar = json!({
         "version": version,
@@ -1607,12 +1643,26 @@ fn hybrid_sidecar(version: u32, sample_rate: u32) -> serde_json::Value {
         sidecar["peak_source"] = json!("max");
         sidecar["frames"]["max_pq_12bit"] = json!([2400, 2300, 2200, 2100]);
     }
+    if version >= 9 {
+        sidecar["scenes"][0]["mean_luminance_nits"] = json!(30.25);
+        sidecar["frames"]["luminance_nits"] = json!([30.0, 31.0, 30.0, 30.0]);
+    }
     sidecar
 }
 
 /// What `find_reusable_measurements` makes of the measurements next to `input`: whether it
 /// reused them, and whether it filled in the file and the sidecar.
 fn reuse_measurements(input: &Path, args: &Args, hybrid: bool) -> (bool, bool, bool) {
+    reuse_measurements_needing(input, args, hybrid, false)
+}
+
+/// [`reuse_measurements`] for a run that may need the scene light levels.
+fn reuse_measurements_needing(
+    input: &Path,
+    args: &Args,
+    hybrid: bool,
+    needs_luminance: bool,
+) -> (bool, bool, bool) {
     let (mut measurements_file, mut l1_sidecar) = (None, None);
     let reused = find_reusable_measurements(
         input,
@@ -1620,6 +1670,7 @@ fn reuse_measurements(input: &Path, args: &Args, hybrid: bool) -> (bool, bool, b
         args,
         None,
         hybrid,
+        needs_luminance,
         &mut measurements_file,
         &mut l1_sidecar,
     );

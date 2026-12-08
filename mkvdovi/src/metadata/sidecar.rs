@@ -3,6 +3,7 @@ use serde::Deserialize;
 use std::fs::{self, File};
 use std::path::{Path, PathBuf};
 
+use super::luminance::{check_luminance_need, check_luminance_values};
 use crate::rpu_check::Level5Offsets;
 
 /// Existing measurements files for `input_file`, most specific first. The analyzer's own output
@@ -62,7 +63,8 @@ pub fn find_details_file(input_file: &Path) -> Option<PathBuf> {
 /// picture count and the undecodable leading pictures before the first measured frame, and
 /// version 6 adds a per-frame peak and the analyzer's applied peak source. Version 7 changes no
 /// field: its CPU analysis at downscale 1 reads NVDEC frames unconverted
-/// ([`L1_SIDECAR_EXACT_DECODE_VERSION`]).
+/// ([`L1_SIDECAR_EXACT_DECODE_VERSION`]). Version 9 adds the PQ light levels
+/// ([`L1_SIDECAR_LUMINANCE_VERSION`]).
 #[derive(Debug, Default, Deserialize)]
 pub struct L1Sidecar {
     pub version: u32,
@@ -145,7 +147,12 @@ pub struct L1SidecarAnalysis {
 }
 
 /// Newest sidecar version this build reads.
-pub const L1_SIDECAR_MAX_VERSION: u32 = 8;
+pub const L1_SIDECAR_MAX_VERSION: u32 = 9;
+
+/// From this version on a PQ sidecar (any mapping outside the Dolby Vision 8.4 family) carries
+/// each scene's `mean_luminance_nits` and each frame's `frames.luminance_nits`: the mean
+/// linear-light BT.2020 luminance of the analyzed pixels, in nits. HLG sidecars have neither.
+pub const L1_SIDECAR_LUMINANCE_VERSION: u32 = 9;
 
 /// From this version on, CPU analysis of a 10-bit 4:2:0 source at downscale 1 reads the decoder's
 /// codes unconverted on every decode route. Before it, the analyzer converted NVDEC frames with
@@ -217,6 +224,9 @@ pub struct L1SidecarFrames {
     /// Only the HDR10+ hybrid mode reads them, and it checks their length itself.
     #[serde(default)]
     pub max_pq_12bit: Vec<u16>,
+    /// Frame light levels in nits (version 9+, PQ only); [`validate_l1_sidecar`] checks them.
+    #[serde(default)]
+    pub luminance_nits: Vec<f64>,
 }
 
 impl L1Sidecar {
@@ -366,6 +376,12 @@ pub enum SidecarError {
     InexactNvdecRoute(u32),
     #[error("L1 sidecar v{version} follows the {peak_source} peak source, which before v8 read its histogram bins low (re-analysis required)")]
     StaleHistogramPeaks { version: u32, peak_source: String },
+    #[error(
+        "L1 sidecar v{0} records no mean light level, which this run needs (re-analysis required)"
+    )]
+    NoLuminance(u32),
+    #[error("L1 sidecar measures an HLG input, for which the analyzer records no mean light level, and this run needs one")]
+    HlgLuminance,
 }
 
 /// What the caller knows about the input the sidecar must describe. Leave fields `None` for a
@@ -385,6 +401,9 @@ pub struct SidecarExpectation {
     /// inexact NVDEC conversion, so it is rejected. GPU analysis, a downscale above 1 and a
     /// sidecar without `analysis` (version 1) pass.
     pub nvdec_route: bool,
+    /// True when this run needs the scene light levels: a sidecar older than
+    /// [`L1_SIDECAR_LUMINANCE_VERSION`] is rejected, and an HLG one (which never has them) too.
+    pub luminance: bool,
 }
 
 impl SidecarExpectation {
@@ -398,6 +417,7 @@ impl SidecarExpectation {
             frames,
             hlg_composer: None,
             nvdec_route: false,
+            luminance: false,
         }
     }
 
@@ -413,6 +433,12 @@ impl SidecarExpectation {
         self.nvdec_route = nvdec_route;
         self
     }
+
+    /// Set whether this run needs the scene light levels (see [`SidecarExpectation::luminance`]).
+    pub fn with_luminance(mut self, luminance: bool) -> Self {
+        self.luminance = luminance;
+        self
+    }
 }
 
 #[derive(Debug, Deserialize)]
@@ -426,6 +452,9 @@ pub struct L1SidecarScene {
     pub avg_luma_pq_12bit: u16,
     pub avg_max_rgb_pq_12bit: u16,
     pub max_pq_12bit: u16,
+    /// Mean of the scene's frame light levels in nits (version 9+, PQ only).
+    #[serde(default)]
+    pub mean_luminance_nits: Option<f64>,
 }
 
 /// Path of the L1 sidecar written next to a madVR measurements file.
@@ -531,6 +560,7 @@ pub fn validate_l1_sidecar(
     check_luminance_mapping(sidecar, expect.hlg_composer)?;
     check_decode_route(sidecar, expect.nvdec_route)?;
     check_histogram_peaks(sidecar)?;
+    check_luminance_need(sidecar, expect.luminance)?;
     let invalid = |reason: String| Err(SidecarError::Invalid(reason));
     let Some(first) = sidecar.scenes.first() else {
         return invalid("no scenes".into());
@@ -573,6 +603,7 @@ pub fn validate_l1_sidecar(
             ));
         }
     }
+    check_luminance_values(sidecar, covered)?;
     let accounted = sidecar.version >= L1_SIDECAR_STREAM_FRAMES_VERSION;
     if accounted {
         let source = sidecar.source.as_ref();

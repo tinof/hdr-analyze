@@ -14,7 +14,9 @@
 //   [0] sum of luma PQ, fixed point * 2^32
 //   [1] sum of max-RGB PQ, fixed point * 2^32
 //   [2] analyzed pixel count
-// u32 words from DIFF_WORD (SUMS_WORD + 6), filled only when grain_stats is set:
+//   [3] PQ path only (0 for HLG): sum of linear-light luminance, fixed point * 2^32
+//       (`pixel_light`, frame/light.rs)
+// u32 words from DIFF_WORD (SUMS_WORD + 8), filled only when grain_stats is set:
 //   [band * DIFF_BINS + diff]  cross-quad difference histogram of the grain-robust peak
 //                              estimator, DIFF_BANDS x DIFF_BINS counts (see frame.rs)
 //
@@ -49,9 +51,9 @@
 #define DIFF_BANDS 16
 #define DIFF_BINS 64
 #define DIFF_WORDS (DIFF_BANDS * DIFF_BINS)
-#define DIFF_WORD (SUMS_WORD + 6)
+#define DIFF_WORD (SUMS_WORD + 8)
 // gpu.rs reads the same layout (DIFF_WORD, RESULT_WORDS).
-static_assert(SUMS_WORD == 4386 && DIFF_WORD == 4392 && DIFF_WORD + DIFF_WORDS == 5416,
+static_assert(SUMS_WORD == 4386 && DIFF_WORD == 4394 && DIFF_WORD + DIFF_WORDS == 5418,
     "result buffer layout differs from gpu.rs");
 // 2^32 as f32. x * 2^32 is an exact exponent shift for finite x in [0, 1], so truncating
 // it with __float2ull_rz equals the former (unsigned long long)((double)x * 2^32).
@@ -306,6 +308,9 @@ struct Sample {
     unsigned int cr_code;
     float luma_pq;
     float rgb_peak_pq;
+    // PQ path: linear-light luminance / 10000 nits (`pixel_light`); 0 for HLG and when
+    // load_sample gets no EOTF table.
+    float light;
     int pq_bin;
 };
 
@@ -327,11 +332,40 @@ __device__ __forceinline__ void pq_rgb(
         0.6780f);
 }
 
+// ST 2084 EOTF, normalized PQ signal to linear light / 10000 nits, by linear interpolation in
+// the table frame/reduced_set.rs uploads (PQ_EOTF_LUT, EOTF_LUT_INTERVALS + 1 entries); mirrors
+// reduced_set.rs `eotf`.
+#define EOTF_LUT_INTERVALS 4096
+
+__device__ __forceinline__ float pq_eotf(const float* lut, float signal) {
+    const float position = __fmul_rn(signal, (float)EOTF_LUT_INTERVALS);
+    int index = (int)position;
+    if (index > EOTF_LUT_INTERVALS - 1) {
+        index = EOTF_LUT_INTERVALS - 1;
+    }
+    const float fraction = __fsub_rn(position, (float)index);
+    return __fadd_rn(lut[index], __fmul_rn(fraction, __fsub_rn(lut[index + 1], lut[index])));
+}
+
+// Linear-light BT.2020 luminance / 10000 nits of one pixel's PQ R'G'B', each component clamped
+// to [0, 1] before the EOTF; mirrors frame/light.rs `pixel_light` operation for operation.
+__device__ __forceinline__ float pixel_light(
+    const float* eotf_lut, float red, float green, float blue
+) {
+    const float r = pq_eotf(eotf_lut, fminf(fmaxf(red, 0.0f), 1.0f));
+    const float g = pq_eotf(eotf_lut, fminf(fmaxf(green, 0.0f), 1.0f));
+    const float b = pq_eotf(eotf_lut, fminf(fmaxf(blue, 0.0f), 1.0f));
+    return __fadd_rn(__fadd_rn(__fmul_rn(0.2627f, r), __fmul_rn(0.6780f, g)),
+        __fmul_rn(0.0593f, b));
+}
+
+// eotf_lut may be NULL (the grain statistics' neighbour sample): then no light is computed.
 __device__ __forceinline__ Sample load_sample(
     const unsigned char* y_plane,
     const unsigned char* u_plane,
     const unsigned char* v_plane,
     const float* transfer_lut,
+    const float* eotf_lut,
     const float* dovi_params,
     const Composed composed,
     int x,
@@ -360,6 +394,7 @@ __device__ __forceinline__ Sample load_sample(
             composed.rect_width, composed.chroma_width, composed.chroma_height,
             composed.centred, x, y);
         sample.rgb_peak_pq = dovi84_max_rgb_composed(dovi_params, sample.code, cb, cr);
+        sample.light = 0.0f;
     } else {
         // Same non-constant-luminance approximation as the CPU path (frame.rs).
         float red;
@@ -368,6 +403,7 @@ __device__ __forceinline__ Sample load_sample(
         pq_rgb(sample.code, sample.cb_code, sample.cr_code, &red, &green, &blue);
         const float peak = fmaxf(red, fmaxf(green, blue));
         sample.rgb_peak_pq = fminf(fmaxf(peak, 0.0f), 1.0f);
+        sample.light = eotf_lut ? pixel_light(eotf_lut, red, green, blue) : 0.0f;
     }
 
     const float peak_pq = peak_is_max_rgb ? sample.rgb_peak_pq : sample.luma_pq;
@@ -387,6 +423,7 @@ extern "C" __global__ void analyze_frame(
     const unsigned char* u_plane,
     const unsigned char* v_plane,
     const float* transfer_lut,
+    const float* eotf_lut,
     const unsigned short* luminance_bin_lut,
     const unsigned char* hue_lut,
     const float* dovi_params,
@@ -423,6 +460,7 @@ extern "C" __global__ void analyze_frame(
     __shared__ unsigned int s_diff[DIFF_WORDS];
     __shared__ unsigned long long s_sum_luma;
     __shared__ unsigned long long s_sum_rgb;
+    __shared__ unsigned long long s_sum_light;
     __shared__ unsigned int s_count;
     __shared__ unsigned int s_max_luma;
     __shared__ unsigned int s_max_rgb;
@@ -442,6 +480,7 @@ extern "C" __global__ void analyze_frame(
     if (threadIdx.x == 0) {
         s_sum_luma = 0ull;
         s_sum_rgb = 0ull;
+        s_sum_light = 0ull;
         s_count = 0u;
         s_max_luma = 0u;
         s_max_rgb = 0u;
@@ -453,6 +492,7 @@ extern "C" __global__ void analyze_frame(
     // flush run a few hundred times per frame instead of once per 256 samples.
     unsigned long long t_sum_luma = 0ull;
     unsigned long long t_sum_rgb = 0ull;
+    unsigned long long t_sum_light = 0ull;
     unsigned int t_count = 0u;
     unsigned int t_max_luma = 0u;
     unsigned int t_max_rgb = 0u;
@@ -470,7 +510,7 @@ extern "C" __global__ void analyze_frame(
 
         if (x < crop_x + crop_width && y < crop_y + crop_height && x < width && y < height) {
             const Sample sample = load_sample(
-                y_plane, u_plane, v_plane, transfer_lut, dovi_params, composed, x, y,
+                y_plane, u_plane, v_plane, transfer_lut, eotf_lut, dovi_params, composed, x, y,
                 y_stride, u_stride, v_stride, layout, dovi84_rgb, peak_is_max_rgb);
             const unsigned int code = sample.code;
             const unsigned int cb_code = sample.cb_code;
@@ -504,7 +544,7 @@ extern "C" __global__ void analyze_frame(
                         ? previous_column
                         : crop_x + previous_column * sample_stride;
                     const Sample previous = load_sample(
-                        y_plane, u_plane, v_plane, transfer_lut, dovi_params, composed,
+                        y_plane, u_plane, v_plane, transfer_lut, nullptr, dovi_params, composed,
                         previous_x, y,
                         y_stride, u_stride, v_stride, layout, dovi84_rgb, peak_is_max_rgb);
                     const int brighter = max(sample.pq_bin, previous.pq_bin);
@@ -516,6 +556,7 @@ extern "C" __global__ void analyze_frame(
 
             t_sum_luma += fixed_point(luma_pq);
             t_sum_rgb += fixed_point(rgb_peak_pq);
+            t_sum_light += fixed_point(sample.light);
             t_count += 1u;
 
             // One hue sample per chroma sample (only the even-even pixel of each quad).
@@ -534,12 +575,14 @@ extern "C" __global__ void analyze_frame(
     // each warp take part in the shuffles; lanes without samples contribute zeros.
     t_sum_luma = warp_sum_u64(t_sum_luma);
     t_sum_rgb = warp_sum_u64(t_sum_rgb);
+    t_sum_light = warp_sum_u64(t_sum_light);
     t_count = warp_sum_u32(t_count);
     t_max_luma = warp_max_u32(t_max_luma);
     t_max_rgb = warp_max_u32(t_max_rgb);
     if ((threadIdx.x & 31) == 0 && t_count != 0) {
         atomicAdd(&s_sum_luma, t_sum_luma);
         atomicAdd(&s_sum_rgb, t_sum_rgb);
+        atomicAdd(&s_sum_light, t_sum_light);
         atomicAdd(&s_count, t_count);
         atomicMax(&s_max_luma, t_max_luma);
         atomicMax(&s_max_rgb, t_max_rgb);
@@ -574,6 +617,7 @@ extern "C" __global__ void analyze_frame(
             atomicAdd(&sums[0], s_sum_luma);
             atomicAdd(&sums[1], s_sum_rgb);
             atomicAdd(&sums[2], (unsigned long long)s_count);
+            atomicAdd(&sums[3], s_sum_light);
         }
         atomicMax(&results[MAX_LUMA_WORD], s_max_luma);
         atomicMax(&results[MAX_RGB_WORD], s_max_rgb);
@@ -590,18 +634,6 @@ extern "C" __global__ void analyze_frame(
 //       cleared word gives the minimum; 0 means no block
 // All values are non-negative, so their bit patterns order like the floats and the maxima
 // are order-independent.
-#define EOTF_LUT_INTERVALS 4096
-
-__device__ __forceinline__ float pq_eotf(const float* lut, float signal) {
-    const float position = __fmul_rn(signal, (float)EOTF_LUT_INTERVALS);
-    int index = (int)position;
-    if (index > EOTF_LUT_INTERVALS - 1) {
-        index = EOTF_LUT_INTERVALS - 1;
-    }
-    const float fraction = __fsub_rn(position, (float)index);
-    return __fadd_rn(lut[index], __fmul_rn(fraction, __fsub_rn(lut[index + 1], lut[index])));
-}
-
 extern "C" __global__ void reduced_set_extrema(
     const unsigned char* y_plane,
     const unsigned char* u_plane,

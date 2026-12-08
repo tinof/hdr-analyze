@@ -254,10 +254,10 @@ The field-by-field schema per version is in FORMAT_COMPATIBILITY.md ("L1 measure
 This section covers the code on each side.
 
 - The analyzer writes per-scene L1 stats to `<measurements>.l1.json`
-  (`hdr_analyzer_mvp/src/l1_sidecar.rs`, currently `version: 8`); mkvdovi reads it through
+  (`hdr_analyzer_mvp/src/l1_sidecar.rs`, currently `version: 9`); mkvdovi reads it through
   `metadata::load_l1_sidecar` for source-honest per-scene L1. Version 2's full-resolution `crop`
   becomes mkvdovi's L5 offsets.
-- **Versions accepted:** mkvdovi and `tools/l1_diff` accept 1–8 (`metadata::L1_SIDECAR_MAX_VERSION`).
+- **Versions accepted:** mkvdovi and `tools/l1_diff` accept 1–9 (`metadata::L1_SIDECAR_MAX_VERSION`).
   mkvdovi reuses a pre-v4 sidecar with an advisory about smoothed averages, and a pre-v5 sidecar
   only on an exact MediaInfo frame count. A missing, invalid or unknown-version sidecar produces a
   visible warning and re-analysis, never a silent fallback. A schema change must bump the version
@@ -293,6 +293,15 @@ This section covers the code on each side.
   (`metadata::L1_SIDECAR_BIN_EDGES_VERSION`). `--legacy-madvr-l1` reuses the `.bin` unvalidated,
   so `measure::legacy_targets_notice` only warns when the sidecar beside it is missing, unreadable
   or older than v8: its optimizer targets came from the old reading.
+- **Light levels (v9, PQ only):** `frames.luminance_nits` and `scenes[].mean_luminance_nits`
+  (`metadata::L1_SIDECAR_LUMINANCE_VERSION`). `metadata/luminance.rs` holds both checks.
+  `check_luminance_values` rejects a v9 PQ sidecar with a missing or out-of-range value (0 to
+  10000 nits). `SidecarExpectation::luminance` (`with_luminance`) marks a run that needs the light
+  level. Such a run re-analyzes an older sidecar (`SidecarError::NoLuminance`) and refuses an HLG
+  one (`SidecarError::HlgLuminance`). `measure::find_reusable_measurements` passes
+  `needs_luminance`; every caller passes false for now. `hybrid::apply` gives each piece the mean
+  of its frames' light levels (`piece_luminance`). The analyzer's `--help` names the capability
+  `l1-sidecar-luminance`.
 - **Stream frames (v5):** an open-GOP cut at a CRA starts with RASL pictures that no decoder
   outputs, but the injection (`dovi_tool inject-rpu`, and its in-process port) maps RPU `n` to
   presentation picture `n`, and those pictures come first. The analyzer counts them from the packets' NAL types (`leading_pictures.rs`) and fails

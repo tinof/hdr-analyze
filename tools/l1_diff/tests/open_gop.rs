@@ -77,7 +77,7 @@ fn write_run(dir: &Path, version: u32, source: serde_json::Value) -> PathBuf {
     };
     let bin = dir.join("ours.bin");
     fs::write(&bin, measurements.write_measurements().unwrap()).unwrap();
-    let sidecar = json!({
+    let mut sidecar = json!({
         "version": version,
         "min_percentile": 0.01,
         "source": source,
@@ -87,6 +87,10 @@ fn write_run(dir: &Path, version: u32, source: serde_json::Value) -> PathBuf {
             "avg_max_rgb_pq_12bit": (0..DECODED).map(avg_code).collect::<Vec<_>>(),
         },
     });
+    // Version 9 adds the PQ light levels, which l1_diff reads past.
+    if version >= 9 {
+        sidecar["frames"]["luminance_nits"] = json!(vec![12.5; DECODED]);
+    }
     fs::write(dir.join("ours.bin.l1.json"), sidecar.to_string()).unwrap();
     bin
 }
@@ -421,22 +425,22 @@ fn an_older_sidecar_with_a_stream_reference_gets_the_hint() {
 }
 
 #[test]
-fn sidecar_versions_6_to_8_are_read_and_a_newer_one_is_refused() {
+fn sidecar_versions_6_to_9_are_read_and_a_newer_one_is_refused() {
     let dir = scratch("versions");
     let reference = dir.join("reference.csv");
     write_reference(&reference, 0..STREAM, stream_to_ours);
 
-    for version in [6, 7, 8] {
+    for version in [6, 7, 8, 9] {
         let bin = write_run(&dir, version, v5_source(STREAM, LEADING));
         let output = l1_diff(&["--ours", p(&bin), "--reference", p(&reference)]);
         assert!(output.status.success(), "v{version}: {}", text(&output));
     }
 
-    let bin = write_run(&dir, 9, v5_source(STREAM, LEADING));
+    let bin = write_run(&dir, 10, v5_source(STREAM, LEADING));
     let output = l1_diff(&["--ours", p(&bin), "--reference", p(&reference)]);
     assert!(!output.status.success());
     assert!(
-        text(&output).contains("unsupported L1 sidecar version 9"),
+        text(&output).contains("unsupported L1 sidecar version 10"),
         "{}",
         text(&output)
     );

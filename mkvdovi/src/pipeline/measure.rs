@@ -454,6 +454,7 @@ fn measure_hdr10plus_hybrid(
         args,
         None,
         true,
+        false,
         &mut measured.measurements_file,
         &mut measured.l1_sidecar,
     );
@@ -625,6 +626,7 @@ fn reuse_or_analyze(
         args,
         hlg_composer,
         false,
+        false,
         &mut measured.measurements_file,
         &mut measured.l1_sidecar,
     );
@@ -657,14 +659,15 @@ fn reuse_or_analyze(
 }
 
 /// Tries every existing measurements candidate in turn and keeps the first whose L1 sidecar is
-/// valid for this input (and, with `hybrid`, for the HDR10+ hybrid L1). Returns true when one
-/// is reused.
+/// valid for this input (and, with `hybrid`, for the HDR10+ hybrid L1; with `needs_luminance`,
+/// carries the scene light levels of sidecar v9). Returns true when one is reused.
 pub(super) fn find_reusable_measurements(
     input_path: &Path,
     input_file: &str,
     args: &Args,
     hlg_composer: Option<Composer>,
     hybrid: bool,
+    needs_luminance: bool,
     measurements_file: &mut Option<PathBuf>,
     l1_sidecar: &mut Option<metadata::L1Sidecar>,
 ) -> bool {
@@ -683,7 +686,8 @@ pub(super) fn find_reusable_measurements(
             metadata::get_frame_count(input_file),
         )
         .with_hlg_composer(hlg_composer)
-        .with_nvdec_route(args.hwaccel == HwAccel::Cuda);
+        .with_nvdec_route(args.hwaccel == HwAccel::Cuda)
+        .with_luminance(needs_luminance);
         let mut reused = false;
         for existing in candidates {
             match metadata::load_l1_sidecar(&existing, &expect) {

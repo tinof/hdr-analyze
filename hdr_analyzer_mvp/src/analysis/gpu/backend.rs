@@ -89,8 +89,9 @@ pub struct GpuAnalyzer {
     stream: Arc<CudaStream>,
     kernel: CudaFunction,
     compose_kernel: CudaFunction,
-    /// `--peak-estimator st2094-10`: `reduced_set_extrema`, its EOTF table and its two result
-    /// words (kernels.cu), cleared before every launch.
+    /// `--peak-estimator st2094-10`: `reduced_set_extrema`, its EOTF table (which
+    /// `analyze_frame` reads for the PQ light level too) and its two result words (kernels.cu),
+    /// cleared before every launch.
     reduced_set_kernel: CudaFunction,
     eotf_lut: CudaSlice<f32>,
     extrema: CudaSlice<u32>,
@@ -611,6 +612,7 @@ impl GpuAnalyzer {
             .arg(&planes.u)
             .arg(&planes.v)
             .arg(&self.transfer_lut)
+            .arg(&self.eotf_lut)
             .arg(&self.luminance_bin_lut)
             .arg(&self.hue_lut)
             .arg(&self.dovi_params)
@@ -756,6 +758,9 @@ impl GpuAnalyzer {
                 avg_max_rgb_pq,
                 max_rgb_pq,
                 fall_nits: mean_nits_from_pq_hist(&pq_hist),
+                // The kernel sums no light for HLG (`dovi84_rgb`), as the CPU path.
+                luminance_nits: (dovi84_rgb == 0)
+                    .then(|| mean_luminance_nits(sums[3], pixel_count)),
             },
             peak_stats: FramePeakStats {
                 selected_peak_pq,

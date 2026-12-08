@@ -16,7 +16,8 @@ This document provides a historical record of completed milestones, feature impl
 
 ### Upgrade notes
 
-- **Update `mkvdovi` and `hdr_analyzer_mvp` together:** the analyzer writes L1 sidecar version 8, which `mkvdovi` 0.9.0 does not read.
+- **Update `mkvdovi` and `hdr_analyzer_mvp` together:** the analyzer writes L1 sidecar version 9, which `mkvdovi` 0.9.0 does not read.
+- **CPU analysis is slower:** measuring each frame's light level costs about 23% of the CPU analysis rate (36 to 29 fps on a 4K clip). CUDA analysis shows no measurable change.
 - **Re-measure `--legacy-madvr-l1` and histogram peak files:** measurements made with `--peak-source histogram99` or `histogram999` re-analyze automatically with a warning. Users of `--legacy-madvr-l1` should delete older `.bin` files and re-measure because earlier target nits read too low.
 
 ### Added
@@ -28,6 +29,7 @@ This document provides a historical record of completed milestones, feature impl
 
 ### Changed
 
+- **The analyzer now records each frame's and scene's mean light level for PQ input.** L1 sidecar version 9 adds `frames.luminance_nits` and `scenes[].mean_luminance_nits`: the mean linear-light BT.2020 luminance over the crop, in nits. CPU and CUDA write identical values; HLG sidecars omit both keys. The `.bin` and the L1 metadata are unchanged. `mkvdovi` and `tools/l1_diff` read versions 1–9, and the analyzer's `--help` lists the `l1-sidecar-luminance` capability. No conversion uses the light level yet, so older measurements stay reusable.
 - **`mkvdovi` injects Dolby Vision RPUs in process, cutting temp disk use and runtime.** Writes the RPU byte-for-byte like `dovi_tool inject-rpu` 2.3.4 by piping FFmpeg's raw HEVC directly without writing a full-size `BL.hevc` copy. On a 99,175-frame 4K episode on an idle host, base-layer injection dropped from 1m45s–2m33s to 59s–68s, and full conversion from 3m50s–4m46s to 3m15s–3m21s. A mismatched RPU length is refused before writing; `--dovi-inject external` keeps the previous path for one release, and unreadable RPUs fall back to it with a warning.
 - **`--verify` no longer writes a full-size temporary video copy.** Pipes FFmpeg's raw HEVC straight into `dovi_tool extract-rpu` (taking about 17 s on a 99,175-frame 4K episode).
 - **Release archives now bundle `assets/`.** Includes `assets/readme/hero.svg` next to `README.md` and `docs/` so the README image displays offline.

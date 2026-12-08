@@ -870,6 +870,100 @@ fn sidecar_frame_peaks_follow_each_frame() {
     );
 }
 
+/// Light level in nits of a flat limited-range 10-bit Y'CbCr colour: the BT.2020 NCL inverse of
+/// the codes, each component clamped and through the ST 2084 EOTF, then BT.2020 luminance.
+fn flat_luminance_nits(y_code: u16, cb_code: u16, cr_code: u16) -> f64 {
+    let y = (f64::from(y_code) - 64.0) / 876.0;
+    let cb = (f64::from(cb_code) - 512.0) / 896.0;
+    let cr = (f64::from(cr_code) - 512.0) / 896.0;
+    let red = y + 1.4746 * cr;
+    let blue = y + 1.8814 * cb;
+    let green = (y - 0.2627 * red - 0.0593 * blue) / 0.6780;
+    0.2627 * pq_to_nits(red) + 0.6780 * pq_to_nits(green) + 0.0593 * pq_to_nits(blue)
+}
+
+/// The sidecar's light level `nits` against `expected`: the EOTF table (0.02 %) and the
+/// sidecar's 0.001-nit rounding.
+fn assert_light(label: &str, nits: f64, expected: f64) {
+    assert!(
+        (nits - expected).abs() <= 2e-4 * expected + 0.001,
+        "{label}: {nits} nits, constructed {expected}"
+    );
+}
+
+/// The sidecar light level series (v9): one value per frame, PQ only.
+fn sidecar_light(sidecar: &serde_json::Value) -> Vec<f64> {
+    sidecar["frames"]["luminance_nits"]
+        .as_array()
+        .expect("frames.luminance_nits")
+        .iter()
+        .map(|value| value.as_f64().expect("nits"))
+        .collect()
+}
+
+#[test]
+fn sidecar_luminance_matches_constructed_frames() {
+    if !have_ffmpeg() {
+        eprintln!("Skipping: ffmpeg not found in PATH");
+        return;
+    }
+    let dir = tempfile::tempdir().expect("tempdir");
+
+    // Two flat neutral levels, a dark one and a brighter one after a cut at frame 24. Neutral
+    // R' = G' = B' = Y', so the light level is the EOTF of Y'.
+    let (dark, bright) = (300_u16, 650_u16);
+    let planes = [vec![dark; W * H], vec![bright; W * H]];
+    let plane_refs: Vec<&[u16]> = (0..FRAMES).map(|f| planes[f / 24].as_slice()).collect();
+    let clip = encode_tagged_yuv_sequence(
+        dir.path(),
+        "light_levels",
+        &plane_refs,
+        &vec![512; W * H / 4],
+        &vec![512; W * H / 4],
+        "smpte2084",
+    );
+    let level = |code: u16| pq_to_nits((f64::from(code) - 64.0) / 876.0);
+    let expected: Vec<f64> = (0..FRAMES).map(|f| level([dark, bright][f / 24])).collect();
+    let sidecar = analyze_to_sidecar(&clip, &dir.path().join("levels.bin"), &[]);
+    assert_eq!(sidecar["version"], 9);
+    let light = sidecar_light(&sidecar);
+    assert_eq!(light.len(), FRAMES);
+    for (frame, (&nits, &want)) in light.iter().zip(&expected).enumerate() {
+        assert_light(&format!("frame {frame}"), nits, want);
+    }
+    // Each scene's value is the mean of its frames, wherever the scene detector cut.
+    let scenes = sidecar["scenes"].as_array().expect("scenes");
+    assert!(scenes.len() >= 2, "the level change is a cut: {scenes:?}");
+    for scene in scenes {
+        let (start, end) = (
+            scene["start"].as_u64().unwrap() as usize,
+            scene["end"].as_u64().unwrap() as usize,
+        );
+        let want = expected[start..=end].iter().sum::<f64>() / (end - start + 1) as f64;
+        let nits = scene["mean_luminance_nits"].as_f64().expect("scene light");
+        assert_light(&format!("scene {start}-{end}"), nits, want);
+    }
+
+    // A saturated colour (the construction of saturated_peak_matches_constructed_max_rgb_and_luma):
+    // its light level is the luminance of all three components, well below the max-RGB frame
+    // average that MaxFALL reports.
+    let (y_code, cb_code, cr_code) = (530_u16, 400_u16, 684_u16);
+    let clip = encode_clip(dir.path(), y_code, cb_code, cr_code);
+    let sidecar = analyze_to_sidecar(&clip, &dir.path().join("saturated.bin"), &[]);
+    let want = flat_luminance_nits(y_code, cb_code, cr_code);
+    for (frame, nits) in sidecar_light(&sidecar).into_iter().enumerate() {
+        assert_light(&format!("saturated frame {frame}"), nits, want);
+    }
+    let scene = sidecar["scenes"][0]["mean_luminance_nits"]
+        .as_f64()
+        .expect("scene light");
+    assert_light("saturated scene", scene, want);
+    let max_fall = sidecar["light_level"]["max_fall_nits"]
+        .as_f64()
+        .expect("max_fall_nits");
+    assert!(max_fall > 1.5 * want, "MaxFALL {max_fall} vs light {want}");
+}
+
 #[test]
 fn crop_probe_ignores_black_and_full_frame_lead_in() {
     if !have_ffmpeg() {
@@ -1089,9 +1183,12 @@ fn hlg_flat_frame_measures_through_dovi84_curve() {
     let sidecar: serde_json::Value =
         serde_json::from_slice(&std::fs::read(sidecar_path(&bin)).expect("read L1 sidecar"))
             .expect("parse L1 sidecar");
-    assert_eq!(sidecar["version"], 8);
+    assert_eq!(sidecar["version"], 9);
     assert_eq!(sidecar["analysis"]["luminance_mapping"], "dovi84-v3");
     assert_eq!(sidecar["peak_domain"], "max-rgb");
+    // Sidecar v9 light levels are PQ only: an HLG sidecar has neither key.
+    assert!(sidecar["frames"].get("luminance_nits").is_none());
+    assert!(sidecar["scenes"][0].get("mean_luminance_nits").is_none());
 
     // Luma: 721 → ~208.5 nits through the 8.4 curve (BT.2100 OOTF would give ~203).
     let expected_luma = dovi84_reference_pq(y_code) * 4095.0;
@@ -1166,7 +1263,7 @@ fn hlg_flat_frame_measures_through_the_bt2100_composer() {
     let sidecar: serde_json::Value =
         serde_json::from_slice(&std::fs::read(sidecar_path(&bin)).expect("read L1 sidecar"))
             .expect("parse L1 sidecar");
-    assert_eq!(sidecar["version"], 8);
+    assert_eq!(sidecar["version"], 9);
     assert_eq!(
         sidecar["analysis"]["luminance_mapping"],
         "dovi84-bt2100-v1-spec420"

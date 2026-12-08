@@ -3,7 +3,7 @@
 //! Mirrors `analysis::frame::analyze_native_frame_cropped` on the GPU: one kernel
 //! launch per analyzed frame produces the v5 luminance histogram, hue histogram,
 //! a 4096-bin PQ histogram in the selected peak domain, true per-pixel luma /
-//! max-RGB means, and domain peaks. Only a few KB of results are downloaded per
+//! max-RGB means, the PQ path's linear-light luminance sum, and domain peaks. Only a few KB of results are downloaded per
 //! frame. NVDEC frames in the shared primary context are analyzed in place
 //! (`analyze_device`); other frames are uploaded from host memory (`analyze`).
 //! For the grain-robust (`robust`) peak estimator the kernel also fills the
@@ -20,8 +20,8 @@ use ffmpeg_next::frame;
 
 #[cfg(feature = "cuda")]
 use crate::analysis::frame::{
-    effective_tail_count, high_percentile_pq, low_percentile_pq, mean_nits_from_pq_hist,
-    robust_peak_pq, sigma_from_diff_hist,
+    effective_tail_count, high_percentile_pq, low_percentile_pq, mean_luminance_nits,
+    mean_nits_from_pq_hist, robust_peak_pq, sigma_from_diff_hist,
 };
 use crate::analysis::frame::{AnalyzedFrame, FrameAnalysisOptions};
 #[cfg(any(feature = "cuda", test))]
@@ -52,7 +52,7 @@ const MAX_RGB_WORD: usize = MAX_LUMA_WORD + 1;
 #[cfg(any(feature = "cuda", test))]
 const SUMS_WORD: usize = 4386;
 #[cfg(any(feature = "cuda", test))]
-const SUM_WORDS: usize = 3;
+const SUM_WORDS: usize = 4;
 /// Cross-quad difference histogram of the grain-robust estimator, after the sums.
 #[cfg(any(feature = "cuda", test))]
 const DIFF_WORD: usize = SUMS_WORD + 2 * SUM_WORDS;
@@ -62,9 +62,9 @@ const DIFF_WORDS: usize = DIFF_VALUE_BANDS * DIFF_BINS;
 const RESULT_WORDS: usize = DIFF_WORD + DIFF_WORDS;
 #[cfg(feature = "cuda")]
 const _: () = assert!(SUMS_WORD == MAX_RGB_WORD + 2 && SUMS_WORD % 2 == 0);
-// kernels.cu hard-codes DIFF_WORD = SUMS_WORD + 6, 16 bands and 64 bins.
+// kernels.cu hard-codes DIFF_WORD = SUMS_WORD + 8, 16 bands and 64 bins.
 #[cfg(any(feature = "cuda", test))]
-const _: () = assert!(DIFF_WORD == SUMS_WORD + 6 && DIFF_VALUE_BANDS == 16 && DIFF_BINS == 64);
+const _: () = assert!(DIFF_WORD == SUMS_WORD + 8 && DIFF_VALUE_BANDS == 16 && DIFF_BINS == 64);
 #[cfg(feature = "cuda")]
 const FIXED_POINT_SCALE: f64 = 4_294_967_296.0;
 /// Threads per block, a multiple of the warp size (the kernel's warp reductions rely on it).
