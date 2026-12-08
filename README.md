@@ -112,6 +112,46 @@ flowchart LR
 
 See [docs/MKVDOVI_PIPELINE.md](docs/MKVDOVI_PIPELINE.md) for the full stage-by-stage pipeline and resume behavior.
 
+## Dolby Vision metadata (CM v4.0)
+
+By default, `mkvdovi` writes Content Mapping v4.0 metadata into every generated Profile 8.1 and 8.4 RPU. Passing `--cm-version v29` switches to CM v2.9 (L1, L5, and L6 only, with no L2 and no CM v4.0 levels). Profile 7 MEL passthrough keeps its authored RPU unchanged unless you pass `--mdfix`.
+
+Testing on an LG OLED C9 (Shield TV Pro, Dolby Vision Cinema) showed why CM v4.0 matters on a real display. When L254 is present, the TV runs its CM v4.0 pipeline and reads L8 and L3, not L2. Without L254 (CM v2.9), it reads L2 instead.
+
+| Level | What it carries | How hdr-analyze produces it | Default | Inputs |
+|---|---|---|---|---|
+| **L1** | Per-scene minimum, average, and maximum brightness (12-bit PQ) | Measured per scene by `hdr_analyzer_mvp` (max-RGB mean and peak, noise-rejected minimum). HDR10+ hybrid pairs HDR10+ peaks with measured averages and minima (`--hdr10plus-l1 hdr10plus` uses HDR10+ metadata alone). `dovi_tool` clamps min ≤ 12, max ≥ 2081, and avg ≥ 819 (1229 for HDR10+ metadata only). | On | HDR10, HDR10+, HLG |
+| **L2** | CM v2.9 display trims (target peak, slope, offset, power, chroma, saturation) | Written for `--trim-targets` (`100,600,1000` nits). All fields stay neutral (2048) except saturation on the 100- and 600-nit targets, which matches `--look`. Omitted under `--cm-version v29`. | On (CM v4.0) | HDR10, HDR10+ hybrid (look saturation); HLG, HDR10+ metadata-only (neutral) |
+| **L3** | Per-shot signed offsets on L1 min, avg, and max | Under `--look auto` or `l3`, carries measured L1 min and max past the generator's clamps and raises avg to `max(avg, 595 + 0.51 × avg)` (within -2048..2047). Neutral (zero offsets) under `--look off` and on other inputs. | On (CM v4.0) | HDR10, HDR10+ hybrid (active); HLG, HDR10+ metadata-only (neutral) |
+| **L4** | Temporal filtering and shot anchoring for L1 stability | Not written. Deferred because no open renderer reads L4 to validate it. `--mdfix` drops authored L4 and reports it. | Not written | None (kept on MEL passthrough) |
+| **L5** | Active-area (letterbox / pillarbox) crop offsets in pixels | One stream-level union from seven crop probes across the middle 70% of the video. Full-frame video and HDR10+ metadata-only runs get zero offsets. Not per-scene. | On | HDR10, HDR10+ hybrid, HLG (measured); HDR10+ metadata-only (zero) |
+| **L6** | Static mastering-display luminance and MaxCLL / MaxFALL | Read via MediaInfo. Missing or zero MaxCLL/MaxFALL are filled from analyzer measurements when all frames are analyzed (MaxCLL also needs full resolution). Warns and falls back to 1000 / 0.005 nits and 1000 / 400 when absent (usual for HLG). | On | HDR10, HDR10+, HLG |
+| **L8** | CM v4.0 target-display trims (slope, offset, power, chroma, saturation) | Written per shot by `--look auto` or a look file for preset targets at 100 nits (index 1) and 600 nits (index 27): power (gamma lift) and saturation gain weighted by scene brightness, with other fields neutral. Mid contrast, highlight clipping, and 1000-nit trims are not written. | On (CM v4.0) | HDR10, HDR10+ hybrid |
+| **L9** | Mastering-display color primaries (P3-D65, BT.709, BT.2020) | Auto-detected via MediaInfo (mastering metadata before container primaries), with a warned BT.2020 fallback and `--source-primaries` override. | On (CM v4.0) | HDR10, HDR10+, HLG |
+| **L10** | Custom target-display definitions for non-preset L8 trims | Not written. Generated L8 trims target preset displays only (100 and 600 nits), which need no L10 block. `--verify` still checks L10 blocks on passed-through RPUs. | Not written | None (kept on MEL passthrough) |
+| **L11** | Content type (`movies`, `game`, `sport`, etc.) and reference-mode flag | Set from `--content-type` (`movies` by default) and `--reference-mode` (`false` by default). | On (CM v4.0) | HDR10, HDR10+, HLG |
+| **L254** | CM v4.0 marker (DM mode and version index) | Added by `dovi_tool` and `dovi_rpu_builder` for CM v4.0 (DM mode 0, version index 2). Tells displays to run CM v4.0 mapping. Omitted under `--cm-version v29`. | On (CM v4.0) | HDR10, HDR10+, HLG |
+
+### The look (`mkvdovi --look`)
+
+For HDR10 and HDR10+ inputs with measured shots, `mkvdovi --look <auto|l3|off|FILE>` defaults to `auto`. The owner picked this built-in formula in a blinded comparison of five RPU versions on an LG OLED C9 across three scenes of one HDR10 episode, after the plain conversion looked too dark.
+
+- **L3:** Recovers measured L1 minimum and maximum past `dovi_tool`'s clamps, and raises dark-shot averages to `max(avg, 595 + 0.51 × avg)` (fitted to one retail CM v4.0 title's shipped metadata).
+- **L8 (100- and 600-nit targets):** Applies a gamma lift (trim power) that raises mid-tones while leaving black and highlights in place, plus a small saturation gain. The C9 ignored 1000-nit L8 trims, so none are written.
+- **L2 saturation:** Copies each target's saturation gain into the 100- and 600-nit L2 trims, keeping all other L2 fields neutral. CM v2.9-only displays get the saturation, though not the gamma lift.
+- **Dark-scene lift:** Each shot's middle-frame light level (from sidecar v9) is smoothed across a seven-shot window (three neighbors on each side) so a scene keeps one look across cuts. A dark weight runs from 1 at 6 nits and below to 0 at 30 nits and above. At 600 nits, gamma lifts by `+0.10` in dark shots (`0` in bright shots) and saturation adds `+0.04` (dark) to `+0.06` (bright). At 100 nits, gamma lifts by `+0.10` (bright) to `+0.18` (dark) and saturation adds `+0.06`.
+- **Other modes:** `--look l3` writes L3 alone with no L8 or L2 trims. `--look off` writes neutral L3 and neutral L2 trims (earlier releases' output). Passing a file path loads a version 1 JSON look file overriding the dark-weight thresholds and per-target gamma and saturation. An invalid or unreadable file warns and falls back to `auto`.
+
+The look is CM v4.0 only. `--cm-version v29` and `--legacy-madvr-l1` disable the default look (and refuse an explicit look other than `off` at startup). HLG, Dolby Vision inputs (including `--mdfix`), and HDR10+ metadata-only runs get no look. `auto` and look files need sidecar v9 per-frame light levels (`hdr_analyzer_mvp` with `l1-sidecar-luminance`). Older measurements are re-analyzed, and an analyzer without light levels turns the default into `l3` with a warning.
+
+When you pass `--verify`, `mkvdovi` checks every frame's L3, L8, and L2 against the planned look (or checks for no L8 and neutral L3 and L2 under `--look off`). Each conversion with a look writes a `<output stem>.look.json` record beside the output (or into `$MKVDOVI_RECORD_DIR`) holding the per-shot measurements, weights, and trim codes.
+
+### Playback manifests
+
+`mkvdovi manifest` runs the same `--look` phase (default `auto` for HDR10) and stores the per-shot L3, L8, and L2 trims in an optional `look` key inside manifest version 1. The NuvioTV fork applies those trims through `dovi_rpu_builder` during live HDR10 to Dolby Vision 8.1 conversion, producing the same RPUs as a remuxed conversion. Players without `look` support ignore the key and keep writing L1 only. HLG manifests and `manifest --rpu` imports carry no look.
+
+For full details, see [docs/LOOK.md](docs/LOOK.md), [docs/PLAYBACK_MANIFEST.md](docs/PLAYBACK_MANIFEST.md), [docs/RPU_BUILDER.md](docs/RPU_BUILDER.md), and [docs/CLI_REFERENCE.md](docs/CLI_REFERENCE.md).
+
 ## Speed and accuracy
 
 | Metric | Measured result | Source |
