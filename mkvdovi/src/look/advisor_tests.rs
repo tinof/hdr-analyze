@@ -150,3 +150,33 @@ fn every_corner_of_the_advisor_bounds_is_a_look_file_mkvdovi_reads() {
         "{error}"
     );
 }
+
+/// The number the advisor script assigns to `name` at the start of a line (`NAME = 9`).
+fn script_constant(name: &str) -> f64 {
+    let path =
+        Path::new(env!("CARGO_MANIFEST_DIR")).join("../scripts/look-advisor/look-advisor.py");
+    let script = std::fs::read_to_string(&path).unwrap();
+    let prefix = format!("{name} = ");
+    let lines: Vec<&str> = script
+        .lines()
+        .filter_map(|line| line.strip_prefix(&prefix))
+        .collect();
+    assert_eq!(lines.len(), 1, "{name} must be assigned once: {lines:?}");
+    lines[0].trim().parse().unwrap()
+}
+
+#[test]
+fn the_advisor_script_mirrors_the_sidecar_version_and_the_dark_weight() {
+    // The script reads the L1 sidecar and groups shots by the dark weight mkvdovi applies, from
+    // its own copies of these values; a change on this side must reach the script.
+    assert_eq!(
+        script_constant("SIDECAR_VERSION"),
+        f64::from(crate::metadata::L1_SIDECAR_MAX_VERSION)
+    );
+    assert_eq!(script_constant("LOOK_VERSION"), f64::from(file::VERSION));
+    assert_eq!(script_constant("APL_FLOOR_NITS"), APL_FLOOR_NITS);
+    assert_eq!(
+        script_constant("WEIGHT_NEIGHBOURS"),
+        WEIGHT_NEIGHBOURS as f64
+    );
+}
