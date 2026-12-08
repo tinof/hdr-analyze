@@ -483,11 +483,9 @@ The detailed gap table and validation method live in
 
 ### WS4: generated L3 and trims (the look)
 
-- **Status:** Open; Focus. Trims, light level, `mkvdovi --look` and the look in the manifest
-  (WS4.1–WS4.3, WS4.8) are in ([log](docs/ROADMAP_LOG.md)); open: CPU cost, advisor, review, Tier 2.
+- **Status:** Open; Focus. Trims, light level, `mkvdovi --look`, the look in the manifest and the
+  look advisor (WS4.1–WS4.4, WS4.8) are in ([log](docs/ROADMAP_LOG.md)); open: CPU cost, review, Tier 2.
 - **Gate:** met for the default on one title and one display (owner); WS4.5 widens it.
-- [WS4.4][desk] Look advisor outside the binaries: contact sheets, headless Claude, a look file.
-  Gate: a missing or invalid file falls back to `auto` with a warning. Needs: WS4.3.
 - [WS4.5][owner][reassess] Weekly review of the conversion records and a second title's A/B.
   Gate: the owner's verdict, in the log. Needs: WS4.3.
 - [WS4.7][desk] Add `mkvdovi/src/look/**` to Tier 2 paths and `highRisk`. Gate: `panel-trigger`.

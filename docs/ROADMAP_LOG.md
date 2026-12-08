@@ -6,6 +6,38 @@ detail that used to sit inside the roadmap items. `ROADMAP.md` keeps the open wo
 
 ## Progress log
 
+### 2026-12-08: WS4.4 Look advisor outside the binaries (PR #187)
+
+Step text:
+
+- [WS4.4][desk] Look advisor outside the binaries: contact sheets, headless Claude, a look file.
+  Gate: a missing or invalid file falls back to `auto` with a warning. Needs: WS4.3.
+
+Evidence:
+
+- Gate: `a_missing_or_invalid_look_file_warns_and_converts_with_auto` (`mkvdovi/tests/look.rs`)
+  and `a_missing_or_invalid_look_file_gives_the_manifest_auto` (`mkvdovi/tests/playback_manifest.rs`):
+  a missing path, an empty, truncated, version 2, out-of-range or unknown-field file warns
+  "using --look auto" and gives the same RPUs and record as `--look auto`. Both pass on the parent
+  too; mkvdovi's code is unchanged.
+- The advisor: `scripts/look-advisor/look-advisor.py` (stdlib Python, ffmpeg sheets, one
+  `claude -p` at Opus/low with only the Read tool), `bounds.json`, `prompt.txt`;
+  `mkvdovi/tests/look_advisor.rs` with a fake `claude`, and `mkvdovi/src/look/advisor_tests.rs`
+  (bounds corners through `look::file::parse`, the copied constants against mkvdovi's).
+- Live run, 2026-12-08: one dev-corpus cut, 16 shots on 2 sheets, exit 0 in 21 s, USD 0.088; Claude
+  kept auto's gammas and halved the saturation for a muted grade. Kept outside the repo in
+  `~/mkvdovi-work/ws4-4-live/RESULT.md`.
+- Gate: fmt, workspace clippy, `scripts/ci/test-gate.sh` (7 allowed skips); CI on PR #187.
+- Review: the pre-PR panel (four Opus lenses) found one P3 (the copied constants; now a test).
+  CodeRabbit and the Neon extra pass raised 10 P1s (an `--out` of `.`, a partial overwrite, an
+  output in the sheet folder, a relative `claude`, an unmakeable sheet folder, range keywords in
+  the schema, huge JSON integers, three wording fixes); all fixed with a red test or a cited text fix.
+- Decided 2026-12-08 (owner): the plan as written, built by `opus-professor`; bounds gamma ±0.12
+  and saturation ±0.08 around `auto`, knees 2..15 and 15..60 nits; one paid live run; no
+  `mkvdovi` flag or `look-check` subcommand; `--quiet` unchanged.
+
+Resolution: the advisor exists outside the binaries; mkvdovi's fallback to `auto` is pinned by tests.
+
 ### 2026-12-08: WS4.8 The manifest carries the look (PR #186)
 
 Step text:

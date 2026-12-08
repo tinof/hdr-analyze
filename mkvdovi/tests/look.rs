@@ -2,7 +2,8 @@
 //! carries the look the formula gives for the run's own measurements and `--verify` passes;
 //! `--look l3` writes the L3 alone; `--look off` writes neither; each conversion with a look
 //! leaves a record without names or paths; measurements without light levels are reused only by
-//! a look that needs none.
+//! a look that needs none; a look file mkvdovi cannot use is a warning and the conversion takes
+//! `auto` (ROADMAP WS4.4: a look advisor's missing or bad file costs no conversion).
 //!
 //! Skipped (with a message) when ffmpeg with libx265, ffprobe, mkvmerge, mediainfo or dovi_tool is
 //! missing, or when no current `hdr_analyzer_mvp` is built next to mkvdovi.
@@ -363,4 +364,74 @@ fn measurements_without_light_levels_are_reused_by_look_l3_and_re_analyzed_by_th
     assert!(log.contains("records no mean light level"), "{log}");
     assert!(log.contains("Look auto:"), "{log}");
     assert_eq!(read_json(&path)["version"], 9);
+}
+
+/// A version 1 look file whose controls differ from `auto`'s at both ends of the dark weight.
+const OTHER_LOOK: &str = r#"{"version": 1,
+ "dark_weight": {"full_at_nits": 4, "none_at_nits": 40},
+ "target_100": {"gamma": {"bright": 0.20, "dark": 0.30}, "saturation": {"bright": 0.10, "dark": 0.02}},
+ "target_600": {"gamma": {"bright": 0.05, "dark": 0.15}, "saturation": {"bright": 0.00, "dark": 0.08}}}"#;
+
+/// ROADMAP WS4.4 gate: a look file mkvdovi cannot use is a warning that names the file and the
+/// reason, and the conversion goes on with `auto`: the record says `auto` and every frame carries
+/// what `--look auto` writes. A usable file (the other side) is taken, so the comparison with
+/// `auto` can fail.
+#[test]
+fn a_missing_or_invalid_look_file_warns_and_converts_with_auto() {
+    require_tools!();
+    let dir = tempfile::tempdir().unwrap();
+    clip(dir.path());
+    let record = dir.path().join(RECORD);
+    convert_in(dir.path(), &["--look", "auto"], &[]);
+    assert_eq!(read_json(&record)["look"], "auto");
+    let auto: Vec<Blocks> = output_rpus(dir.path()).iter().map(blocks).collect();
+
+    let usable = dir.path().join("other.look.json");
+    std::fs::write(&usable, OTHER_LOOK).unwrap();
+    std::fs::remove_file(&record).unwrap();
+    let log = convert_in(dir.path(), &["--look", usable.to_str().unwrap()], &[]);
+    assert!(!log.contains("The look file"), "{log}");
+    let hash = &sha256(OTHER_LOOK.as_bytes())[..12];
+    assert_eq!(read_json(&record)["look"], format!("file:{hash}"));
+    let other: Vec<Blocks> = output_rpus(dir.path()).iter().map(blocks).collect();
+    assert_ne!(other, auto, "the usable file wrote auto's trims");
+
+    let half = &OTHER_LOOK[..OTHER_LOOK.len() / 2];
+    let version_2 = OTHER_LOOK.replacen("\"version\": 1", "\"version\": 2", 1);
+    let no_code = OTHER_LOOK.replacen("\"dark\": 0.15", "\"dark\": -2", 1);
+    let unknown = OTHER_LOOK.replacen("\"version\": 1,", "\"version\": 1, \"contrast\": 0.1,", 1);
+    let cases: [(&str, Option<&str>, &str); 6] = [
+        ("missing.look.json", None, "cannot be read ("),
+        ("empty.look.json", Some(""), "is not a look file ("),
+        ("cut.look.json", Some(half), "is not a look file ("),
+        (
+            "v2.look.json",
+            Some(&version_2),
+            "has version 2, and this mkvdovi reads version 1",
+        ),
+        (
+            "no-code.look.json",
+            Some(&no_code),
+            "target_600.gamma.dark = -2 gives no code in 0..4095",
+        ),
+        (
+            "unknown.look.json",
+            Some(&unknown),
+            "is not a look file (unknown field `contrast`",
+        ),
+    ];
+    for (name, text, reason) in cases {
+        let path = dir.path().join(name);
+        if let Some(text) = text {
+            std::fs::write(&path, text).unwrap();
+        }
+        std::fs::remove_file(&record).unwrap();
+        let log = convert_in(dir.path(), &["--look", path.to_str().unwrap()], &[]);
+        let warning = format!("The look file '{}' {reason}", path.display());
+        assert!(log.contains(&warning), "{name}: no '{warning}' in\n{log}");
+        assert!(log.contains("; using --look auto."), "{name}: {log}");
+        assert_eq!(read_json(&record)["look"], "auto", "{name}");
+        let found: Vec<Blocks> = output_rpus(dir.path()).iter().map(blocks).collect();
+        assert_eq!(found, auto, "{name}");
+    }
 }

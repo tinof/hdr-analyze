@@ -218,7 +218,8 @@ outside 0 to 10000 nits. A run that needs the light level re-analyzes an older s
 warning, and refuses an HLG one. The default look (`--look auto`) and a look file need it, so a
 default conversion re-analyzes measurements older than version 9; `--look l3` and `--look off` reuse
 them. The look reads `frames.luminance_nits` at each scene's middle frame ([LOOK.md](LOOK.md)). In
-the HDR10+ hybrid, each piece takes the mean of its frames' light levels.
+the HDR10+ hybrid, each piece takes the mean of its frames' light levels. The look advisor script
+(`scripts/look-advisor/`, [LOOK.md](LOOK.md)) reads version 9 only and refuses any other.
 
 `mkvdovi` accepts versions 1–9. When it decodes with NVDEC (`--hwaccel cuda`, which `auto` becomes on
 an NVIDIA host), it analyzes again instead of reusing a version 6 or older sidecar with

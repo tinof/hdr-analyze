@@ -19,10 +19,11 @@ pub const AVG_SLOPE: f64 = 0.51;
 pub const AVG_OFFSET: f64 = 595.0;
 
 /// The lowest light level the dark weight's median takes, in nits: a black shot has 0.
+/// `scripts/look-advisor/look-advisor.py` keeps a copy (checked by `advisor_tests`).
 pub const APL_FLOOR_NITS: f64 = 0.01;
 
 /// Shots on each side of a shot whose light levels its dark weight takes the median of, so a
-/// scene keeps one look across its cuts.
+/// scene keeps one look across its cuts. The look advisor script keeps a copy.
 pub const WEIGHT_NEIGHBOURS: usize = 3;
 
 /// The L8 target display index of the 100-nit trim; its L2 trim targets [`TARGET_100_NITS`].
@@ -391,5 +392,7 @@ pub fn graded_l2_codes() -> [u16; 2] {
     ]
 }
 
+#[cfg(test)]
+mod advisor_tests;
 #[cfg(test)]
 mod tests;

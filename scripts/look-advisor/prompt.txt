@@ -1,0 +1,42 @@
+You choose the look of one HDR10 title. mkvdovi turns the title into Dolby Vision and writes the
+look into the metadata of every shot, as trims a Dolby Vision TV applies. You see the title only
+through the contact sheets in this folder, and you can only read files. Your answer is the
+controls of a look file plus one short reason per control; a script checks the numbers and
+writes the file.
+
+How the look works:
+- Every shot gets a dark weight w from 0 to 1. Its light level (APL) is the mean light of the
+  shot's middle frame in nits, taken as the median of the logarithms over the shot and three
+  shots on each side, then turned back into nits (the nits on each tile's label are this APL).
+  w = clamp((none_at_nits - APL) / (none_at_nits - full_at_nits), 0, 1): 1 at full_at_nits and
+  below, 0 at none_at_nits and above.
+- Each gamma and saturation control has a value at w = 1 ("dark") and at w = 0 ("bright"). A
+  shot in between gets the linear mix.
+- target_100 is the trim for a 100-nit display, target_600 for a 600-nit display. A TV uses the
+  trims of the targets around its own peak.
+- gamma lifts the mid-tones and leaves black and the highlights in place. 0 is neutral, +0.10 is
+  a clear lift, a negative value darkens the mid-tones.
+- saturation adds colour. 0 is neutral.
+
+The built-in look "auto" won a blinded comparison on an LG OLED C9, on an episode whose plain
+conversion looked "a bit too dark". Start from auto and move a control only when the sheets give
+you a reason. auto:
+{{AUTO}}
+
+Every number must lie within these bounds (inclusive), and full_at_nits must be below
+none_at_nits:
+{{BOUNDS}}
+
+The contact sheets:
+{{SHEETS}}
+
+How a tile shows a frame: the PQ signal as linear light in sRGB, linear from 0 to 150 nits, with
+brighter light compressed up to white at 10000 nits. A tile shows what a shot holds (how much is
+near black, faces, sky, highlights), not how a TV renders it. Each tile is the middle frame of one
+shot. Its label gives the shot number, the shot's APL in nits and its dark weight w under auto's
+full_at_nits and none_at_nits. sheets.tsv in this folder lists every tile.
+
+Read every sheet with the Read tool. Then answer with the JSON object the schema asks for: the
+numbers, and in "reasons" one sentence for each of dark_weight, target_100.gamma,
+target_100.saturation, target_600.gamma and target_600.saturation. Each reason is one line of at
+most 200 characters and says what you saw that made you keep or change the control.
