@@ -6,6 +6,38 @@ detail that used to sit inside the roadmap items. `ROADMAP.md` keeps the open wo
 
 ## Progress log
 
+### 2026-12-08: WS4.2 Sidecar v9: each scene's mean light level (PR #183)
+
+Step text:
+
+- [WS4.2][gpu] Sidecar v9: each scene's mean light level, on all three sides. Gate:
+  `scripts/cuda-parity.sh`; an older sidecar re-analyses with a warning.
+
+Evidence:
+
+- `scripts/cuda-parity.sh` PASS on an RTX 4070 at the reviewed head (CPU and CUDA `.bin` bytes
+  and sidecars, light levels included); `luminance_nits` bit equality on odd crops, planar and
+  P010, in `reduced_set_on_the_gpu_matches_the_cpu_on_odd_crops`. L1 regression gate passed
+  without `--update`.
+- Re-analysis: `a_sidecar_before_v9_is_re_analyzed_only_when_luminance_is_needed` (metadata) and
+  `measurements_before_sidecar_v9_are_re_analyzed_when_luminance_is_needed` (pipeline);
+  `find_reusable_measurements` prints "cannot be reused" and re-runs the analysis.
+- One dev-corpus clip (1,443 frames), parent against new: `.bin` byte-identical on CPU and CUDA,
+  sidecars equal apart from the version and the new fields; the A/B title (79,744 frames, CUDA)
+  too.
+- Cost: CUDA `--no-crop` 340/351 fps before, 350/347 after; CPU analysis stage 36.3/36.0 fps
+  before, 28.6/28.9 after (about 23% slower). WS4.6 cuts it (owner, 2026-12-08).
+- For WS4.3: against the experiment's APL, the middle frame's light level keeps the look's trim
+  codes within 2 on 891 of 955 shots, the scene mean on 736. The residue is the experiment's
+  480x270 PQ downscale.
+- Review: pre-PR panel no confirmed finding (one P3 refuted, kept as a WS4.3 recheck); CodeRabbit
+  and the Neon extra pass LGTM.
+
+Resolution: the analyzer sums each pixel's linear-light BT.2020 luminance in 32.32 fixed point on
+CPU and CUDA alike and writes `frames.luminance_nits` and `scenes[].mean_luminance_nits` for PQ
+input (HLG omits both). mkvdovi and `l1_diff` read v9; mkvdovi re-analyses a pre-v9 sidecar only
+when a run needs the light level (owner, 2026-12-08).
+
 ### 2026-12-07: WS4.1 `dovi_rpu_builder` writes per-shot L3, L8 and L2 trims (PR #182)
 
 Step text:

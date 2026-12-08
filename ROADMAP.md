@@ -54,16 +54,17 @@ confirms the block instead of re-ranking unless something changed (its ready que
 Only IDs inside an owner-list entry's bold lead count as waiting for the owner.
 
 ### Next up (checked 2026-12-07 at main@21fefee)
-<!-- roadmap-next: rev=7 scope=all config=926d049b55c4 probes=gpu:ok,corpus:ok,setsid:ok ready=e29cbd14b257 skip=P6.4,P12.2,WS1.6 -->
+<!-- roadmap-next: rev=7 scope=all config=926d049b55c4 probes=gpu:ok,corpus:ok,setsid:ok ready=aafabb1a53ad skip=P6.4,P12.2,WS1.6 -->
 
 Ranked on the WSL host (GPU and corpus present). The owner's Focus puts WS4 first, then P10.5;
 WS4 has no Priorities row, so the queue sorts it last and P6.4, P12.2 and WS1.6 are passed over.
 
-1. **WS4.2 Sidecar v9: each scene's mean light level** (WS4, Focus). Gate: `scripts/cuda-parity.sh`;
-   an older sidecar re-analyses with a warning. Why: the other WS4.3 prerequisite; needs the GPU
-   host. Branch: `feat/ws4-2-sidecar-v9-scene-mean`. Release: minor
-2. **P10.5 Decide whether the measured L1 minimum reaches the RPU** (priority 3, Focus). Gate: the
+1. **P10.5 Decide whether the measured L1 minimum reaches the RPU** (priority 3, Focus). Gate: the
    blinded C9 A/B of four cuts. Why: next in Focus after WS4. Branch: `feat/p10-5-l1-min-ab`. Release: none
+
+**Reassess:** new-defect (WS4.2, PR #183): WS4.6 cuts the 23% CPU cost before the next release.
+- Recheck before WS4.3: only `find_reusable_measurements` takes the light need; add it to
+  `load_fresh_sidecar` (`pipeline/config.rs:304`) and probe `l1-sidecar-luminance`.
 
 ### Waiting for the owner
 
@@ -477,12 +478,9 @@ The detailed gap table and validation method live in
 
 ### WS4: generated L3 and trims (the look)
 
-- **Status:** Open; Focus. The owner chose L3 plus a built-in look as the HDR10 default
-  ([`docs/LOOK.md`](docs/LOOK.md)); the builder writes per-shot trims since WS4.1
-  ([log](docs/ROADMAP_LOG.md)); open: the sidecar mean (WS4.2), then `mkvdovi --look`.
+- **Status:** Open; Focus. Per-shot trims (WS4.1) and the sidecar v9 light level (WS4.2) are in
+  ([log](docs/ROADMAP_LOG.md)); open: `mkvdovi --look` (WS4.3), the CPU cost (WS4.6).
 - **Gate:** met for the default on one title and one display (owner); WS4.5 widens it.
-- [WS4.2][gpu] Sidecar v9: each scene's mean light level, on all three sides. Gate:
-  `scripts/cuda-parity.sh`; an older sidecar re-analyses with a warning.
 - [WS4.3][corpus] `mkvdovi --look <auto|l3|off|FILE>` for generated 8.1 RPUs, default `auto`,
   with `--verify`, the resume fingerprint, a conversion record per file and the PROVENANCE
   sentence. Gate: tests red on the parent; the A/B title's plan reproduced within 2 codes;
