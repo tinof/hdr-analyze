@@ -742,6 +742,12 @@ def prepare(args):
         shot["stream_frame"] = shot["frame"] + leading
         # Input -ss lands on the first frame at or after it: a quarter frame early.
         shot["seconds"] = max(0.0, (shot["stream_frame"] - 0.25) / fps) + offset
+    if args.sheets_dir is not None:
+        # Last check, so a refused run leaves no new folder; before --overwrite removes anything.
+        try:
+            args.sheets_dir.mkdir(parents=True, exist_ok=True)
+        except OSError as error:
+            raise Refused(f"--sheets-dir {args.sheets_dir} cannot be made ({error.strerror})")
     return bounds, template, shots, font
 
 

@@ -1199,3 +1199,31 @@ fn a_claude_on_a_relative_path_entry_is_started() {
     assert_eq!(status_of(&output), 0, "{}", log_of(&output));
     assert_eq!(read_json(&dir.join(LOOK))["version"], 1);
 }
+
+/// Review F8: a sheet folder that cannot be made is refused before any work, and under
+/// --overwrite the old files stay.
+#[test]
+fn a_sheet_folder_that_cannot_be_made_is_refused_before_overwrite() {
+    require_tools!();
+    let temp = tempfile::tempdir().unwrap();
+    let dir = temp.path();
+    let path = one_shot_title(dir);
+    std::fs::write(dir.join("plain"), "").unwrap();
+    std::fs::write(dir.join(LOOK), "old look").unwrap();
+    std::fs::write(dir.join(NOTE), "old note").unwrap();
+    assert_refused(
+        dir,
+        &path,
+        &[
+            SOURCE,
+            "--out",
+            LOOK,
+            "--overwrite",
+            "--sheets-dir",
+            "plain/sheets",
+        ],
+        "--sheets-dir plain/sheets cannot be made",
+    );
+    assert_eq!(std::fs::read_to_string(dir.join(LOOK)).unwrap(), "old look");
+    assert_eq!(std::fs::read_to_string(dir.join(NOTE)).unwrap(), "old note");
+}
