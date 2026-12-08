@@ -392,4 +392,6 @@ pub fn graded_l2_codes() -> [u16; 2] {
 }
 
 #[cfg(test)]
+mod advisor_tests;
+#[cfg(test)]
 mod tests;
