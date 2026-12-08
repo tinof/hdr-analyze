@@ -20,7 +20,8 @@ look's name in the conversion record (file:<12 hex digits of the file's SHA-256>
 the prompt nor the sheets hold a file name, title or path.
 
 Exit status: 0 written (or, with --sheets-only, sheets rendered); 1 no look file written (a sheet,
-Claude or the answer failed); 2 refused before any work (arguments, input, sidecar, tools).
+Claude or the answer failed, or claude is not on PATH); 2 refused before any work (arguments,
+input, sidecar, ffmpeg or ffprobe).
 
 Standard library only. Needs ffmpeg (with zscale, tonemap, drawtext and tile), ffprobe and, unless
 --sheets-only, claude on PATH.

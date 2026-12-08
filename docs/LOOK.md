@@ -212,8 +212,9 @@ look-advisor.py INPUT.mkv --sheets-only --sheets-dir DIR
   file itself. Beside it goes `<out stem>.advice.json`: the model, the sheet count, the reasons and
   the look's name in the record (`file:` and 12 hex digits of the file's SHA-256).
 - Neither file, the prompt nor the sheets name a file, title or path.
-- Exit status 0: the file is written. Exit 1: a sheet, Claude or the answer failed, and no file is
-  written. Exit 2: refused before any work (arguments, input, sidecar, tools). Without a file,
+- Exit status 0: the file is written. Exit 1: a sheet, Claude or the answer failed, or `claude`
+  is not on `PATH`, and no file is written. Exit 2: refused before any work (arguments, input,
+  sidecar, `ffmpeg` or `ffprobe`). Without a file,
   `mkvdovi` converts with `--look auto`; an unusable file warns and uses `auto` too.
 - The script keeps copies of `mkvdovi`'s sidecar version, look file version, `APL_FLOOR_NITS` and
   `WEIGHT_NEIGHBOURS`. `mkvdovi/src/look/advisor_tests.rs` fails when they drift, and checks that
