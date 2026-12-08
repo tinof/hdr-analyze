@@ -45,6 +45,10 @@ This document provides a historical record of completed milestones, feature impl
 - **CUDA hue histograms now match CPU output exactly.** Both CPU and CUDA read a single shared hue table built from the CPU formula, fixing 2 of the 2^20 10-bit chroma pairs that previously landed one bin off on GPU. CPU results and L1 are unchanged.
 - **Interrupted re-runs no longer resume from a half-written base layer.** `mkvdovi` now deletes a temp base layer's `.done` sentinel together with the file after RPU injection in both `--dovi-inject` modes.
 
+### Developer and internal
+
+- **`cargo audit` passes again after a `serde_json` update.** The workspace, `tools/l1_diff` and `tools/rpu_builder_check` lock files move `serde_json` to 1.0.157 for RustSec advisories RUSTSEC-2026-0649, RUSTSEC-2026-0650 and RUSTSEC-2026-0659. Written sidecars, `.bin` files and `extra.json` output are unchanged.
+
 ## [0.9.0] - 2026-11-26
 <!-- release-headline: Accurate video timestamps, safer HDR10+ handling, and playback manifests -->
 
