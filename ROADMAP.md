@@ -67,6 +67,8 @@ so the queue sorts it last and P6.4, P12.2 and WS1.6 are passed over.
 
 **Reassess:** new-defect (WS4.3, PR #185): WS4.7 added; the default look re-analyses pre-v9
 measurements, so WS4.6's CPU cost now hits every default conversion on a CPU-only host.
+**Reassess:** owner-decision (WS4.8, PR #186): manifests now carry the look by default, so
+`mkvdovi manifest` also needs sidecar v9 light; the fork and add-on steps follow.
 
 ### Waiting for the owner
 
@@ -481,8 +483,8 @@ The detailed gap table and validation method live in
 
 ### WS4: generated L3 and trims (the look)
 
-- **Status:** Open; Focus. Trims (WS4.1), light level (WS4.2) and `mkvdovi --look` (WS4.3) are in
-  ([log](docs/ROADMAP_LOG.md)); open: CPU cost (WS4.6), advisor, review, Tier 2 paths.
+- **Status:** Open; Focus. Trims, light level, `mkvdovi --look` and the look in the manifest
+  (WS4.1–WS4.3, WS4.8) are in ([log](docs/ROADMAP_LOG.md)); open: CPU cost, advisor, review, Tier 2.
 - **Gate:** met for the default on one title and one display (owner); WS4.5 widens it.
 - [WS4.4][desk] Look advisor outside the binaries: contact sheets, headless Claude, a look file.
   Gate: a missing or invalid file falls back to `auto` with a warning. Needs: WS4.3.
@@ -491,9 +493,6 @@ The detailed gap table and validation method live in
 - [WS4.7][desk] Add `mkvdovi/src/look/**` to Tier 2 paths and `highRisk`. Gate: `panel-trigger`.
 - [WS4.6][gpu] Cut the CPU cost of the light level (WS4.2: analysis 23% slower). Gate: CPU
   fps within 5% of 0f170cc; parity; WS4.3's APL check holds. Before the next release.
-- [WS4.8][desk] The manifest carries the look: `mkvdovi manifest --look` (default `auto`) adds
-  per-shot L3, L8, L2 as an optional `look` key in version 1. Gate: manifest RPUs equal
-  `mkvdovi --look` byte for byte; `off` and HLG unchanged; the fork's pin `eb727a0` still parses.
 - **Decided 2026-12-08 (owner):** a pre-v9 sidecar re-analyses only when a run needs the light;
   the manifest gets the look (reverses WS4.3), old manifests stay, the fork gets an off switch.
 
