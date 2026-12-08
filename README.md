@@ -148,7 +148,7 @@ When you pass `--verify`, `mkvdovi` checks every frame's L3, L8, and L2 against 
 
 ### Playback manifests
 
-`mkvdovi manifest` runs the same `--look` phase (default `auto` for HDR10) and stores the per-shot L3, L8, and L2 trims in an optional `look` key inside manifest version 1. The NuvioTV fork applies those trims through `dovi_rpu_builder` during live HDR10 to Dolby Vision 8.1 conversion, producing the same RPUs as a remuxed conversion. Players without `look` support ignore the key and keep writing L1 only. HLG manifests and `manifest --rpu` imports carry no look.
+`mkvdovi manifest` runs the same `--look` phase (default `auto` for HDR10) and writes the per-shot L3, L8, and L2 trims into an optional `look` key in manifest version 1. A player using a current `dovi_rpu_builder` can apply those trims during live HDR10 to Dolby Vision 8.1 conversion, matching a remuxed conversion's RPUs. Players that predate the key (including the NuvioTV fork's current `dovi_rpu_builder` 0.8.0 pin) ignore it and keep writing L1 only until updated. HLG manifests and `manifest --rpu` imports carry no look.
 
 For full details, see [docs/LOOK.md](docs/LOOK.md), [docs/PLAYBACK_MANIFEST.md](docs/PLAYBACK_MANIFEST.md), [docs/RPU_BUILDER.md](docs/RPU_BUILDER.md), and [docs/CLI_REFERENCE.md](docs/CLI_REFERENCE.md).
 
