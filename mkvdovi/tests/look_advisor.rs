@@ -1116,3 +1116,43 @@ fn an_out_that_names_no_file_is_refused() {
         assert_refused(dir, &path, &[SOURCE, "--out", out], "is a folder");
     }
 }
+
+/// Review F3: when the old note cannot be moved away under --overwrite, both old files stay. The
+/// filesystem refuses only the note (a sticky shared folder where another user owns it), so the
+/// script runs with os's unlink, remove, rename and replace refusing to move that one file.
+#[test]
+fn an_overwrite_that_cannot_remove_the_note_keeps_both_old_files() {
+    require_tools!();
+    let temp = tempfile::tempdir().unwrap();
+    let dir = temp.path();
+    let path = one_shot_title(dir);
+    std::fs::write(dir.join(LOOK), "old look").unwrap();
+    std::fs::write(dir.join(NOTE), "old note").unwrap();
+    let guarded = "import importlib.util, os, sys\n\
+        def refuse(real):\n\
+        \x20   def call(source, *rest, **kw):\n\
+        \x20       if os.fspath(source).endswith('.advice.json'):\n\
+        \x20           raise PermissionError(1, 'Operation not permitted', os.fspath(source))\n\
+        \x20       return real(source, *rest, **kw)\n\
+        \x20   return call\n\
+        for name in ('unlink', 'remove', 'rename', 'replace'):\n\
+        \x20   setattr(os, name, refuse(getattr(os, name)))\n\
+        spec = importlib.util.spec_from_file_location('advisor', sys.argv[1])\n\
+        advisor = importlib.util.module_from_spec(spec)\n\
+        spec.loader.exec_module(advisor)\n\
+        sys.exit(advisor.main(sys.argv[2:]))\n";
+    let output = Command::new(which("python3"))
+        .args(["-B", "-c", guarded])
+        .arg(script())
+        .args([SOURCE, "--out", LOOK, "--overwrite"])
+        .current_dir(dir)
+        .env("PATH", &path)
+        .output()
+        .unwrap();
+    let log = stderr_of(&output);
+    assert_eq!(status_of(&output), 2, "{log}");
+    assert!(log.contains("cannot be removed"), "{log}");
+    assert!(!dir.join("claude.argv").exists(), "claude was called");
+    assert_eq!(std::fs::read_to_string(dir.join(LOOK)).unwrap(), "old look");
+    assert_eq!(std::fs::read_to_string(dir.join(NOTE)).unwrap(), "old note");
+}

@@ -681,13 +681,25 @@ def write_files(files):
 
 
 def remove_outputs(args):
+    """Moves the old look file and note aside, then deletes them. When one cannot be moved, the
+    other is put back, so a refusal leaves both old files as they were."""
+    moved = []
     for path in (args.out, note_path(args.out)):
+        aside = path.with_name(f".{path.name}.old-{os.getpid()}")
         try:
-            path.unlink()
+            os.rename(path, aside)
         except FileNotFoundError:
-            pass
+            continue
         except OSError as error:
+            for original, kept in reversed(moved):
+                os.rename(kept, original)
             raise Refused(f"{path} cannot be removed ({error.strerror})")
+        moved.append((path, aside))
+    for _, aside in moved:
+        try:
+            os.unlink(aside)
+        except OSError:
+            pass
 
 
 def prepare(args):
