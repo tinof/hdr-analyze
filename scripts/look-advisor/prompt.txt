@@ -6,7 +6,8 @@ writes the file.
 
 How the look works:
 - Every shot gets a dark weight w from 0 to 1. Its light level (APL) is the mean light of the
-  shot's middle frame in nits, as the median over the shot and three shots on each side.
+  shot's middle frame in nits, taken as the median of the logarithms over the shot and three
+  shots on each side, then turned back into nits (the nits on each tile's label are this APL).
   w = clamp((none_at_nits - APL) / (none_at_nits - full_at_nits), 0, 1): 1 at full_at_nits and
   below, 0 at none_at_nits and above.
 - Each gamma and saturation control has a value at w = 1 ("dark") and at w = 0 ("bright"). A
