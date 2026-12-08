@@ -12,7 +12,7 @@ use dovi84_composer::Composer;
 use super::analyzer::{print_sidecar_advisories, warn_if_gpu_analysis_missing};
 use super::hdr10plus::inspect_hdr10plus_scene_peaks;
 use super::hybrid;
-use super::look::{self, LookSetting};
+use super::look::{self, AppliedLook, LookSetting};
 use super::manifest::au_table_path;
 use super::measure::Measured;
 use super::source_checks::{self, Severity};
@@ -26,6 +26,8 @@ use crate::rpu_check::{Level5Offsets, SourceL6};
 pub(super) struct Configured {
     /// Source range written for Profile 8.1/8.4, checked again by `--verify`.
     pub(super) source_range: Option<(u16, u16)>,
+    /// The look the RPU carries, checked again by `--verify`.
+    pub(super) look: Option<AppliedLook>,
 }
 
 /// The RPU inputs the configuration settles: what `extra.json` and the playback manifest's `rpu`
@@ -77,10 +79,13 @@ pub(super) fn prepare_configuration(
         measured.l1_sidecar.is_some(),
     )?;
     let mut shots = measured.l1_sidecar.as_ref().map(metadata::sidecar_shots);
-    if let Err(refusal) = look::apply(look, measured, shots.as_mut()) {
-        progress::print_error(&refusal);
-        return Ok(None);
-    }
+    let applied = match look::apply(look, measured, shots.as_mut()) {
+        Ok(applied) => applied,
+        Err(refusal) => {
+            progress::print_error(&refusal);
+            return Ok(None);
+        }
+    };
     // Withdrawn before `extra.json` changes: an interruption between the two must not leave the
     // new configuration beside an RPU built from the old one.
     let next_config = temp_dir.join("extra.json.next");
@@ -90,6 +95,7 @@ pub(super) fn prepare_configuration(
 
     Ok(Some(Configured {
         source_range: settled.source_range,
+        look: applied,
     }))
 }
 

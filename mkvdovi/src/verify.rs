@@ -13,6 +13,9 @@ use crate::progress;
 
 mod authored_blocks;
 pub(crate) mod dv_record;
+mod look;
+
+pub use self::look::LookExpectation;
 
 #[allow(dead_code)]
 pub fn verify_post_mux(
@@ -45,6 +48,8 @@ pub struct DeliveryExpectation<'a> {
     pub l1_sidecar: Option<&'a metadata::L1Sidecar>,
     /// Source range every frame must carry ([`metadata::expected_source_range`]).
     pub source_range: Option<(u16, u16)>,
+    /// The look every frame must carry (ROADMAP WS4.3).
+    pub look: LookExpectation<'a>,
 }
 
 /// Full verification with optional expected CM version for RPU content assertions.
@@ -276,6 +281,10 @@ pub fn verify_post_mux_with_options(
         report.print(progress::is_verbose());
         if !report.passed() {
             ok = false;
+        }
+        if let Some(report) = look::check(rpus, delivery.look) {
+            report.print();
+            ok &= report.passed();
         }
     }
 
@@ -809,6 +818,7 @@ mod tests {
         DeliveryExpectation {
             l1_sidecar: Some(sidecar),
             source_range: Some(range),
+            ..Default::default()
         }
     }
 
@@ -1003,6 +1013,7 @@ mod tests {
         let only_range = DeliveryExpectation {
             l1_sidecar: None,
             source_range: Some((7, 2851)),
+            ..Default::default()
         };
 
         let report = check_delivery(&rpus, only_range);

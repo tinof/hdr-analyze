@@ -293,7 +293,10 @@ pub fn convert_file(input_file: &str, args: &Args) -> Result<bool> {
         "Preparing Dolby Vision configuration...",
     );
 
-    let Some(Configured { source_range }) = prepare_configuration(
+    let Some(Configured {
+        source_range,
+        look: applied_look,
+    }) = prepare_configuration(
         input_file,
         &temp_dir,
         args,
@@ -389,6 +392,7 @@ pub fn convert_file(input_file: &str, args: &Args) -> Result<bool> {
                     .as_ref()
                     .filter(|_| measured.hdr_type != HdrFormat::Hdr10Plus),
                 source_range,
+                look: look::expectation(&look, applied_look.as_ref(), &measured, args.cm_version),
             }),
         );
         if !ok {

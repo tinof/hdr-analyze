@@ -10,6 +10,7 @@ use crate::external;
 use crate::look::{self, Look, LookSource, SceneInput, ShotPlan};
 use crate::metadata::HdrFormat;
 use crate::progress;
+use crate::verify::LookExpectation;
 
 /// What the analyzer's `--help` names when its L1 sidecar records light levels (sidecar v9). A
 /// capability, not a version. `hdr_analyzer_mvp/src/cli.rs` prints it.
@@ -181,17 +182,23 @@ fn l2_target_refusal(args: &Args) -> Option<String> {
     })
 }
 
+/// The look a file's RPU carries, for `--verify`.
+pub(super) struct AppliedLook {
+    /// The `extra.json` shots with their planned trims.
+    pub(super) shots: ExtraShots,
+}
+
 /// Plans the look over the settled `shots` (the `extra.json` shots of `measured`'s sidecar) and
-/// writes each shot's trims into them. Nothing for a file without a look, or one whose L1 is not
+/// writes each shot's trims into them. `None` for a file without a look, or one whose L1 is not
 /// from measured shots (the HDR10+ metadata path), which an explicit look reports. `Err`: the
 /// plan failed.
 pub(super) fn apply(
     setting: &LookSetting,
     measured: &Measured,
     shots: Option<&mut ExtraShots>,
-) -> Result<(), String> {
+) -> Result<Option<AppliedLook>, String> {
     let Some(look) = &setting.look else {
-        return Ok(());
+        return Ok(None);
     };
     let (Some(sidecar), Some(shots)) = (measured.l1_sidecar.as_ref(), shots) else {
         if setting.explicit {
@@ -199,7 +206,7 @@ pub(super) fn apply(
                 "--look: L1 comes from the HDR10+ metadata, not from measured shots, so this file gets no look.",
             );
         }
-        return Ok(());
+        return Ok(None);
     };
     let inputs = SceneInput::from_sidecar(sidecar);
     let plans = look::plan(&inputs, look)
@@ -215,7 +222,31 @@ pub(super) fn apply(
         shot.trims = plan.trims.clone();
     }
     report(look, &plans);
-    Ok(())
+    Ok(Some(AppliedLook {
+        shots: shots.clone(),
+    }))
+}
+
+/// What `--verify` checks of the look: the planned trims when one was applied; no look on a CM
+/// v4.0 RPU built from the measured shots of an HDR10 or HDR10+ input without one (`--look
+/// off`); nothing for every other RPU (CM v2.9, HLG, Dolby Vision, L1 from HDR10+ metadata).
+pub(super) fn expectation<'a>(
+    setting: &LookSetting,
+    applied: Option<&'a AppliedLook>,
+    measured: &Measured,
+    cm_version: CmVersion,
+) -> LookExpectation<'a> {
+    match applied {
+        Some(applied) => LookExpectation::Planned(&applied.shots),
+        None if setting.in_scope
+            && cm_version == CmVersion::V40
+            && measured.l1_sidecar.is_some()
+            && measured.hdr_type != HdrFormat::Hdr10Plus =>
+        {
+            LookExpectation::Off
+        }
+        None => LookExpectation::NotApplicable,
+    }
 }
 
 /// The info lines of an applied look: what it writes, and the shots whose L3 reached its limit.
@@ -685,6 +716,58 @@ mod tests {
             );
             assert!(shot["metadata_blocks"][1].get("Level3").is_some(), "{shot}");
         }
+    }
+
+    #[test]
+    fn verify_checks_the_plan_or_no_look_on_measured_cm_v40_rpus_only() {
+        let measured = measured_with(sidecar_v9(0, [5.0, 6.0, 200.0, 300.0]));
+        let mut shots = metadata::sidecar_shots(measured.l1_sidecar.as_ref().unwrap());
+        let setting = with_look(Look::L3);
+        let applied = apply(&setting, &measured, Some(&mut shots)).unwrap();
+        let applied = applied.expect("a look on measured shots");
+        assert!(matches!(
+            expectation(&setting, Some(&applied), &measured, CmVersion::V40),
+            LookExpectation::Planned(planned) if *planned == shots
+        ));
+        // No look on an HDR10 or HDR10+ input: none may be written.
+        let off = LookSetting {
+            in_scope: true,
+            ..LookSetting::default()
+        };
+        let check = |setting: &LookSetting, measured: &Measured, cm| match expectation(
+            setting, None, measured, cm,
+        ) {
+            LookExpectation::NotApplicable => "not applicable",
+            LookExpectation::Off => "off",
+            LookExpectation::Planned(_) => "planned",
+        };
+        assert_eq!(check(&off, &measured, CmVersion::V40), "off");
+        assert_eq!(check(&off, &measured, CmVersion::V29), "not applicable");
+        // HLG and Dolby Vision inputs, and L1 from the HDR10+ metadata, are not checked.
+        assert_eq!(
+            check(&LookSetting::default(), &measured, CmVersion::V40),
+            "not applicable"
+        );
+        let mut metadata_path = measured_with(sidecar_v9(0, [5.0; 4]));
+        metadata_path.l1_sidecar = None;
+        metadata_path.hdr_type = HdrFormat::Hdr10Plus;
+        assert_eq!(
+            check(&off, &metadata_path, CmVersion::V40),
+            "not applicable"
+        );
+        // An explicit look on that path writes none and gets none checked.
+        let explicit = LookSetting {
+            explicit: true,
+            ..with_look(Look::auto())
+        };
+        let mut shots = None;
+        assert!(apply(&explicit, &metadata_path, shots.as_mut())
+            .unwrap()
+            .is_none());
+        assert_eq!(
+            check(&explicit, &metadata_path, CmVersion::V40),
+            "not applicable"
+        );
     }
 
     #[test]
