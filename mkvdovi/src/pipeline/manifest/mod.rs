@@ -356,8 +356,9 @@ fn measured_manifest(request: Measure<'_>) -> Result<bool> {
         manifest.look.as_ref().map_or("off", |look| look.name.as_str()),
         manifest.source.lookup_key
     ));
-    if let Some(applied) = &applied {
-        look::write_record(&paths.out, applied);
+    if let Some(mut applied) = applied {
+        applied.record = applied.record.for_manifest();
+        look::write_record(&paths.out, &applied);
     }
     Ok(true)
 }

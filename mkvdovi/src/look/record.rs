@@ -22,6 +22,9 @@ const RECORD_VERSION: u32 = 1;
 pub struct Record {
     record_version: u32,
     mkvdovi_version: &'static str,
+    /// `conversion`, or `manifest` for a `mkvdovi manifest` run, so a review of the collected
+    /// records can tell the two runs of one title apart.
+    origin: &'static str,
     /// `auto`, `l3` or `file:<first 12 hex digits of its SHA-256>`.
     look: String,
     /// The controls of a graded look, in the look file's form.
@@ -177,6 +180,7 @@ impl Record {
         Self {
             record_version: RECORD_VERSION,
             mkvdovi_version: env!("CARGO_PKG_VERSION"),
+            origin: "conversion",
             look: look.name(),
             controls,
             average: AverageMapping {
@@ -192,6 +196,14 @@ impl Record {
             summary,
             shots: shot_records,
         }
+    }
+}
+
+impl Record {
+    /// Marks the record as one of a `mkvdovi manifest` run.
+    pub fn for_manifest(mut self) -> Self {
+        self.origin = "manifest";
+        self
     }
 }
 

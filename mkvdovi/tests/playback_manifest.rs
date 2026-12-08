@@ -178,6 +178,7 @@ fn the_look_matches_the_conversion_for_auto_l3_and_a_look_file() {
         }
         let record = read_json(&work.join(RECORD));
         assert_eq!(record["look"], name);
+        assert_eq!(record["origin"], "manifest");
 
         let mut without_look = outcome.json.clone();
         without_look.as_object_mut().unwrap().remove("look");
