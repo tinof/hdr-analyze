@@ -1,5 +1,5 @@
 {
-  "note": "The look advisor's anchor and limits (ROADMAP WS4.4). auto is mkvdovi's built-in look as a version 1 look file. Owner decision 2026-12-08: each gamma within auto +- 0.12, each saturation within auto +- 0.08, full_at_nits 2 to 15, none_at_nits 15 to 60, and full_at_nits below none_at_nits. look-advisor.py puts both into the prompt and refuses an answer outside them; mkvdovi/src/look/advisor_tests.rs checks that auto is LookParams::AUTO and that every corner is a look file mkvdovi reads.",
+  "note": "The look advisor's anchor and limits (ROADMAP WS4.4). auto is mkvdovi's built-in look as a version 1 look file. Owner decision 2026-12-08: each gamma within auto +- 0.12, each saturation within auto +- 0.08, full_at_nits 2 to 15, none_at_nits 15 to 60, and full_at_nits below none_at_nits. look-advisor.py puts both into the prompt and refuses an answer outside them; mkvdovi/src/look/advisor_tests.rs checks that auto is LookParams::AUTO and that every corner whose full_at_nits is below none_at_nits is a look file mkvdovi reads (corners with both at 15 are refused).",
   "auto": {
     "version": 1,
     "dark_weight": {"full_at_nits": 6, "none_at_nits": 30},
