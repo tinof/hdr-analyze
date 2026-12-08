@@ -95,8 +95,9 @@ highlights in place.
 
 - D is the default for generated HDR10 conversions; C (`l3`) is the fallback; `off` keeps today's
   neutral output.
-- The look is a built-in formula. No model runs inside a conversion. A separate advisor may let
-  headless Claude Code view a title's contact sheets and write a look file that `mkvdovi` reads.
+- The look is a built-in formula. No model runs inside a conversion. A separate advisor lets
+  headless Claude Code view a title's contact sheets and write a look file that `mkvdovi` reads
+  ("The look advisor" below).
 - The average mapping's two constants are fitted on one retail title's shipped metadata.
   `docs/PROVENANCE.md` gets a sentence saying so when the code lands.
 - `mkvdovi` keeps a record of each conversion (measured and written L1, L3, the look and its
@@ -186,6 +187,45 @@ pieces for HDR10+). Code: `mkvdovi/src/look/` (the formula, the look file, the r
   `mkvdovi manifest` run), the look, its controls, the mapping constants and
   counts (L3 offsets at their limit, shots whose rebuilt average lies above their maximum). It
   names no file and no path.
+
+## The look advisor
+
+`scripts/look-advisor/look-advisor.py` suggests a look file for one HDR10 title. It runs outside
+the binaries and uses the Python standard library only. It needs `ffmpeg` with the `zscale`,
+`tonemap`, `drawtext` and `tile` filters, `ffprobe`, and `claude` on `PATH` (not for
+`--sheets-only`).
+
+```
+look-advisor.py INPUT.mkv --out LOOK.json [--sidecar FILE] [--sheets-dir DIR]
+    [--max-sheets 4] [--model opus] [--effort low] [--timeout 600]
+    [--max-budget-usd 2] [--overwrite]
+look-advisor.py INPUT.mkv --sheets-only --sheets-dir DIR
+```
+
+- It reads the input and its L1 sidecar, version 9 only. The sidecar defaults to
+  `<input stem>_measurements.bin.l1.json` beside the input, where `mkvdovi` leaves it.
+- It renders each shot's middle frame into labelled contact sheets, grouped into dark, mid and
+  bright by the dark weight `w` that `mkvdovi` computes. `--max-sheets` caps the sheets per group.
+- One headless `claude -p` call (default Opus at effort `low`, budget USD 2, 600 s) may only read
+  the sheets. It answers the controls of a version 1 look file as JSON, with a reason for each.
+- The script checks the answer against `scripts/look-advisor/bounds.json` and writes the look
+  file itself. Beside it goes `<out stem>.advice.json`: the model, the sheet count, the reasons and
+  the look's name in the record (`file:` and 12 hex digits of the file's SHA-256).
+- Neither file, the prompt nor the sheets name a file, title or path.
+- Exit status 0: the file is written. Exit 1: a sheet, Claude or the answer failed, and no file is
+  written. Exit 2: refused before any work (arguments, input, sidecar, tools). Without a file,
+  `mkvdovi` converts with `--look auto`; an unusable file warns and uses `auto` too.
+- The script keeps copies of `mkvdovi`'s sidecar version, look file version, `APL_FLOOR_NITS` and
+  `WEIGHT_NEIGHBOURS`. `mkvdovi/src/look/advisor_tests.rs` fails when they drift, and checks that
+  the `auto` in `bounds.json` equals the built-in look.
+
+### Decisions for WS4.4 (owner, 2026-12-08)
+
+- Each gamma stays within `auto` ± 0.12 and each saturation within `auto` ± 0.08.
+- `full_at_nits` lies within 2..15 and `none_at_nits` within 15..60, with `full_at_nits` below
+  `none_at_nits`.
+- An answer outside the bounds is refused, not clamped.
+- One `claude` call per run, with no retry.
 
 ## Limits and open questions
 
