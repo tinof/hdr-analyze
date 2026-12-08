@@ -1,10 +1,11 @@
 //! `mkvdovi manifest`: the playback manifest of an HDR10 or HLG MKV (ROADMAP P15.3,
 //! `docs/PLAYBACK_MANIFEST.md`). It measures the input with the AU table (or reuses a pair the
-//! analyzer wrote for this file), settles the RPU parameters with the conversion's own phases, and
-//! writes `<stem>.dvmanifest.json`. With `--rpu` it takes the shots and parameters from an
-//! imported `RPU.bin` instead (`import`, P15.4). It never creates a temp directory, muxes, converts or deletes:
-//! the only files it writes are the measurements, the analyzer log and the manifest, none of which
-//! may be the input.
+//! analyzer wrote for this file), settles the RPU parameters and the look with the conversion's
+//! own phases (ROADMAP WS4.8), and writes `<stem>.dvmanifest.json`. With `--rpu` it takes the
+//! shots and parameters from an imported `RPU.bin` instead (`import`, P15.4), without a look. It
+//! never creates a temp directory, muxes, converts or deletes: the only files it writes are the
+//! measurements, the analyzer log, the manifest and the look's record, none of which may be the
+//! input.
 
 mod au_table;
 mod build;
@@ -29,6 +30,7 @@ use super::analyzer::{
     report_reused_sidecar, resolve_auto_settings, run_hdr_analyzer_at,
 };
 use super::config::settle_configuration;
+use super::look::{self, LookSetting};
 use super::measure::{fresh_analysis_args, Hdr10PlusMode, Measured};
 use crate::cli::{Args, HwAccel, ManifestArgs};
 use crate::external;
@@ -48,6 +50,9 @@ pub(super) struct Paths {
     pub(super) log: PathBuf,
     pub(super) out: PathBuf,
     pub(super) out_tmp: PathBuf,
+    /// The look's record and its temp file, when the manifest carries a look
+    /// ([`with_record`](Self::with_record)).
+    pub(super) record: Option<[PathBuf; 2]>,
 }
 
 impl Paths {
@@ -79,14 +84,22 @@ impl Paths {
             out,
             out_tmp,
             work_dir,
+            record: None,
         }
+    }
+
+    /// The paths with the look's record and its temp file (`pipeline::look::record_paths` of
+    /// the manifest), which a manifest with a look writes after the manifest.
+    pub(super) fn with_record(mut self, record: [PathBuf; 2]) -> Self {
+        self.record = Some(record);
+        self
     }
 
     /// Every path this run writes. The analyzer also writes the sidecar and the AU table, each
     /// through a `.tmp` file it creates with truncation (`hdr_analyzer_mvp` `l1_sidecar.rs`,
     /// `au_table.rs`).
-    fn written(&self) -> [&Path; 8] {
-        [
+    fn written(&self) -> Vec<&Path> {
+        let mut written: Vec<&Path> = vec![
             &self.measurements,
             &self.sidecar,
             &self.sidecar_tmp,
@@ -95,7 +108,9 @@ impl Paths {
             &self.log,
             &self.out,
             &self.out_tmp,
-        ]
+        ];
+        written.extend(self.record.iter().flatten().map(PathBuf::as_path));
+        written
     }
 
     /// The paths of an `RPU.bin` import: the AU table is `<stem>.rpu-import.au.json` (the
@@ -147,6 +162,10 @@ pub fn manifest_file(manifest_args: &ManifestArgs) -> Result<bool> {
         Ok(_) => anyhow::bail!("--trim-targets cannot be empty"),
         Err(_) => anyhow::bail!("--trim-targets must be a comma-separated list of integers."),
     }
+    // An explicit look under --cm-version v29, as `main` refuses it for a conversion.
+    if let Some(conflict) = args.flag_conflict() {
+        anyhow::bail!(conflict);
+    }
     if let Some(missing) = missing_tool() {
         progress::print_error(&missing);
         return Ok(false);
@@ -159,6 +178,19 @@ pub fn manifest_file(manifest_args: &ManifestArgs) -> Result<bool> {
         return Ok(false);
     };
     let rpu_file = manifest_args.rpu.as_deref();
+    // The conversion's look phase, before any file is written: an explicit look this analyzer
+    // cannot measure for is refused here. HLG gets no look, and an import has none (clap refuses
+    // `--look` with `--rpu`).
+    let look = match rpu_file {
+        Some(_) => LookSetting::default(),
+        None => match look::settle(&args, hdr_type, look::analyzer_records_light) {
+            Ok(look) => look,
+            Err(refusal) => {
+                progress::print_error(&refusal);
+                return Ok(false);
+            }
+        },
+    };
     let paths = match rpu_file {
         Some(_) => Paths::for_rpu_import(
             input_file,
@@ -170,6 +202,12 @@ pub fn manifest_file(manifest_args: &ManifestArgs) -> Result<bool> {
             manifest_args.work_dir.as_deref(),
             manifest_args.out.as_deref(),
         ),
+    };
+    let paths = if look.look.is_some() {
+        let record = look::record_paths(&paths.out);
+        paths.with_record(record)
+    } else {
+        paths
     };
     if let Some(alias) = paths.aliasing(input) {
         progress::print_error(&format!(
@@ -214,13 +252,54 @@ pub fn manifest_file(manifest_args: &ManifestArgs) -> Result<bool> {
             identity,
         });
     }
-    let Some((mut measured, pair)) =
-        acquire_pair(input_file, &args, hdr_type, hlg_composer, &paths, &identity)?
+    measured_manifest(Measure {
+        input_file,
+        args: &args,
+        hdr_type,
+        hlg_composer,
+        look: &look,
+        paths: &paths,
+        identity,
+    })
+}
+
+/// What [`measured_manifest`] works from: the admitted input and its settled look.
+struct Measure<'a> {
+    input_file: &'a str,
+    args: &'a Args,
+    hdr_type: HdrFormat,
+    hlg_composer: Option<Composer>,
+    look: &'a LookSetting,
+    paths: &'a Paths,
+    identity: FileIdentity,
+}
+
+/// The manifest of measured shots: the measurement pair, the conversion's configuration and look
+/// phases on its shots, the manifest, and the look's record. `Ok(false)`: refused, printed.
+fn measured_manifest(request: Measure<'_>) -> Result<bool> {
+    let Measure {
+        input_file,
+        args,
+        hdr_type,
+        hlg_composer,
+        look,
+        paths,
+        identity,
+    } = request;
+    let Some((mut measured, pair)) = acquire_pair(
+        input_file,
+        args,
+        hdr_type,
+        hlg_composer,
+        look.needs_light(),
+        paths,
+        &identity,
+    )?
     else {
         return Ok(false);
     };
     let Some(settled) =
-        settle_configuration(input_file, &args, hlg_composer, &mut measured, None, None)
+        settle_configuration(input_file, args, hlg_composer, &mut measured, None, None)
     else {
         return Ok(false);
     };
@@ -234,10 +313,20 @@ pub fn manifest_file(manifest_args: &ManifestArgs) -> Result<bool> {
         ));
         return Ok(false);
     }
+    // As `prepare_configuration` does for `extra.json`: the look phase on the sidecar's shots, so
+    // the manifest carries the conversion's trims and falls back as the conversion does.
+    let mut shots = metadata::sidecar_shots(sidecar);
+    let applied = match look::apply(look, &measured, Some(&mut shots)) {
+        Ok(applied) => applied,
+        Err(refusal) => {
+            progress::print_error(&refusal);
+            return Ok(false);
+        }
+    };
 
     let trims = args.trim_targets_nits().unwrap_or_default();
     let manifest = build::manifest(&build::Inputs {
-        file_name: input
+        file_name: Path::new(input_file)
             .file_name()
             .unwrap_or_default()
             .to_string_lossy()
@@ -248,19 +337,28 @@ pub fn manifest_file(manifest_args: &ManifestArgs) -> Result<bool> {
         settled: &settled,
         trim_targets: &trims,
         hlg_composer,
+        shots,
+        look: applied
+            .as_ref()
+            .and(look.look.as_ref())
+            .map(crate::look::Look::name),
     })?;
-    write_manifest(&manifest, &paths)?;
+    write_manifest(&manifest, paths)?;
     let class = manifest
         .coverage
         .first()
         .map_or("none", |range| quality_name(range.class));
     progress::print_info(&format!(
-        "Manifest written: {} ({} shots over {} pictures, coverage {class}, lookup key {}).",
+        "Manifest written: {} ({} shots over {} pictures, coverage {class}, look {}, lookup key {}).",
         paths.out.display(),
         manifest.shots.len(),
         manifest.aus.picture_count(),
+        manifest.look.as_ref().map_or("off", |look| look.name.as_str()),
         manifest.source.lookup_key
     ));
+    if let Some(applied) = &applied {
+        look::write_record(&paths.out, applied);
+    }
     Ok(true)
 }
 
@@ -347,12 +445,15 @@ fn refusal_hint(format: HdrFormat) -> &'static str {
 }
 
 /// A measurement pair for the input: the one in the work directory when it is valid for this
-/// input and these settings, else a fresh analysis with the AU table. `None`: refused, printed.
+/// input and these settings, else a fresh analysis with the AU table. `needs_light`: the look
+/// reads the light levels of sidecar v9, so an older pair is analyzed again. `None`: refused,
+/// printed.
 fn acquire_pair(
     input_file: &str,
     args: &Args,
     hdr_type: HdrFormat,
     hlg_composer: Option<Composer>,
+    needs_light: bool,
     paths: &Paths,
     identity: &FileIdentity,
 ) -> Result<Option<(Measured, Pair)>> {
@@ -363,10 +464,11 @@ fn acquire_pair(
         bl_source_file: PathBuf::from(input_file),
         l1_sidecar: None,
         hdr10plus_mode: Hdr10PlusMode::Metadata,
-        // A manifest describes the RPUs of `--look off` (`ManifestArgs::conversion_args`).
-        needs_light: false,
+        needs_light,
     };
-    if let Some((sidecar, pair)) = reusable_pair(input_file, args, hlg_composer, paths, identity) {
+    if let Some((sidecar, pair)) =
+        reusable_pair(input_file, args, hlg_composer, needs_light, paths, identity)
+    {
         // `settle_configuration` loads a sidecar only when none is set.
         measured.l1_sidecar = Some(sidecar);
         return Ok(Some((measured, pair)));
@@ -412,12 +514,14 @@ fn acquire_pair(
 }
 
 /// The work directory's pair, when every check passes: the sidecar is valid for this input and
-/// composer and was sampled exactly as these settings sample, and the AU table is bound to it and
-/// describes the input as it is now. Each failure says why and leads to a fresh analysis.
+/// composer, records light levels when the look needs them, and was sampled exactly as these
+/// settings sample, and the AU table is bound to it and describes the input as it is now. Each
+/// failure says why and leads to a fresh analysis.
 fn reusable_pair(
     input_file: &str,
     args: &Args,
     hlg_composer: Option<Composer>,
+    needs_light: bool,
     paths: &Paths,
     identity: &FileIdentity,
 ) -> Option<(L1Sidecar, Pair)> {
@@ -431,7 +535,7 @@ fn reusable_pair(
         }
         return None;
     }
-    match checked_pair(input_file, args, hlg_composer, paths, identity) {
+    match checked_pair(input_file, args, hlg_composer, needs_light, paths, identity) {
         Ok((sidecar, pair, advisories)) => {
             report_reused_sidecar(&sidecar, &paths.measurements, args);
             print_sidecar_advisories(&advisories);
@@ -457,6 +561,7 @@ fn checked_pair(
     input_file: &str,
     args: &Args,
     hlg_composer: Option<Composer>,
+    needs_light: bool,
     paths: &Paths,
     identity: &FileIdentity,
 ) -> Result<(L1Sidecar, Pair, Vec<String>), String> {
@@ -464,7 +569,8 @@ fn checked_pair(
     let expect =
         metadata::SidecarExpectation::for_input(input, metadata::get_frame_count(input_file))
             .with_hlg_composer(hlg_composer)
-            .with_nvdec_route(args.hwaccel == HwAccel::Cuda);
+            .with_nvdec_route(args.hwaccel == HwAccel::Cuda)
+            .with_luminance(needs_light);
     let (sidecar, advisories) = metadata::load_l1_sidecar(&paths.measurements, &expect)
         .map_err(|error| error.to_string())?;
     check_sampling(&sidecar, args)?;

@@ -220,13 +220,18 @@ pub fn path_for(output_file: &Path, record_dir: Option<&Path>) -> PathBuf {
     }
 }
 
+/// The temporary file [`write`] stages the record at `path` in: `<path>.part`.
+pub fn staged_path(path: &Path) -> PathBuf {
+    let mut staged = path.as_os_str().to_owned();
+    staged.push(".part");
+    PathBuf::from(staged)
+}
+
 /// Writes `record` to `path` (replacing an earlier one), through a temporary file in the same
 /// directory so a reader never sees a partial record.
 pub fn write(record: &Record, path: &Path) -> Result<(), String> {
     let json = serde_json::to_vec_pretty(record).map_err(|error| error.to_string())?;
-    let mut staged = path.as_os_str().to_owned();
-    staged.push(".part");
-    let staged = PathBuf::from(staged);
+    let staged = staged_path(path);
     std::fs::write(&staged, json)
         .and_then(|()| std::fs::rename(&staged, path))
         .map_err(|error| {

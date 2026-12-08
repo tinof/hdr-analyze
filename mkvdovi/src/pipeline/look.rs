@@ -236,13 +236,27 @@ pub(super) fn apply(
     }))
 }
 
+/// `$MKVDOVI_RECORD_DIR` when it is set and not empty.
+fn record_dir() -> Option<PathBuf> {
+    std::env::var_os(record::RECORD_DIR_ENV)
+        .filter(|dir| !dir.is_empty())
+        .map(PathBuf::from)
+}
+
+/// The files [`write_record`] writes for `output_file`: the record and the temporary file it is
+/// staged in.
+pub(super) fn record_paths(output_file: &Path) -> [PathBuf; 2] {
+    let path = record::path_for(output_file, record_dir().as_deref());
+    let staged = record::staged_path(&path);
+    [path, staged]
+}
+
 /// Writes the record of an applied look after a successful conversion (docs/LOOK.md):
 /// `<output stem>.look.json` beside the output, or into `$MKVDOVI_RECORD_DIR`, created when
-/// missing. A failure only warns: the conversion is complete.
+/// missing. A failure only warns: the conversion is complete. `mkvdovi manifest` writes it beside
+/// the manifest.
 pub(super) fn write_record(output_file: &Path, applied: &AppliedLook) {
-    let dir = std::env::var_os(record::RECORD_DIR_ENV)
-        .filter(|dir| !dir.is_empty())
-        .map(PathBuf::from);
+    let dir = record_dir();
     let path = record::path_for(output_file, dir.as_deref());
     let written = dir
         .as_deref()

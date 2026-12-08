@@ -1,8 +1,9 @@
 //! `mkvdovi manifest` (ROADMAP P15.3, docs/PLAYBACK_MANIFEST.md) end to end. For each source the
 //! manifest is written into a separate work directory, the same source is then converted with
-//! `--keep-source`, and the player's path is replayed: the source's packets go through
-//! `AuMatcher` in decode order, and the RPU the builder writes for each AU must equal, byte for
-//! byte, the RPU NAL that AU carries in the converted file. The two runs analyze independently.
+//! `--keep-source` and the same flags, and the player's path is replayed: the source's packets go
+//! through `AuMatcher` in decode order, and the RPU the builder writes for each AU, from the
+//! shot's L1 and the look's trims, must equal, byte for byte, the RPU NAL that AU carries in the
+//! converted file. The two runs analyze independently.
 //!
 //! Skipped (with a message) when ffmpeg with libx265, ffprobe, mkvmerge, mediainfo or dovi_tool
 //! is missing, or when no `hdr_analyzer_mvp` that writes the AU table (`au-table-v1`) is built
@@ -35,9 +36,10 @@ fn pq_with_b_frames_matches_the_conversion_and_rejects_another_encode() {
         &format!("keyint=24:min-keyint=24:bframes=3:b-adapt=0:{PQ_TAGS}:{MASTERING}"),
     );
     let source = mux(dir.path(), SOURCE, &raw, &[]);
-    let outcome = check_parity(dir.path(), &source, &[]);
+    let outcome = check_parity(dir.path(), &source, LOOK_OFF);
     let manifest = &outcome.manifest;
     assert!(matches!(manifest.rpu.profile, Profile::P81 { .. }));
+    assert_no_look(dir.path(), &outcome);
     assert_eq!(manifest.luminance_mapping().unwrap(), "pq");
     assert!(distinct_l1(manifest) >= 2, "{:?}", manifest.shots);
     assert_eq!(manifest.coverage[0].class, QualityClass::Full);
@@ -86,6 +88,129 @@ fn pq_with_b_frames_matches_the_conversion_and_rejects_another_encode() {
         .any(|verdict| matches!(verdict, AuVerdict::Inject { .. })));
 }
 
+/// A manifest without a look: no `look` key, no trims and no record beside it.
+fn assert_no_look(dir: &Path, outcome: &Outcome) {
+    assert_eq!(outcome.manifest.look, None);
+    assert!(
+        outcome.json.get("look").is_none(),
+        "{}",
+        outcome.json["look"]
+    );
+    assert!(
+        !dir.join("work").join(RECORD).exists(),
+        "a record was written"
+    );
+}
+
+/// A look file (docs/LOOK.md) whose controls differ from auto's at both ends of the dark weight.
+const LOOK_FILE: &str = r#"{"version": 1,
+ "dark_weight": {"full_at_nits": 4, "none_at_nits": 40},
+ "target_100": {"gamma": {"bright": 0.20, "dark": 0.30}, "saturation": {"bright": 0.10, "dark": 0.02}},
+ "target_600": {"gamma": {"bright": 0.05, "dark": 0.15}, "saturation": {"bright": 0.00, "dark": 0.08}}}"#;
+
+/// ROADMAP WS4.8: a manifest carries the look of the conversion with the same `--look`, through
+/// the conversion's own look phase. For `auto`, `l3` and a look file every AU's RPU equals the
+/// conversion's byte for byte, the record lies beside the manifest, and the `look` key is the only
+/// difference from the manifest without a look, so a reader that predates the key (the fork's pin
+/// of `dovi_rpu_builder`) reads the same manifest and writes the same L1-only RPUs.
+#[test]
+fn the_look_matches_the_conversion_for_auto_l3_and_a_look_file() {
+    require_tools!();
+    let dir = tempfile::tempdir().unwrap();
+    // Dark before frame 20 and bright after: the shots take the two ends of the dark weight.
+    let raw = encode(
+        dir.path(),
+        "pq",
+        STEP,
+        48,
+        &format!("keyint=24:min-keyint=24:bframes=3:b-adapt=0:{PQ_TAGS}:{MASTERING}"),
+    );
+    let source = mux(dir.path(), SOURCE, &raw, &[]);
+    let work = dir.path().join("work");
+    // First without a look: its pair (sidecar v9) is reused by every look below.
+    let off = write_manifest(dir.path(), LOOK_OFF);
+    assert_no_look(dir.path(), &off);
+    assert!(distinct_l1(&off.manifest) >= 2, "{:?}", off.manifest.shots);
+
+    let look_file = dir.path().join("dark.look.json");
+    std::fs::write(&look_file, LOOK_FILE).unwrap();
+    let file_name = format!("file:{}", &sha256(LOOK_FILE.as_bytes())[..12]);
+    let mut graded = Vec::new();
+    for (look, name) in [
+        ("auto", "auto"),
+        ("l3", "l3"),
+        (look_file.to_str().unwrap(), file_name.as_str()),
+    ] {
+        let outcome = check_parity(dir.path(), &source, &["--look", look]);
+        assert!(
+            outcome.log.contains("Reusing the measurements"),
+            "{}",
+            outcome.log
+        );
+        let manifest_look = outcome
+            .manifest
+            .look
+            .as_ref()
+            .expect("a manifest with a look");
+        assert_eq!(manifest_look.name, name);
+        assert_eq!(outcome.json["look"]["name"], name);
+        let trims = &manifest_look.shots;
+        assert_eq!(trims.len(), outcome.manifest.shots.len());
+        assert!(trims.iter().all(|shot| shot.l3.is_some()), "{trims:?}");
+        assert!(trims.windows(2).any(|pair| pair[0] != pair[1]), "{trims:?}");
+        if name == "l3" {
+            assert!(trims
+                .iter()
+                .all(|shot| shot.l8.is_empty() && shot.l2.is_empty()));
+        } else {
+            // L8 at 100 and 600 nits with L2 at their peaks; the 100-nit gamma lift lowers the
+            // power code below neutral. (Two shots share one dark weight: it is the median over
+            // a shot and three neighbours on each side.)
+            let targets: Vec<u8> = trims[0]
+                .l8
+                .iter()
+                .map(|trim| trim.target_display_index)
+                .collect();
+            assert_eq!(targets, [1, 27]);
+            assert_eq!(trims[0].l2.len(), 2);
+            assert!(trims[0].l8[0].trim_power < 2048, "{trims:?}");
+            graded.push(trims.clone());
+        }
+        let record = read_json(&work.join(RECORD));
+        assert_eq!(record["look"], name);
+
+        let mut without_look = outcome.json.clone();
+        without_look.as_object_mut().unwrap().remove("look");
+        assert_eq!(without_look, off.json);
+
+        std::fs::remove_file(work.join(RECORD)).unwrap();
+        std::fs::remove_dir_all(dir.path().join("conversion")).unwrap();
+    }
+    assert_ne!(graded[0], graded[1], "the look file gave auto's trims");
+
+    // An explicit look under CM v2.9 is refused before any analysis, as for a conversion.
+    let refused = mkvdovi_cmd()
+        .current_dir(dir.path())
+        .args([
+            "manifest",
+            SOURCE,
+            "--work-dir",
+            "refused",
+            "--hwaccel",
+            "none",
+        ])
+        .args(["--look", "auto", "--cm-version", "v29"])
+        .output()
+        .unwrap();
+    let log = log_of(&refused);
+    assert!(!refused.status.success(), "{log}");
+    assert!(
+        log.contains("--cm-version v29") && log.contains("--look off"),
+        "{log}"
+    );
+    assert!(!dir.path().join("refused").exists());
+}
+
 #[test]
 fn hlg_bt2100_matches_the_conversion_and_a_preset_pair_is_not_reused() {
     require_tools!();
@@ -108,8 +233,10 @@ fn hlg_bt2100_matches_the_conversion_and_a_preset_pair_is_not_reused() {
         }
     );
 
+    // At the default look, which HLG does not take.
     let outcome = check_parity(dir.path(), &source, &[]);
     let manifest = &outcome.manifest;
+    assert_no_look(dir.path(), &outcome);
     assert!(
         outcome.log.contains("cannot be reused") && outcome.log.contains("re-analyzing"),
         "{}",
@@ -157,7 +284,7 @@ fn variable_frame_rate_matches_the_conversion() {
     std::fs::write(&stamps_path, stamps).unwrap();
     let timestamps = format!("0:{}", stamps_path.display());
     let source = mux(dir.path(), SOURCE, &raw, &["--timestamps", &timestamps]);
-    let outcome = check_parity(dir.path(), &source, &[]);
+    let outcome = check_parity(dir.path(), &source, LOOK_OFF);
     let mut pts = outcome.manifest.aus.pts.clone();
     pts.sort_unstable();
     let steps: BTreeSet<i64> = pts.windows(2).map(|pair| pair[1] - pair[0]).collect();
@@ -176,7 +303,7 @@ fn non_zero_start_matches_the_conversion() {
         &format!("keyint=12:min-keyint=12:bframes=2:b-adapt=0:{PQ_TAGS}:{MASTERING}"),
     );
     let source = mux(dir.path(), SOURCE, &raw, &["--sync", "0:2000"]);
-    let outcome = check_parity(dir.path(), &source, &[]);
+    let outcome = check_parity(dir.path(), &source, LOOK_OFF);
     assert_eq!(outcome.manifest.aus.pts.iter().min(), Some(&2000));
 }
 
@@ -200,7 +327,7 @@ fn open_gop_cut_matches_the_conversion() {
         .args(["--split", "parts:00:00:01-00:00:10"])
         .arg(&full));
     std::fs::remove_file(&full).unwrap();
-    let outcome = check_parity(dir.path(), &source, &[]);
+    let outcome = check_parity(dir.path(), &source, LOOK_OFF);
     let manifest = &outcome.manifest;
     assert_eq!(manifest.leading_skipped, 3);
     // Shot 0 absorbs the leading pictures, so the step is 3 pictures later than measured.
@@ -247,7 +374,7 @@ fn ffmpeg_open_gop_cut_is_refused_and_its_mkvmerge_remux_matches_the_conversion(
     assert_eq!(sidecar["source"]["leading_skipped_frames"], 1);
     assert_eq!(sidecar["source"]["stream_frames"], cut_packets.len());
 
-    let converted = convert(dir.path(), &[]);
+    let converted = convert(dir.path(), LOOK_OFF);
 
     let remux = mkvmerge_remux(&cut, &dir.path().join("remux"));
     // `packets` also asserts that every packet of the remux has a pts.
@@ -257,7 +384,7 @@ fn ffmpeg_open_gop_cut_is_refused_and_its_mkvmerge_remux_matches_the_conversion(
         remux_payloads == cut_payloads,
         "the remux must keep every packet, in decode order"
     );
-    let outcome = write_manifest(&dir.path().join("remux"), &[]);
+    let outcome = write_manifest(&dir.path().join("remux"), LOOK_OFF);
     assert_eq!(outcome.manifest.leading_skipped, 1);
     assert_rpus_equal_the_conversion(&outcome.manifest, &remux, &converted);
 }
@@ -279,6 +406,7 @@ fn cm_v29_trims_l5_and_measured_light_levels_match_the_conversion() {
     );
     let source = mux(dir.path(), SOURCE, &raw, &[]);
     for flags in [
+        // At the default look, which CM v2.9 does not take.
         &["--cm-version", "v29"][..],
         &[
             "--trim-targets",
@@ -289,10 +417,13 @@ fn cm_v29_trims_l5_and_measured_light_levels_match_the_conversion() {
             "1",
             "--reference-mode",
             "true",
+            "--look",
+            "off",
         ],
     ] {
         let outcome = check_parity(dir.path(), &source, flags);
         let manifest = &outcome.manifest;
+        assert_no_look(dir.path(), &outcome);
         let level5 = manifest.rpu.level5.expect("the letterbox gives L5");
         assert!(level5.top > 0 && level5.top != level5.bottom, "{level5:?}");
         assert_ne!(manifest.rpu.level6.max_content_light_level, 1000);
@@ -322,6 +453,8 @@ fn a_tampered_pair_is_analyzed_again() {
     );
     mux(dir.path(), SOURCE, &raw, &[]);
     let first = write_manifest(dir.path(), &[]);
+    // The default look of an HDR10 manifest is the conversion's, auto.
+    assert_eq!(first.json["look"]["name"], "auto");
     let work = dir.path().join("work");
     let sidecar = work.join("clip_measurements.bin.l1.json");
     let table = work.join("clip_measurements.bin.au.json");

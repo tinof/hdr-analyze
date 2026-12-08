@@ -1,14 +1,14 @@
-//! Assembling the [`PlaybackManifest`] from a checked pair, the settled RPU inputs and the source
-//! identity, and the coverage class; or, for an imported `RPU.bin`, from the AU table and what
-//! the file was proven to carry.
+//! Assembling the [`PlaybackManifest`] from a checked pair, the settled RPU inputs, the shots with
+//! the look's trims and the source identity, and the coverage class; or, for an imported
+//! `RPU.bin`, from the AU table and what the file was proven to carry.
 
 use anyhow::{bail, Context, Result};
 use dovi84_composer::Composer;
 use dovi_rpu_builder::manifest::{
-    Aus, Coverage, L1Policy, ManifestShot, PlaybackManifest, Producer, QualityClass, Source, Track,
-    PQ_MAPPING,
+    Aus, Coverage, L1Policy, ManifestLook, ManifestShot, PlaybackManifest, Producer, QualityClass,
+    Source, Track, PQ_MAPPING,
 };
-use dovi_rpu_builder::{Profile, RpuParams};
+use dovi_rpu_builder::{ExtraShots, Profile, RpuParams};
 use serde_json::{Map, Value};
 
 use super::au_table::{AuTable, Pair, AU_TABLE_VERSION};
@@ -55,13 +55,18 @@ pub(super) struct Inputs<'a> {
     pub(super) settled: &'a Settled,
     pub(super) trim_targets: &'a [u32],
     pub(super) hlg_composer: Option<Composer>,
+    /// The sidecar's shots ([`metadata::sidecar_shots`]) with the trims the look phase gave them,
+    /// as the conversion's `extra.json` gets them.
+    pub(super) shots: ExtraShots,
+    /// The look's name when the look phase applied one; `None`: no look, the shots carry no trims.
+    pub(super) look: Option<String>,
 }
 
 pub(super) fn manifest(inputs: &Inputs<'_>) -> Result<PlaybackManifest> {
     let table = &inputs.pair.table;
     let rpu = rpu(inputs)?;
     let pictures = table.aus.picture_count();
-    let extra = metadata::sidecar_shots(inputs.sidecar);
+    let extra = &inputs.shots;
     if extra.length != pictures {
         bail!(
             "the sidecar's shots cover {} pictures, the AU table has {pictures}",
@@ -76,6 +81,10 @@ pub(super) fn manifest(inputs: &Inputs<'_>) -> Result<PlaybackManifest> {
             l1: shot.l1,
         })
         .collect();
+    let look = inputs.look.clone().map(|name| ManifestLook {
+        name,
+        shots: extra.shots.iter().map(|shot| shot.trims.clone()).collect(),
+    });
     let analysis = analysis(&inputs.pair.sidecar, &table.scene)?;
     let class = quality_class(&analysis);
     assemble(Parts {
@@ -90,6 +99,7 @@ pub(super) fn manifest(inputs: &Inputs<'_>) -> Result<PlaybackManifest> {
         analysis,
         rpu,
         shots,
+        look,
         class,
     })
 }
@@ -124,6 +134,8 @@ pub(super) fn imported(inputs: Imported<'_>) -> Result<PlaybackManifest> {
         analysis,
         rpu: inputs.rpu,
         shots: inputs.shots,
+        // An import reproduces RPUs without trims (`--look off`); it has no look.
+        look: None,
         class: QualityClass::Approximate,
     })
 }
@@ -140,6 +152,7 @@ struct Parts<'a> {
     analysis: Map<String, Value>,
     rpu: RpuParams,
     shots: Vec<ManifestShot>,
+    look: Option<ManifestLook>,
     class: QualityClass,
 }
 
@@ -192,7 +205,7 @@ fn assemble(parts: Parts<'_>) -> Result<PlaybackManifest> {
             end: table.aus.picture_count(),
             class: parts.class,
         }],
-        look: None,
+        look: parts.look,
     };
     manifest
         .validate()
