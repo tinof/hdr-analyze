@@ -36,7 +36,11 @@ const HDR10PLUS_SCENES: [(u64, u64); 3] = [(0, 1500), (HDR10PLUS_START, 2000), (
 
 #[allow(deprecated)]
 fn mkvdovi_cmd() -> Command {
-    Command::cargo_bin("mkvdovi").expect("Failed to find mkvdovi binary")
+    let mut command = Command::cargo_bin("mkvdovi").expect("Failed to find mkvdovi binary");
+    // A conversion with a look writes its record into $MKVDOVI_RECORD_DIR when set: keep test
+    // records out of the developer's real record folder.
+    command.env_remove("MKVDOVI_RECORD_DIR");
+    command
 }
 
 fn run(command: &mut Command) -> Output {
@@ -268,6 +272,7 @@ fn convert(dir: &Path, flags: &[&str]) -> String {
 /// Runs `mkvdovi` with the options every conversion here shares; the status and the log.
 fn try_convert(mut mkvdovi: Command, dir: &Path, flags: &[&str]) -> (bool, String) {
     let conversion = mkvdovi
+        .env_remove("MKVDOVI_RECORD_DIR")
         .current_dir(dir)
         .arg(SOURCE)
         .args([
@@ -418,6 +423,7 @@ fn hybrid_refuses_an_analyzer_without_the_frame_peak_before_analysis() {
     synthesize_hdr10plus_clip(&clip);
     let hybrid = |mkvdovi: &Path| {
         let conversion = Command::new(mkvdovi)
+            .env_remove("MKVDOVI_RECORD_DIR")
             .current_dir(&clip)
             .arg(SOURCE)
             .args(["--keep-source", "--hwaccel", "none", "--no-resume"])
@@ -582,6 +588,7 @@ fn fingerprinted_settings(mut mkvdovi: Command, clip: &Path, shim: &Path) -> Str
         std::env::var("PATH").unwrap_or_default()
     );
     let run = mkvdovi
+        .env_remove("MKVDOVI_RECORD_DIR")
         .current_dir(clip)
         .env("PATH", path)
         .arg(SOURCE)

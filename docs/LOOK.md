@@ -146,7 +146,8 @@ pieces for HDR10+). Code: `mkvdovi/src/look/` (the formula, the look file, the r
   configurable. The resume fingerprint names the file by the first 12 hex digits of its SHA-256.
 - `auto` and a look file need the light levels of sidecar v9: older measurements are re-analyzed.
   An analyzer whose `--help` does not name `l1-sidecar-luminance` turns the default into `l3` with
-  a warning, and refuses an explicit `auto` or look file before any temp work.
+  a warning, and refuses an explicit `auto` or look file before any temp work. More than 8
+  distinct L2 targets with `--trim-targets` do the same.
 - No look for HLG, Dolby Vision inputs (also under `--mdfix`), L1 from HDR10+ metadata, or under
   `--cm-version v29` and `--legacy-madvr-l1` (an explicit look with either is refused at
   startup). `mkvdovi manifest` describes the RPUs of `--look off`.

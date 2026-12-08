@@ -131,7 +131,13 @@ pub(super) fn settle(
     }
     if let Look::Graded { .. } = look {
         if let Some(refusal) = l2_target_refusal(args) {
-            return Err(refusal);
+            if explicit {
+                return Err(refusal);
+            }
+            progress::print_warn(&format!(
+                "{refusal} The default look uses l3: L3 only, no L8 or L2 trims."
+            ));
+            look = Look::L3;
         }
     }
     Ok(LookSetting {
@@ -194,7 +200,7 @@ pub(super) struct AppliedLook {
 
 /// Plans the look over the settled `shots` (the `extra.json` shots of `measured`'s sidecar) and
 /// writes each shot's trims into them. `None` for a file without a look, or one whose L1 is not
-/// from measured shots (the HDR10+ metadata path), which an explicit look reports. `Err`: the
+/// from measured shots (the HDR10+ metadata path), which it reports. `Err`: the
 /// plan failed.
 pub(super) fn apply(
     setting: &LookSetting,
@@ -205,11 +211,9 @@ pub(super) fn apply(
         return Ok(None);
     };
     let (Some(sidecar), Some(shots)) = (measured.l1_sidecar.as_ref(), shots) else {
-        if setting.explicit {
-            progress::print_info(
-                "--look: L1 comes from the HDR10+ metadata, not from measured shots, so this file gets no look.",
-            );
-        }
+        progress::print_info(
+            "No look: L1 comes from the HDR10+ metadata, not from measured shots.",
+        );
         return Ok(None);
     };
     let inputs = SceneInput::from_sidecar(sidecar);
@@ -304,7 +308,7 @@ fn report(look: &Look, plans: &[ShotPlan]) {
     }
     let limited = plans.iter().filter(|plan| plan.l3_limited).count();
     if limited > 0 {
-        progress::print_info(&format!(
+        progress::print_warn(&format!(
             "The L3 offsets of {limited} shot(s) reach their limit (-2048..2047); those shots carry the nearest value."
         ));
     }
@@ -801,11 +805,17 @@ mod tests {
     #[test]
     fn a_graded_look_refuses_more_than_eight_l2_targets_with_the_trim_targets() {
         // 100 and 600 are among the user's targets: 8 distinct codes in all.
-        let eight = ["--trim-targets", "100,200,300,400,500,600,700,800"];
+        let eight = [
+            "--trim-targets",
+            "100,200,300,400,500,600,700,800",
+            "--look",
+            "auto",
+        ];
         assert!(settled(&eight, HdrFormat::Hdr10Unsupported, true).0.is_ok());
         // Seven others plus the look's two: 9.
         let nine = ["--trim-targets", "200,300,400,500,700,800,900"];
-        let refusal = settled(&nine, HdrFormat::Hdr10Unsupported, true)
+        let explicit_nine = [nine[0], nine[1], "--look", "auto"];
+        let refusal = settled(&explicit_nine, HdrFormat::Hdr10Unsupported, true)
             .0
             .unwrap_err();
         assert!(
@@ -826,6 +836,16 @@ mod tests {
         assert_eq!(
             look_of(&nine, HdrFormat::Hdr10Unsupported, false),
             Some(Look::L3)
+        );
+        // With a capable analyzer the default degrades to l3 instead of refusing the file, as it
+        // does for an analyzer without light levels; only an explicit look refuses.
+        assert_eq!(
+            look_of(&nine, HdrFormat::Hdr10Unsupported, true),
+            Some(Look::L3)
+        );
+        assert_eq!(
+            look_of(&eight[..2], HdrFormat::Hdr10Unsupported, true),
+            Some(Look::auto())
         );
         // Targets with one PQ code count once, as the builder counts them.
         assert!(settled(

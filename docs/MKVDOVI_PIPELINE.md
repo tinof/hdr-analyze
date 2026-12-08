@@ -463,11 +463,11 @@ This section covers the code on each side.
   `--cm-version v29` and `--legacy-madvr-l1`; an unusable look file warns and uses `auto`; an
   analyzer whose `--help` lacks `l1-sidecar-luminance` turns the default into `l3` with a warning
   and refuses an explicit `auto` or look file; more than 8 distinct L2 targets with
-  `--trim-targets` are refused. `config::prepare_configuration` then plans the settled sidecar's
+  `--trim-targets` do the same. `config::prepare_configuration` then plans the settled sidecar's
   scenes (the hybrid pieces for HDR10+) with `look::plan`, puts each shot's trims into the
   `extra.json` shots (`look::apply`) and writes them (`metadata::write_extra_json`). L3 offsets
   are the measured L1 minus `L1::clamped(V29)` with the average at `max(avg, 595 + 0.51 × avg)`,
-  limited to -2048..2047 (the limited shots are counted in an info line). The dark weight reads
+  limited to -2048..2047 (the limited shots are counted in a warning). The dark weight reads
   `frames.luminance_nits` at each scene's middle frame, in measured frames. HDR10+ on the
   metadata path has no shots and gets no look. `mkvdovi manifest` sets `--look off`.
 - **The record** (`look/record.rs`, `pipeline::look::write_record`): after a successful
