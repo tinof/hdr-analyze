@@ -53,20 +53,20 @@ confirms the block instead of re-ranking unless something changed (its ready que
 `file:line`) on each examined item lets a later run re-check only what changed since that commit.
 Only IDs inside an owner-list entry's bold lead count as waiting for the owner.
 
-### Next up (checked 2026-12-08 at main@0233705)
-<!-- roadmap-next: rev=7 scope=all config=926d049b55c4 probes=gpu:ok,corpus:ok,setsid:ok ready=a850242e4303 skip=P6.4,P12.2,WS1.6 -->
+### Next up (checked 2026-12-08 at main@4787d96)
+<!-- roadmap-next: rev=7 scope=all config=926d049b55c4 probes=gpu:ok,corpus:ok,setsid:ok ready=a850242e4303 skip=P6.4,P12.2,WS1.6,WS4.4 -->
 
-Ranked on the WSL host (GPU and corpus present). Focus puts WS4 first; WS4 has no Priorities row,
-so the queue sorts it last and P6.4, P12.2 and WS1.6 are passed over.
+Ranked on the WSL host (GPU and corpus present). Focus puts WS4 first and v0.10.0 waits for WS4.6;
+WS4 has no Priorities row, so the queue sorts it last and P6.4, P12.2, WS1.6 and WS4.4 are passed over.
 
 1. **WS4.6 Cut the CPU cost of the light level** (Focus, WS4). Gate: CPU fps within 5% of 0f170cc;
-   parity; WS4.3's APL check. Why: the 23% slowdown is in Unreleased and v0.10.0 waits for it.
+   parity; WS4.3's APL check. Why: since #185 the default look re-analyses pre-v9 measurements, so
+   the 23% slowdown hits every default CPU conversion; v0.10.0 waits for it.
    Branch: `fix/ws4-6-light-cpu-cost`. Release: patch (ships in v0.10.0)
-2. **P10.5 Decide whether the measured L1 minimum reaches the RPU** (priority 3, Focus). Gate: the
+2. **WS4.7 Add `mkvdovi/src/look/**` to Tier 2 paths and `highRisk`** (Focus, WS4). Gate:
+   `panel-trigger`. Why: the look now changes every default HDR10 RPU. Branch: `chore/ws4-7-look-tier2`. Release: none
+3. **P10.5 Decide whether the measured L1 minimum reaches the RPU** (priority 3, Focus). Gate: the
    blinded C9 A/B of four cuts. Why: next in Focus after WS4. Branch: `feat/p10-5-l1-min-ab`. Release: none
-
-**Reassess:** new-defect (WS4.3, PR #185): WS4.7 added; the default look re-analyses pre-v9
-measurements, so WS4.6's CPU cost now hits every default conversion on a CPU-only host.
 
 ### Waiting for the owner
 
