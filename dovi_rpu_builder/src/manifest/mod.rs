@@ -3,17 +3,23 @@
 //! plays. mkvdovi writes it ([`PlaybackManifest::to_json`]); the NuvioTV fork reads it
 //! ([`PlaybackManifest::parse`]) and asks an [`AuMatcher`] for each AU's L1.
 //!
+//! An optional [`ManifestLook`] carries the per-shot L3, L8 and L2 trims of mkvdovi's `--look`
+//! (ROADMAP WS4.8); [`PlaybackManifest::shot_trims`] gives a shot's trims for
+//! [`RpuBuilder::shot_with_trims`].
+//!
 //! The parser is strict and never panics: every refusal is [`Error::Manifest`]. A parsed manifest
-//! is internally consistent (AU table, shots, coverage), its `rpu` builds with
-//! [`RpuBuilder::new`], and its composer matches the mapping the analysis measured through. No
-//! digest is computed here: SHA-256 values are compared as hex strings, computed by the producer
-//! and the player.
+//! is internally consistent (AU table, shots, coverage, look), its `rpu` builds with
+//! [`RpuBuilder::new`], every shot builds with its trims, and its composer matches the mapping the
+//! analysis measured through. No digest is computed here: SHA-256 values are compared as hex
+//! strings, computed by the producer and the player.
 //!
 //! [`Error::Manifest`]: crate::Error::Manifest
 //! [`RpuBuilder::new`]: crate::RpuBuilder::new
+//! [`RpuBuilder::shot_with_trims`]: crate::RpuBuilder::shot_with_trims
 
 mod crc32;
 mod json;
+mod look;
 mod matcher;
 mod rpu_json;
 #[cfg(test)]
@@ -32,8 +38,10 @@ use crate::builder::{RpuBuilder, L1};
 use crate::composer::HlgComposer;
 use crate::error::Result;
 use crate::params::{Profile, RpuParams};
+use crate::trims::ShotTrims;
 
 pub use self::crc32::crc32;
+pub use self::look::ManifestLook;
 pub use self::matcher::{AuMatcher, AuVerdict, RejectReason, Rejection};
 
 pub const MANIFEST_FORMAT: &str = "hdr-analyze.playback-manifest";
@@ -150,7 +158,16 @@ pub struct PlaybackManifest {
     pub l1_policy: L1Policy,
     pub shots: Vec<ManifestShot>,
     pub coverage: Vec<Coverage>,
+    /// The per-shot trims of a look (JSON key `look`), or `None`: L1 only.
+    pub look: Option<ManifestLook>,
 }
+
+/// The trims of a shot in a manifest without a look.
+static NO_TRIMS: ShotTrims = ShotTrims {
+    l3: None,
+    l8: Vec::new(),
+    l2: Vec::new(),
+};
 
 impl PlaybackManifest {
     /// Parses and validates a manifest file's text.
@@ -170,7 +187,7 @@ impl PlaybackManifest {
         if version != MANIFEST_VERSION {
             return fail(format!("version {version} is not {MANIFEST_VERSION}"));
         }
-        let manifest = Self {
+        let mut manifest = Self {
             producer: read_producer(field(root, "producer", "manifest")?)?,
             source: read_source(field(root, "source", "manifest")?)?,
             track: read_track(field(root, "track", "manifest")?)?,
@@ -185,7 +202,12 @@ impl PlaybackManifest {
             },
             shots: read_shots(field(root, "shots", "manifest")?)?,
             coverage: read_coverage(array_at(root, "coverage", "manifest")?)?,
+            look: None,
         };
+        // A missing key is no look; a present one must be a valid look object.
+        if let Some(value) = root.get("look") {
+            manifest.look = Some(ManifestLook::read(value, manifest.shots.len())?);
+        }
         manifest.validate()?;
         Ok(manifest)
     }
@@ -205,9 +227,23 @@ impl PlaybackManifest {
                 "analysis.luminance_mapping '{mapping}' does not fit the rpu ('{expected}')"
             ));
         }
-        RpuBuilder::new(&self.rpu)
+        let builder = RpuBuilder::new(&self.rpu)
             .map_err(|error| crate::Error::Manifest(format!("rpu cannot be built: {error}")))?;
+        if let Some(look) = &self.look {
+            look.validate(self, &builder)?;
+        }
         Ok(())
+    }
+
+    /// The trims of shot `shot` (an index into [`shots`](Self::shots), as
+    /// [`AuVerdict::Inject`] names it): the look's, or none for a manifest without a look. A
+    /// player writes the shot's RPUs with `builder.shot_with_trims(l1, trims)`, which gives what
+    /// `RpuBuilder::shot(l1)` gives when the trims are empty. `None` past the last shot.
+    pub fn shot_trims(&self, shot: usize) -> Option<&ShotTrims> {
+        match &self.look {
+            Some(look) => look.shots.get(shot),
+            None => (shot < self.shots.len()).then_some(&NO_TRIMS),
+        }
     }
 
     /// The track kind version 1 covers, and the digests' syntax; the parser reads the digests with
@@ -445,7 +481,7 @@ impl PlaybackManifest {
         if let Some(digest) = &self.producer.rpu_bin_sha256 {
             producer["rpu_bin_sha256"] = json!(digest);
         }
-        Ok(json!({
+        let mut manifest = json!({
             "format": MANIFEST_FORMAT,
             "version": MANIFEST_VERSION,
             "producer": producer,
@@ -490,7 +526,12 @@ impl PlaybackManifest {
                 "end": range.end,
                 "class": range.class.name(),
             })).collect::<Vec<_>>(),
-        }))
+        });
+        // A manifest without a look is written as before the key existed.
+        if let Some(look) = &self.look {
+            manifest["look"] = look.to_json();
+        }
+        Ok(manifest)
     }
 }
 

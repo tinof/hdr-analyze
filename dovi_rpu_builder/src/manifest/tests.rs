@@ -15,7 +15,7 @@ fn data(index: usize) -> Vec<u8> {
     vec![index as u8 + 1; SIZES[index]]
 }
 
-fn manifest() -> PlaybackManifest {
+pub(super) fn manifest() -> PlaybackManifest {
     PlaybackManifest {
         producer: Producer {
             mkvdovi_version: "0.8.0".into(),
@@ -70,6 +70,7 @@ fn manifest() -> PlaybackManifest {
             end: 7,
             class: QualityClass::Full,
         }],
+        look: None,
     }
 }
 
@@ -78,7 +79,7 @@ fn valid_json() -> Value {
 }
 
 /// The fixture as profile 8.1, measured through PQ.
-fn p81_manifest() -> PlaybackManifest {
+pub(super) fn p81_manifest() -> PlaybackManifest {
     let mut m = manifest();
     m.rpu.profile = Profile::P81 { source_range: None };
     m.analysis
@@ -91,7 +92,7 @@ fn refused(edit: impl FnOnce(&mut Value), needle: &str) {
     refused_from(valid_json(), edit, needle);
 }
 
-fn refused_from(mut json: Value, edit: impl FnOnce(&mut Value), needle: &str) {
+pub(super) fn refused_from(mut json: Value, edit: impl FnOnce(&mut Value), needle: &str) {
     edit(&mut json);
     let error = PlaybackManifest::from_value(&json).unwrap_err();
     assert_eq!(error.code(), 8, "{error}");

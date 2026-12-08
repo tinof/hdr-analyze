@@ -192,6 +192,7 @@ fn assemble(parts: Parts<'_>) -> Result<PlaybackManifest> {
             end: table.aus.picture_count(),
             class: parts.class,
         }],
+        look: None,
     };
     manifest
         .validate()

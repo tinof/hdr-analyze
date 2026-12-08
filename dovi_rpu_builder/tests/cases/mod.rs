@@ -227,8 +227,9 @@ fn pq(nits: u32) -> u16 {
     nits_to_pq_code(nits) as u16
 }
 
-/// The cases with per-shot trims (WS4.1). Kept apart from [`shot_cases`]: those also go through
-/// a playback manifest, which carries no trims.
+/// The cases with per-shot trims (WS4.1). Kept apart from [`shot_cases`], which also go through
+/// a playback manifest without a look: these shots carry different blocks, which a manifest's
+/// look refuses (`tests/manifest_params.rs`).
 pub fn trim_cases() -> Vec<ShotCase> {
     let mut v40 = shot_cases().remove(0);
     v40.name = "p81_v40_trims";

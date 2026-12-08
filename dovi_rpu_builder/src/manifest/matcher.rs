@@ -64,7 +64,7 @@ pub enum AuVerdict {
     Inject {
         l1: L1,
         scene_refresh: bool,
-        /// Index into the manifest's shots.
+        /// Index into the manifest's shots; [`PlaybackManifest::shot_trims`] gives its trims.
         shot: usize,
         class: QualityClass,
     },
