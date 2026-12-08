@@ -104,6 +104,28 @@ pub(super) fn uints<T: TryFrom<u64>>(values: &[Value], path: &str) -> Result<Vec
         .collect()
 }
 
+/// Every element as an integer that fits `T`.
+pub(super) fn ints<T: TryFrom<i64>>(values: &[Value], path: &str) -> Result<Vec<T>> {
+    values
+        .iter()
+        .enumerate()
+        .map(|(index, value)| {
+            value
+                .as_i64()
+                .and_then(|value| T::try_from(value).ok())
+                .ok_or_else(|| Error::Manifest(format!("{path}[{index}] is out of range")))
+        })
+        .collect()
+}
+
+/// Refuses a key of `map` that is not in `known`.
+pub(super) fn only_keys(map: &Map<String, Value>, known: &[&str], path: &str) -> Result<()> {
+    match map.keys().find(|key| !known.contains(&key.as_str())) {
+        Some(key) => fail(format!("{path}.{key} is not a known key")),
+        None => Ok(()),
+    }
+}
+
 /// A SHA-256 digest as 64 lowercase hex digits.
 pub(super) fn digest_at(map: &Map<String, Value>, key: &str, path: &str) -> Result<String> {
     let text = str_at(map, key, path)?;

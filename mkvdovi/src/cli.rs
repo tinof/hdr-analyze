@@ -7,16 +7,16 @@ pub enum SubCmd {
     /// Inspect Dolby Vision RPU metadata and report suspicious L1 patterns.
     Inspect(InspectArgs),
     /// Write the playback manifest (`<stem>.dvmanifest.json`) of an HDR10 or HLG MKV: its
-    /// measured per-shot L1 and the AU table a player checks it against
-    /// (docs/PLAYBACK_MANIFEST.md). Never muxes, converts or deletes anything.
+    /// measured per-shot L1, the per-shot trims of the look for HDR10, and the AU table a player
+    /// checks it against (docs/PLAYBACK_MANIFEST.md). Never muxes, converts or deletes anything.
     Manifest(ManifestArgs),
 }
 
 /// `mkvdovi manifest`. The flags after `--work-dir` are the conversion's flags that change the
 /// measured L1 or the RPU, with the same defaults, so the manifest describes the RPUs a
-/// conversion with the same flags writes. The opt-in `--peak-estimator` (ROADMAP WS1.7) is not
-/// one of them: a manifest describes the RPUs of the default `max` estimator. Nor is `--look`:
-/// a manifest describes the RPUs of a conversion with `--look off` (docs/LOOK.md).
+/// conversion with the same flags writes, `--look` included (docs/LOOK.md). The opt-in
+/// `--peak-estimator` (ROADMAP WS1.7) is not one of them: a manifest describes the RPUs of the
+/// default `max` estimator.
 #[derive(Parser, Debug, Clone)]
 pub struct ManifestArgs {
     /// Input MKV (HDR10 or HLG, one HEVC video track).
@@ -49,6 +49,7 @@ pub struct ManifestArgs {
             "source_primaries",
             "trim_targets",
             "analysis_quality",
+            "look",
         ]
     )]
     pub rpu: Option<std::path::PathBuf>,
@@ -90,6 +91,13 @@ pub struct ManifestArgs {
     #[arg(long, value_enum, default_value_t = HwAccel::Auto)]
     pub hwaccel: HwAccel,
 
+    /// As for conversion (auto by default): the manifest carries each shot's L3, L8 and L2 so
+    /// the player writes the conversion's RPUs. HDR10 only; an HLG manifest has no look. A
+    /// manifest with a look writes its record, `<manifest stem>.look.json`, beside the manifest
+    /// or into $MKVDOVI_RECORD_DIR.
+    #[arg(long, value_name = "auto|l3|off|FILE", value_parser = LookChoice::parse)]
+    pub look: Option<LookChoice>,
+
     /// Verbose mode: show raw command output.
     #[arg(short, long)]
     pub verbose: bool,
@@ -119,8 +127,8 @@ impl ManifestArgs {
         args.dovi_input = DoviInput::Raw;
         // Never deleted: the manifest command has no deletion step, and this says so twice.
         args.keep_source = true;
-        // The player builds RPUs without L3 or trims (docs/PLAYBACK_MANIFEST.md).
-        args.look = Some(LookChoice::Off);
+        // `None` is the conversion's default, whose fallbacks differ from an explicit look.
+        args.look = self.look.clone();
         args
     }
 }
@@ -495,6 +503,9 @@ mod tests {
             &["--source-primaries", "0"],
             &["--trim-targets", "100"],
             &["--analysis-quality", "fast"],
+            // An import has no look: the file's trims are its own.
+            &["--look", "auto"],
+            &["--look", "off"],
         ] {
             assert!(parse(refused).is_err(), "{refused:?}");
             // Without --rpu they are manifest flags.
@@ -529,9 +540,30 @@ mod tests {
         assert_eq!(ours.peak_source, convert.peak_source);
         assert!(!ours.boost && !ours.boost_experimental && !ours.mdfix && !ours.legacy_madvr_l1);
         assert_eq!(ours.hdr10plus_l1, None);
-        // The one difference: a manifest describes the RPUs of a conversion without a look.
+        // The default look is the conversion's, unset rather than an explicit auto.
         assert_eq!(convert.look, None);
-        assert_eq!(ours.look, Some(LookChoice::Off));
+        assert_eq!(ours.look, None);
+    }
+
+    #[test]
+    fn manifest_look_passes_to_the_conversion_args() {
+        let look = |flags: &[&str]| {
+            let Some(SubCmd::Manifest(manifest)) =
+                Args::try_parse_from(["mkvdovi", "manifest", "a.mkv"].iter().chain(flags))
+                    .unwrap()
+                    .subcmd
+            else {
+                panic!("expected the manifest subcommand");
+            };
+            manifest.conversion_args().look
+        };
+        assert_eq!(look(&["--look", "auto"]), Some(LookChoice::Auto));
+        assert_eq!(look(&["--look", "l3"]), Some(LookChoice::L3));
+        assert_eq!(look(&["--look", "off"]), Some(LookChoice::Off));
+        assert_eq!(
+            look(&["--look", "looks/dark.json"]),
+            Some(LookChoice::File("looks/dark.json".into()))
+        );
     }
 
     #[test]
@@ -546,8 +578,6 @@ mod tests {
             Some(LookChoice::File("looks/dark.json".into()))
         );
         assert!(look("").is_err());
-        // Not a manifest flag.
-        assert!(Args::try_parse_from(["mkvdovi", "manifest", "a.mkv", "--look", "off"]).is_err());
     }
 
     #[test]

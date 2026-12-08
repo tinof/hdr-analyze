@@ -100,6 +100,7 @@ An L8 trim is written with length 10: mid contrast, clip trim and the vector fie
 written. The builder writes no L10, so an L8 must name a preset target display. A neutral L3
 gives the same RPU as none, but `Some(L3Offsets::NEUTRAL)` adds an L3 block to `extra.json`.
 mkvdovi passes the trims of its `--look` ([`LOOK.md`](LOOK.md)); under `--look off` they are empty.
+A playback manifest carries the same trims as its `look`.
 
 ### Defaults
 
@@ -204,10 +205,17 @@ carries the neutral L3 and the L254 that `CmV40DmData::default_safe()` adds. The
 (`to_manifest_json`, `from_manifest_json`), `crc32` (CRC-32/ISO-HDLC, as `java.util.zip.CRC32`), and
 `AuMatcher`. `AuMatcher::new(&manifest)` runs `validate()` first and returns `Result`, so a
 hand-built invalid manifest is `Error::Manifest`, not a panic. A player feeds
-`AuMatcher::next(pts, bytes, laced)` each AU in decode order and calls `reset()` at a seek; `AuVerdict::Inject { l1, scene_refresh, .. }` goes to `RpuBuilder::shot(l1)` and
-`ShotRpu::write(scene_refresh)`. A parse refusal is `Error::Manifest` (code 8); a matcher rejection
+`AuMatcher::next(pts, bytes, laced)` each AU in decode order and calls `reset()` at a seek; `AuVerdict::Inject { l1, scene_refresh, shot, .. }` goes to
+`RpuBuilder::shot_with_trims(l1, manifest.shot_trims(shot).unwrap())` and
+`ShotRpu::write(scene_refresh)`. `PlaybackManifest::shot_trims(shot)` returns the look's trims
+(`ManifestLook`, the optional `look` key, ROADMAP WS4.8), empty trims for a manifest without a look,
+and `None` only past the last shot; empty trims give exactly `RpuBuilder::shot(l1)`.
+`PlaybackManifest` has the field `look: Option<ManifestLook>` (`ManifestLook { name, shots }`, one
+`ShotTrims` per shot); a manifest built by struct literal sets it, `None` for none. `validate()`
+builds every shot with its trims. A parse refusal is `Error::Manifest` (code 8); a matcher rejection
 carries a `RejectReason` with its own stable code. `tests/manifest_params.rs` shows that RPUs built
-through a parsed manifest equal every non-canary `dovi_tool` fixture byte for byte.
+through a parsed manifest equal every non-canary `dovi_tool` fixture byte for byte, and that the
+trim fixtures, whose shots carry different blocks, are refused as a look.
 `Producer` has `rpu_bin_sha256` (P15.4): set, with null sidecar fields, exactly when `l1_policy` is
 `rpu-bin`; a measured manifest omits the key, and `validate()` refuses any other combination.
 

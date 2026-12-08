@@ -111,7 +111,7 @@ Owner:
   891 of 955 shots, none above 40. `auto` equals a port of the experiment's planner fed the same
   sidecar v9 light on every shot. The rest is the experiment's 480x270 downscale.
 - `mkvdovi manifest` and `manifest --rpu` stay at `--look off`; the fork gets the look in a later
-  step.
+  step. Reversed for `mkvdovi manifest` by WS4.8 (below); `manifest --rpu` keeps no look.
 - The record is `<output stem>.look.json` beside the output. `MKVDOVI_RECORD_DIR` collects records
   in one folder instead. A failed write only warns.
 
@@ -119,6 +119,29 @@ Agent (recommended; owner may override): the APL is the middle frame's light lev
 scene mean (64 shots off against 219); the look is CM v4.0 only, so `--cm-version v29` gets none;
 near-black shots keep the plan as viewed; an analyzer without light levels gives `l3` with a
 warning under the default, and an explicit `--look auto` or look file refuses.
+
+## Decisions for WS4.8 (2026-12-08)
+
+Owner:
+
+- The playback manifest carries the look: `mkvdovi manifest --look`, with the conversion's
+  default `auto`. This reverses WS4.3's "the manifest stays at `--look off`".
+- Manifests made before the look are not made again; only new jobs (the subtitles add-on's Modal
+  worker) get it. A manifest without a look plays as before, with L1 only.
+- The player applies a look the manifest carries. A hidden adb setprop turns it off for A/B tests
+  (a NuvioTV fork step).
+- A sidecar before version 9 is analyzed again only when a run needs the light levels, in a
+  conversion and in a manifest.
+
+Agent (routine; owner may override):
+
+- The look is an additive `look` key within manifest version 1, not a version 2. A manifest
+  without the key means the look is off; readers that predate it (the APKs that pin
+  `dovi_rpu_builder` 0.8.0) ignore it and write L1 only; the add-on's `version == 1` check stays;
+  the add-on can ship before the fork.
+- The key holds parallel columns, one entry per shot, so every shot of a look carries the same
+  blocks; a manifest whose shots differ is refused. mkvdovi's looks always carry the same blocks.
+- Unknown keys inside `look` are refused, unlike the rest of version 1.
 
 ## In mkvdovi
 
@@ -150,12 +173,17 @@ pieces for HDR10+). Code: `mkvdovi/src/look/` (the formula, the look file, the r
   distinct L2 targets with `--trim-targets` do the same.
 - No look for HLG, Dolby Vision inputs (also under `--mdfix`), L1 from HDR10+ metadata, or under
   `--cm-version v29` and `--legacy-madvr-l1` (an explicit look with either is refused at
-  startup). `mkvdovi manifest` describes the RPUs of `--look off`.
+  startup).
+- `mkvdovi manifest` takes `--look` too. It runs the same phase on the same shots and carries
+  their trims in the manifest's `look` ([PLAYBACK_MANIFEST](PLAYBACK_MANIFEST.md) "Look"), so the
+  player writes the conversion's RPUs; its record goes beside the manifest. `manifest --rpu` has
+  no look.
 - `--verify` checks every frame's L3, L8 and L2 against the plan.
 - The record of each conversion with a look is `<output stem>.look.json` beside the output, or
   `$MKVDOVI_RECORD_DIR/<output stem>.<8 hex digits>.look.json`. Per shot it holds the measured
   and written L1, the L3, the middle-frame and scene light levels, the median and the dark
-  weight, and the L8 and L2 codes; above them the look, its controls, the mapping constants and
+  weight, and the L8 and L2 codes; above them its `origin` (`conversion`, or `manifest` for a
+  `mkvdovi manifest` run), the look, its controls, the mapping constants and
   counts (L3 offsets at their limit, shots whose rebuilt average lies above their maximum). It
   names no file and no path.
 

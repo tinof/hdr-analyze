@@ -140,6 +140,9 @@ fn accepted(dir: &Path, work: &str, rpu: &Path, flags: &[&str]) -> (PlaybackMani
     );
     assert_eq!(json["producer"]["sidecar_sha256"], Value::Null);
     assert_eq!(json["producer"]["sidecar_version"], Value::Null);
+    // An import has no look.
+    assert_eq!(manifest.look, None);
+    assert!(json.get("look").is_none(), "{}", json["look"]);
     (manifest, json)
 }
 
@@ -191,7 +194,8 @@ fn assert_same_params(imported: &RpuParams, measured: &RpuParams) {
 /// Converts `<dir>/clip.mkv` with `flags`, extracts its RPU.bin, imports it with `import_flags`
 /// and checks the import against the conversion and against a measured manifest.
 fn check_import(dir: &Path, source: &Path, flags: &[&str], import_flags: &[&str]) -> PathBuf {
-    let converted = convert(dir, flags);
+    // Without a look: the import reproduces RPUs without L3, L8 or L2 trims.
+    let converted = convert(dir, &[flags, LOOK_OFF].concat());
     let rpu = dir.join("RPU.bin");
     extract_rpu(&converted, &rpu);
     let (manifest, _) = accepted(dir, "work", &rpu, import_flags);
@@ -207,7 +211,7 @@ fn an_ffmpeg_open_gop_cut_is_refused_on_import_and_its_remux_imports() {
     require_tools!();
     let dir = tempfile::tempdir().unwrap();
     let cut = ffmpeg_open_gop_cut(dir.path());
-    let converted = convert(dir.path(), &[]);
+    let converted = convert(dir.path(), LOOK_OFF);
     let rpu = dir.path().join("RPU.bin");
     extract_rpu(&converted, &rpu);
 

@@ -9,7 +9,7 @@ This document provides a historical record of completed milestones, feature impl
 
 ### Highlights
 
-- **A graded look for HDR10 and HDR10+ conversions (`--look`):** generated Dolby Vision files now carry per-shot L3 offsets and L8 trims that lift the mid-tones of dark scenes, the version the owner preferred "clearly" in a blinded comparison on an LG OLED C9. `--look off` keeps the neutral output of earlier versions.
+- **A graded look for HDR10 and HDR10+ conversions (`--look`):** generated Dolby Vision files now carry per-shot L3 offsets and L8 trims that lift the mid-tones of dark scenes, the version the owner preferred "clearly" in a blinded comparison on an LG OLED C9. HDR10 playback manifests carry the same look for the NuvioTV player. `--look off` keeps the neutral output of earlier versions.
 - **Faster conversions with half the temp disk space:** `mkvdovi` now injects Dolby Vision metadata straight into the video stream in process, cutting conversion time by ~20–30% on 4K episodes and removing a full-size temporary video copy (`--verify` also skips the extra temp copy).
 - **Opt-in peak estimators (`--peak-estimator`):** Try the ST 2094-10 or 99.99th-percentile peak estimator on fresh analyses to reduce bright-spike inflation on grainy sources.
 - **Safer Dolby Vision input checks:** `mkvdovi` now cross-checks Profile 8 headers against the actual RPU so mislabeled FEL, Profile 8.2 (SDR), and Profile 8.0 files are caught upfront.
@@ -18,6 +18,7 @@ This document provides a historical record of completed milestones, feature impl
 ### Upgrade notes
 
 - **HDR10 and HDR10+ outputs change, and older measurements are measured again once:** the default `--look auto` writes L3, L8 and L2 trims, so a new conversion differs from 0.9.0's; pass `--look off` for the neutral RPU. The look needs the light levels of L1 sidecar version 9, so a default conversion re-analyzes measurements made before it; `--look l3` and `--look off` reuse them. Convert with `--look off` for `mkvdovi manifest --rpu`.
+- **New HDR10 playback manifests carry the look:** `mkvdovi manifest` now writes each shot's trims in a new `look` key by default. A player whose manifest reader predates the key ignores it and writes L1 only, as before. Pass `--look off` for the earlier manifest; manifests already made are unchanged.
 - **Update `mkvdovi` and `hdr_analyzer_mvp` together:** the analyzer writes L1 sidecar version 9, which `mkvdovi` 0.9.0 does not read.
 - **CPU analysis is slower:** measuring each frame's light level costs about 23% of the CPU analysis rate (36 to 29 fps on a 4K clip). CUDA analysis shows no measurable change.
 - **Re-measure `--legacy-madvr-l1` and histogram peak files:** measurements made with `--peak-source histogram99` or `histogram999` re-analyze automatically with a warning. Users of `--legacy-madvr-l1` should delete older `.bin` files and re-measure because earlier target nits read too low.
@@ -29,6 +30,10 @@ This document provides a historical record of completed milestones, feature impl
   - An analyzer without light levels turns the default into `l3` with a warning and refuses an explicit `auto` or look file before any temp work. When `--trim-targets` plus the look's two L2 targets exceed 8, the default also falls back to `l3` with a warning and an explicit look is refused.
   - `--verify` checks every frame's L3, L8 and L2 against the plan, and that a file without a look carries none.
   - Each conversion with a look writes a record, `<output stem>.look.json`, beside the output or into `$MKVDOVI_RECORD_DIR`: per shot the measured and written L1, the L3, the light levels and the trims, with no file name or path.
+- **Give playback manifests the look of the conversion (`mkvdovi manifest --look <auto|l3|off|FILE>`, default `auto`).** An HDR10 manifest now carries each shot's L3, L8 and L2 trims, so a player that renders them writes the same RPUs as `mkvdovi --look` with the same flags, byte for byte. Schema: `docs/PLAYBACK_MANIFEST.md`.
+  - The manifest runs the conversion's own look phase, so it falls back and refuses as a conversion does: `l3` with a warning without light levels or past 8 L2 targets, no look under `--cm-version v29`, and an explicit look refused before any analysis where a conversion refuses it.
+  - The look is an optional `look` key within manifest version 1. A manifest without trims has no key and keeps its bytes; HLG manifests and `--rpu` imports have no look, and `--rpu` refuses `--look`.
+  - A look that needs light levels re-analyzes measurements made before L1 sidecar version 9. The look's record goes beside the manifest as `<manifest stem>.look.json`, or into `$MKVDOVI_RECORD_DIR`.
 - **Choose an opt-in peak estimator in `mkvdovi` (`--peak-estimator <max|st2094-10|percentile>`).** Passes the chosen L1 peak estimator to every fresh analysis while keeping the default `max` and its resume fingerprint unchanged.
   - `st2094-10` is refused before any temp work on HLG input, with `--analysis-quality balanced` or `fast`, and with an analyzer whose `--help` does not list it.
   - `--hdr10plus-l1 hybrid` accepts only `max`. The default HDR10+ mode uses the metadata with a notice.
@@ -56,6 +61,7 @@ This document provides a historical record of completed milestones, feature impl
 
 ### Developer and internal
 
+- **`dovi_rpu_builder` manifests carry per-shot trims.** `PlaybackManifest` gains `look: Option<ManifestLook>` and `shot_trims(shot)`, which a player passes to `RpuBuilder::shot_with_trims`; empty trims give exactly `RpuBuilder::shot`. Code that builds a `PlaybackManifest` by struct literal sets `look: None`. The parser refuses unknown keys inside `look`, columns without one entry per shot, a look under `rpu-bin` or CM v2.9, shots with different blocks, and trims the builder cannot write.
 - **`cargo audit` passes again after a `serde_json` update.** The workspace, `tools/l1_diff` and `tools/rpu_builder_check` lock files move `serde_json` to 1.0.157 for RustSec advisories RUSTSEC-2026-0649, RUSTSEC-2026-0650 and RUSTSEC-2026-0659. Written sidecars, `.bin` files and `extra.json` output are unchanged.
 
 ## [0.9.0] - 2026-11-26

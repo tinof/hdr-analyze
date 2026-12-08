@@ -22,6 +22,9 @@ const RECORD_VERSION: u32 = 1;
 pub struct Record {
     record_version: u32,
     mkvdovi_version: &'static str,
+    /// `conversion`, or `manifest` for a `mkvdovi manifest` run, so a review of the collected
+    /// records can tell the two runs of one title apart.
+    origin: &'static str,
     /// `auto`, `l3` or `file:<first 12 hex digits of its SHA-256>`.
     look: String,
     /// The controls of a graded look, in the look file's form.
@@ -177,6 +180,7 @@ impl Record {
         Self {
             record_version: RECORD_VERSION,
             mkvdovi_version: env!("CARGO_PKG_VERSION"),
+            origin: "conversion",
             look: look.name(),
             controls,
             average: AverageMapping {
@@ -192,6 +196,14 @@ impl Record {
             summary,
             shots: shot_records,
         }
+    }
+}
+
+impl Record {
+    /// Marks the record as one of a `mkvdovi manifest` run.
+    pub fn for_manifest(mut self) -> Self {
+        self.origin = "manifest";
+        self
     }
 }
 
@@ -220,13 +232,18 @@ pub fn path_for(output_file: &Path, record_dir: Option<&Path>) -> PathBuf {
     }
 }
 
+/// The temporary file [`write`] stages the record at `path` in: `<path>.part`.
+pub fn staged_path(path: &Path) -> PathBuf {
+    let mut staged = path.as_os_str().to_owned();
+    staged.push(".part");
+    PathBuf::from(staged)
+}
+
 /// Writes `record` to `path` (replacing an earlier one), through a temporary file in the same
 /// directory so a reader never sees a partial record.
 pub fn write(record: &Record, path: &Path) -> Result<(), String> {
     let json = serde_json::to_vec_pretty(record).map_err(|error| error.to_string())?;
-    let mut staged = path.as_os_str().to_owned();
-    staged.push(".part");
-    let staged = PathBuf::from(staged);
+    let staged = staged_path(path);
     std::fs::write(&staged, json)
         .and_then(|()| std::fs::rename(&staged, path))
         .map_err(|error| {

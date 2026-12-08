@@ -469,7 +469,9 @@ This section covers the code on each side.
   are the measured L1 minus `L1::clamped(V29)` with the average at `max(avg, 595 + 0.51 × avg)`,
   limited to -2048..2047 (the limited shots are counted in a warning). The dark weight reads
   `frames.luminance_nits` at each scene's middle frame, in measured frames. HDR10+ on the
-  metadata path has no shots and gets no look. `mkvdovi manifest` sets `--look off`.
+  metadata path has no shots and gets no look. `mkvdovi manifest` runs the same `settle` (before
+  its analysis) and `apply` on the sidecar's shots, and puts their trims into the manifest's `look`
+  (`pipeline/manifest/mod.rs`, `measured_manifest`); its record goes beside the manifest.
 - **The record** (`look/record.rs`, `pipeline::look::write_record`): after a successful
   conversion with a look, before the temp dir and the source go, `<output stem>.look.json` beside
   the output, or `$MKVDOVI_RECORD_DIR/<output stem>.<first 8 hex digits of the SHA-256 of the

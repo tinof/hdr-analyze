@@ -715,6 +715,7 @@ fn the_record_holds_each_shot_and_no_name_or_path() {
     let text = json.to_string();
     assert!(!text.contains("Secret") && !text.contains(".mkv"), "{text}");
     assert_eq!(json["record_version"], 1);
+    assert_eq!(json["origin"], "conversion");
     assert_eq!(json["look"], "auto");
     assert_eq!(
         json["average"],

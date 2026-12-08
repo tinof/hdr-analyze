@@ -6,6 +6,40 @@ detail that used to sit inside the roadmap items. `ROADMAP.md` keeps the open wo
 
 ## Progress log
 
+### 2026-12-08: WS4.8 The manifest carries the look (PR #186)
+
+Step text:
+
+- [WS4.8][desk] The manifest carries the look: `mkvdovi manifest --look` (default `auto`) adds
+  per-shot L3, L8, L2 as an optional `look` key in version 1. Gate: manifest RPUs equal
+  `mkvdovi --look` byte for byte; `off` and HLG unchanged; the fork's pin `eb727a0` still parses.
+
+Evidence:
+
+- Parity: `the_look_matches_the_conversion_for_auto_l3_and_a_look_file`
+  (`mkvdovi/tests/playback_manifest.rs`): for `auto`, `l3` and a look file, every AU's RPU built
+  from the manifest equals the RPU of `mkvdovi --look <same> --keep-source`, byte for byte.
+- Unchanged: `cmp` of the parent's (`8b11d1c`) and the branch's binaries on the same clips gives
+  identical manifests for PQ with `--look off` and for HLG at the default.
+- The reader in shipped NuvioTV APKs (`dovi_rpu_builder` at `eb727a0`) parses a look manifest to
+  the same struct as its `--look off` twin and builds the same L1-only RPU on 48 of 48 AUs. The
+  check is kept in `~/mkvdovi-work/ws48-compat`
+  (`cargo run --release -- manifests/pq.dvmanifest.json manifests/pq.auto.dvmanifest.json pq.packets.json`,
+  output in `result.txt`).
+- Gate: fmt, workspace clippy, `scripts/ci/test-gate.sh` (988 passed, 7 allowed skips),
+  `tool:rpu_builder_check`; CI on PR #186.
+- Review: the pre-PR panel (four Opus lenses, Fable) found four P3s. The look record gained an
+  `origin` field and P16.6 names the version 2 L3 question; the old-reader check stays outside
+  the gate. CodeRabbit and the Neon extra pass: LGTM.
+- Decided 2026-12-08 (owner): the manifest gets the look, reversing WS4.3's "manifest stays at
+  `--look off`"; existing manifests are not made again; the fork applies a carried look with a
+  hidden debug switch to turn it off. Agent: an additive key in version 1, not a version 2, so
+  shipped players keep writing L1 only; every shot carries the same blocks.
+
+Resolution: `dovi_rpu_builder::manifest` parses, validates and writes an optional `look` key
+(`PlaybackManifest::shot_trims`), and `mkvdovi manifest --look` writes it through the
+conversion's own look phase. The fork's DV4 step and the add-on's pin bump use it next.
+
 ### 2026-12-08: WS4.3 `mkvdovi --look` for generated 8.1 RPUs (PR #185)
 
 Step text:

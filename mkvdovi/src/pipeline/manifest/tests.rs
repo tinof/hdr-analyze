@@ -14,7 +14,7 @@ use super::identity::{
 };
 use super::{check_sampling, checked_pair, reusable_pair, write_manifest, Paths};
 use crate::cli::Args;
-use crate::metadata::{CmV40Config, L1Sidecar};
+use crate::metadata::{self, CmV40Config, L1Sidecar};
 use crate::pipeline::config::Settled;
 
 const DIGEST_A: &str = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
@@ -372,6 +372,34 @@ fn paths_default_to_the_input_directory_and_refuse_the_input() {
     assert_eq!(paths.aliasing(&tmp_named), Some(tmp_named.as_path()));
 }
 
+#[test]
+fn a_look_adds_its_record_and_temp_file_to_the_written_paths() {
+    let dir = tempfile::tempdir().unwrap();
+    let input = dir.path().join("clip.mkv");
+    std::fs::write(&input, b"x").unwrap();
+    let input_file = input.to_str().unwrap();
+    let out = dir.path().join("m.json");
+    let record = crate::look::record::path_for(&out, None);
+    assert_eq!(record, dir.path().join("m.look.json"));
+    let staged = crate::look::record::staged_path(&record);
+    assert_eq!(staged, dir.path().join("m.look.json.part"));
+
+    let plain = Paths::new(input_file, None, Some(&out));
+    assert!(!plain.written().contains(&record.as_path()));
+    let paths =
+        Paths::new(input_file, None, Some(&out)).with_record([record.clone(), staged.clone()]);
+    assert!(paths.written().contains(&record.as_path()));
+    assert!(paths.written().contains(&staged.as_path()));
+    // The record is staged with a plain write, which follows a symlink: one that leads to the
+    // input is refused before anything is written.
+    #[cfg(unix)]
+    {
+        std::os::unix::fs::symlink(&input, &staged).unwrap();
+        assert_eq!(paths.aliasing(&input), Some(staged.as_path()));
+        assert_eq!(plain.aliasing(&input), None);
+    }
+}
+
 /// The import's table (`--au-table-only`, no sidecar) gets the version, structure and source
 /// checks of a bound one.
 #[test]
@@ -593,6 +621,8 @@ fn inputs<'a>(
         settled,
         trim_targets: &[100, 600, 1000],
         hlg_composer,
+        shots: metadata::sidecar_shots(sidecar),
+        look: None,
     }
 }
 
@@ -714,6 +744,36 @@ fn shots_that_do_not_cover_the_table_are_refused() {
 }
 
 #[test]
+fn a_pair_without_light_levels_is_analyzed_again_when_the_look_needs_them() {
+    let dir = tempfile::tempdir().unwrap();
+    let input = dir.path().join("clip.mkv");
+    std::fs::write(&input, vec![0u8; 1000]).unwrap();
+    let identity = FileIdentity::of(&input).unwrap();
+    let input_file = input.to_str().unwrap();
+    let paths = Paths::new(input_file, Some(dir.path()), None);
+    std::fs::write(&paths.measurements, b"bin").unwrap();
+    // `sidecar_json` is version 7, before the light levels of version 9.
+    let bytes = serde_json::to_vec(&sidecar_json(0, 24)).unwrap();
+    let mut table = table_json(&bytes, 24, 0);
+    table["source"]["head_sha256"] = json!(hex(&identity.head));
+    table["source"]["tail_sha256"] = json!(hex(&identity.tail));
+    std::fs::write(&paths.sidecar, &bytes).unwrap();
+    std::fs::write(&paths.au_table, serde_json::to_vec(&table).unwrap()).unwrap();
+    let args = Args::try_parse_from(["mkvdovi", "--hwaccel", "none"]).unwrap();
+
+    let reason = checked_pair(input_file, &args, None, true, &paths, &identity)
+        .map(|_| ())
+        .unwrap_err();
+    assert!(
+        reason.contains("L1 sidecar v7 records no mean light level"),
+        "{reason}"
+    );
+    assert!(reusable_pair(input_file, &args, None, true, &paths, &identity).is_none());
+    // A run whose look reads no light levels (off, l3, HLG) reuses the same pair.
+    assert!(reusable_pair(input_file, &args, None, false, &paths, &identity).is_some());
+}
+
+#[test]
 fn under_hwaccel_cuda_a_cpu_pair_before_sidecar_v7_is_re_analyzed() {
     let dir = tempfile::tempdir().unwrap();
     let input = dir.path().join("clip.mkv");
@@ -734,7 +794,7 @@ fn under_hwaccel_cuda_a_cpu_pair_before_sidecar_v7_is_re_analyzed() {
     let args = |hwaccel| Args::try_parse_from(["mkvdovi", "--hwaccel", hwaccel]).unwrap();
     let checked = |sidecar: &Value, hwaccel| {
         write_pair(sidecar);
-        checked_pair(input_file, &args(hwaccel), None, &paths, &identity).map(|_| ())
+        checked_pair(input_file, &args(hwaccel), None, false, &paths, &identity).map(|_| ())
     };
 
     // CPU analysis at downscale 1, as `sidecar_json` records it, from an analyzer before v7.
@@ -753,6 +813,6 @@ fn under_hwaccel_cuda_a_cpu_pair_before_sidecar_v7_is_re_analyzed() {
     assert_eq!(checked(&sidecar_json(0, 24), "cuda"), Ok(()));
 
     write_pair(&v6);
-    assert!(reusable_pair(input_file, &args("cuda"), None, &paths, &identity).is_none());
-    assert!(reusable_pair(input_file, &args("none"), None, &paths, &identity).is_some());
+    assert!(reusable_pair(input_file, &args("cuda"), None, false, &paths, &identity).is_none());
+    assert!(reusable_pair(input_file, &args("none"), None, false, &paths, &identity).is_some());
 }

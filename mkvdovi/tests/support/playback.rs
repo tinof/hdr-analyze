@@ -17,6 +17,10 @@ use sha2::{Digest, Sha256};
 pub const SOURCE: &str = "clip.mkv";
 pub const OUTPUT: &str = "clip.DV.mkv";
 pub const MANIFEST: &str = "clip.dvmanifest.json";
+/// The look's record beside the manifest.
+pub const RECORD: &str = "clip.dvmanifest.look.json";
+/// The flags of a manifest and a conversion without a look.
+pub const LOOK_OFF: &[&str] = &["--look", "off"];
 
 /// Dark before frame 20, bright from it: two shots with different L1.
 pub const STEP: &str = "nullsrc=s=256x144:r=24,format=yuv420p10le,\
@@ -366,10 +370,8 @@ pub fn write_manifest(dir: &Path, flags: &[&str]) -> Outcome {
     }
 }
 
-/// Converts `<dir>/clip.mkv` with `--keep-source` and the same flags, in its own directory so it
-/// analyzes on its own, and returns the output path. With `--look off`: a manifest describes
-/// the RPUs of a conversion without a look (docs/PLAYBACK_MANIFEST.md), and `mkvdovi manifest`
-/// has no `--look`, so the shared flags cannot carry it.
+/// Converts `<dir>/clip.mkv` with `--keep-source` and the same flags as the manifest run, `--look`
+/// included, in its own directory so it analyzes on its own, and returns the output path.
 pub fn convert(dir: &Path, flags: &[&str]) -> PathBuf {
     let conversion = dir.join("conversion");
     std::fs::create_dir_all(&conversion).unwrap();
@@ -377,7 +379,7 @@ pub fn convert(dir: &Path, flags: &[&str]) -> PathBuf {
     let output = mkvdovi_cmd()
         .current_dir(&conversion)
         .arg(SOURCE)
-        .args(["--keep-source", "--hwaccel", "none", "--look", "off"])
+        .args(["--keep-source", "--hwaccel", "none"])
         .args(flags)
         .output()
         .unwrap();
@@ -390,7 +392,8 @@ pub fn convert(dir: &Path, flags: &[&str]) -> PathBuf {
 }
 
 /// The player's path over `source` with `manifest`: every AU is injected, and the builder's RPU
-/// for it equals the converted file's RPU of the same AU, byte for byte.
+/// for it, from the shot's L1 and its trims (none without a look), equals the converted file's
+/// RPU of the same AU, byte for byte.
 pub fn assert_rpus_equal_the_conversion(
     manifest: &PlaybackManifest,
     source: &Path,
@@ -414,9 +417,10 @@ pub fn assert_rpus_equal_the_conversion(
                 class,
             } => {
                 assert_eq!(class, manifest.coverage[0].class);
+                let trims = manifest.shot_trims(shot).unwrap();
                 let rpu = shots
                     .entry(shot)
-                    .or_insert_with(|| builder.shot(l1).unwrap())
+                    .or_insert_with(|| builder.shot_with_trims(l1, trims).unwrap())
                     .write(scene_refresh)
                     .unwrap();
                 assert!(

@@ -9,10 +9,12 @@ use std::path::PathBuf;
 
 use dovi84_composer::Composer;
 use dovi_rpu_builder::manifest::{
-    crc32, AuMatcher, AuVerdict, Aus, Coverage, L1Policy, ManifestShot, PlaybackManifest, Producer,
-    QualityClass, Source, Track, PQ_MAPPING,
+    crc32, AuMatcher, AuVerdict, Aus, Coverage, L1Policy, ManifestLook, ManifestShot,
+    PlaybackManifest, Producer, QualityClass, Source, Track, PQ_MAPPING,
 };
-use dovi_rpu_builder::{HlgComposer, Profile, RpuBuilder, RpuParams, RPU_NAL_HEADER};
+use dovi_rpu_builder::{
+    HlgComposer, L3Offsets, Profile, RpuBuilder, RpuParams, ShotTrims, RPU_NAL_HEADER,
+};
 
 const DIGEST: &str = "0000000000000000000000000000000000000000000000000000000000000000";
 /// Every AU of the synthetic table: one byte.
@@ -105,6 +107,7 @@ fn manifest_for(case: &cases::ShotCase) -> PlaybackManifest {
             end: count,
             class: QualityClass::Full,
         }],
+        look: None,
     }
 }
 
@@ -157,4 +160,81 @@ fn manifest_rpus_equal_dovi_tool() {
         checked += 1;
     }
     assert!(checked > 0);
+}
+
+/// The trim cases as manifests with a look: each shot's trims as the look's, by shot index.
+fn look_manifest(case: &cases::ShotCase, trims: Vec<ShotTrims>) -> PlaybackManifest {
+    let mut manifest = manifest_for(case);
+    manifest.look = Some(ManifestLook {
+        name: "auto".into(),
+        shots: trims,
+    });
+    manifest
+}
+
+/// The trim fixtures' shots carry different blocks (a shot without trims beside one with L3, L8
+/// and L2), which the look's columns cannot hold: their manifests are refused, and the CM v2.9
+/// case for its CM version first. With every shot on the first shot's blocks, the look reaches
+/// every AU through the file format and the matcher: each RPU is the builder's for its shot's L1
+/// and the trims that shot was given.
+#[test]
+fn a_look_reaches_every_au_and_shots_with_different_blocks_are_refused() {
+    for case in cases::trim_cases() {
+        let trims: Vec<ShotTrims> = case
+            .extra_shots()
+            .shots
+            .into_iter()
+            .map(|s| s.trims)
+            .collect();
+        let error = look_manifest(&case, trims.clone()).validate().unwrap_err();
+        let expected = match case.params.cm_version() {
+            dovi_rpu_builder::CmVersion::V29 => "a look needs a CM v4.0 rpu",
+            dovi_rpu_builder::CmVersion::V40 => "carries other blocks than shot 0",
+        };
+        assert!(
+            error.to_string().contains(expected),
+            "{}: {error}",
+            case.name
+        );
+        if case.params.cm_version() == dovi_rpu_builder::CmVersion::V29 {
+            continue;
+        }
+
+        // Shot k takes the first shot's blocks with its L3 average moved by 10 × k codes.
+        let uniform: Vec<ShotTrims> = (0..trims.len())
+            .map(|shot| {
+                let mut shot_trims = trims[0].clone();
+                let avg = 100 + 10 * shot as i16;
+                shot_trims.l3 = Some(L3Offsets::from_signed(-5, avg, 30).unwrap());
+                shot_trims
+            })
+            .collect();
+        let text = serde_json::to_string(&look_manifest(&case, uniform.clone()).to_json().unwrap())
+            .unwrap();
+        let manifest = PlaybackManifest::parse(&text).unwrap();
+        let builder = RpuBuilder::new(&manifest.rpu).unwrap();
+        let mut matcher = AuMatcher::new(&manifest).unwrap();
+        for frame in 0..manifest.aus.pts.len() as i64 {
+            let AuVerdict::Inject {
+                l1,
+                scene_refresh,
+                shot,
+                ..
+            } = matcher.next(frame, &AU, false)
+            else {
+                panic!("{}: frame {frame} got no manifest L1", case.name);
+            };
+            let ours = builder
+                .shot_with_trims(l1, manifest.shot_trims(shot).unwrap())
+                .unwrap()
+                .write(scene_refresh)
+                .unwrap();
+            let expected = builder
+                .shot_with_trims(case.extra_shots().shots[shot].l1, &uniform[shot])
+                .unwrap()
+                .write(scene_refresh)
+                .unwrap();
+            assert!(ours == expected, "{}: frame {frame}", case.name);
+        }
+    }
 }

@@ -67,6 +67,8 @@ so the queue sorts it last and P6.4, P12.2 and WS1.6 are passed over.
 
 **Reassess:** new-defect (WS4.3, PR #185): WS4.7 added; the default look re-analyses pre-v9
 measurements, so WS4.6's CPU cost now hits every default conversion on a CPU-only host.
+**Reassess:** owner-decision (WS4.8, PR #186): manifests now carry the look by default, so
+`mkvdovi manifest` also needs sidecar v9 light; the fork and add-on steps follow.
 
 ### Waiting for the owner
 
@@ -380,7 +382,8 @@ default peak estimator, whose plan states what HLG and downscaled runs get.
   development tier, in `docs/VALIDATION.md`. Needs: P16.1.
 - [P16.6][desk] Playback manifest version 2 (`docs/PLAYBACK_MANIFEST.md`,
   `dovi_rpu_builder/src/manifest/`): one design for per-shot reshaping with curve-mapped L1/L3
-  (P14) and complete per-AU RPUs of varying length (FEL). Gate: reader tests red on the parent for
+  (P14), deciding how its L3 relates to version 1's `look` L3 (WS4.8; one L3 per RPU), and
+  complete per-AU RPUs of varying length (FEL). Gate: reader tests red on the parent for
   both payloads; a version 1 manifest still reads. Needs: P14.1 (code).
 - [P16.7][desk] Split the versions as `docs/RELEASING.md` "Library crates" states
   (`Cargo.toml`s, `scripts/ci/release-version-check.sh`, `CLAUDE.md`). Gate: the version check
@@ -480,8 +483,8 @@ The detailed gap table and validation method live in
 
 ### WS4: generated L3 and trims (the look)
 
-- **Status:** Open; Focus. Trims (WS4.1), light level (WS4.2) and `mkvdovi --look` (WS4.3) are in
-  ([log](docs/ROADMAP_LOG.md)); open: CPU cost (WS4.6), advisor, review, Tier 2 paths.
+- **Status:** Open; Focus. Trims, light level, `mkvdovi --look` and the look in the manifest
+  (WS4.1–WS4.3, WS4.8) are in ([log](docs/ROADMAP_LOG.md)); open: CPU cost, advisor, review, Tier 2.
 - **Gate:** met for the default on one title and one display (owner); WS4.5 widens it.
 - [WS4.4][desk] Look advisor outside the binaries: contact sheets, headless Claude, a look file.
   Gate: a missing or invalid file falls back to `auto` with a warning. Needs: WS4.3.
@@ -490,7 +493,8 @@ The detailed gap table and validation method live in
 - [WS4.7][desk] Add `mkvdovi/src/look/**` to Tier 2 paths and `highRisk`. Gate: `panel-trigger`.
 - [WS4.6][gpu] Cut the CPU cost of the light level (WS4.2: analysis 23% slower). Gate: CPU
   fps within 5% of 0f170cc; parity; WS4.3's APL check holds. Before the next release.
-- **Decided 2026-12-08 (owner):** a pre-v9 sidecar re-analyses only when a run needs the light.
+- **Decided 2026-12-08 (owner):** a pre-v9 sidecar re-analyses only when a run needs the light;
+  the manifest gets the look (reverses WS4.3), old manifests stay, the fork gets an off switch.
 
 ### WS5: CM metadata XML export
 
