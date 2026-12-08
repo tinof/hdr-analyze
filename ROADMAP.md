@@ -54,7 +54,7 @@ confirms the block instead of re-ranking unless something changed (its ready que
 Only IDs inside an owner-list entry's bold lead count as waiting for the owner.
 
 ### Next up (checked 2026-12-08 at main@0233705)
-<!-- roadmap-next: rev=7 scope=all config=926d049b55c4 probes=gpu:ok,corpus:ok,setsid:ok ready=aafabb1a53ad skip=P6.4,P12.2,WS1.6 -->
+<!-- roadmap-next: rev=7 scope=all config=926d049b55c4 probes=gpu:ok,corpus:ok,setsid:ok ready=a850242e4303 skip=P6.4,P12.2,WS1.6 -->
 
 Ranked on the WSL host (GPU and corpus present). Focus puts WS4 first; WS4 has no Priorities row,
 so the queue sorts it last and P6.4, P12.2 and WS1.6 are passed over.
@@ -62,10 +62,11 @@ so the queue sorts it last and P6.4, P12.2 and WS1.6 are passed over.
 1. **WS4.6 Cut the CPU cost of the light level** (Focus, WS4). Gate: CPU fps within 5% of 0f170cc;
    parity; WS4.3's APL check. Why: the 23% slowdown is in Unreleased and v0.10.0 waits for it.
    Branch: `fix/ws4-6-light-cpu-cost`. Release: patch (ships in v0.10.0)
-2. **WS4.3 `mkvdovi --look`** (Focus, WS4). Gate: tests red on the parent; the A/B plan within 2
-   codes; `--look off` keeps the RPU baselines. Why: the look itself. Branch: `feat/ws4-3-look`. Release: minor
-3. **P10.5 Decide whether the measured L1 minimum reaches the RPU** (priority 3, Focus). Gate: the
+2. **P10.5 Decide whether the measured L1 minimum reaches the RPU** (priority 3, Focus). Gate: the
    blinded C9 A/B of four cuts. Why: next in Focus after WS4. Branch: `feat/p10-5-l1-min-ab`. Release: none
+
+**Reassess:** new-defect (WS4.3, PR #185): WS4.7 added; the default look re-analyses pre-v9
+measurements, so WS4.6's CPU cost now hits every default conversion on a CPU-only host.
 
 ### Waiting for the owner
 
@@ -479,13 +480,9 @@ The detailed gap table and validation method live in
 
 ### WS4: generated L3 and trims (the look)
 
-- **Status:** Open; Focus. Per-shot trims (WS4.1) and the sidecar v9 light level (WS4.2) are in
-  ([log](docs/ROADMAP_LOG.md)); open: `mkvdovi --look` (WS4.3), the CPU cost (WS4.6).
+- **Status:** Open; Focus. Trims (WS4.1), light level (WS4.2) and `mkvdovi --look` (WS4.3) are in
+  ([log](docs/ROADMAP_LOG.md)); open: CPU cost (WS4.6), advisor, review, Tier 2 paths.
 - **Gate:** met for the default on one title and one display (owner); WS4.5 widens it.
-- [WS4.3][corpus] `mkvdovi --look <auto|l3|off|FILE>` for generated 8.1 RPUs, default `auto`,
-  with `--verify`, the resume fingerprint, a conversion record per file and the PROVENANCE
-  sentence. Gate: tests red on the parent; the A/B title's plan reproduced within 2 codes;
-  `--look off` keeps every RPU baseline byte-identical. Needs: WS4.1, WS4.2.
 - [WS4.4][desk] Look advisor outside the binaries: contact sheets, headless Claude, a look file.
   Gate: a missing or invalid file falls back to `auto` with a warning. Needs: WS4.3.
 - [WS4.5][owner][reassess] Weekly review of the conversion records and a second title's A/B.
@@ -494,9 +491,6 @@ The detailed gap table and validation method live in
 - [WS4.6][gpu] Cut the CPU cost of the light level (WS4.2: analysis 23% slower). Gate: CPU
   fps within 5% of 0f170cc; parity; WS4.3's APL check holds. Before the next release.
 - **Decided 2026-12-08 (owner):** a pre-v9 sidecar re-analyses only when a run needs the light.
-- **Checked 2026-12-08 @0233705:** `load_fresh_sidecar` lacks `with_luminance` (`config.rs:304`).
-- **Decided 2026-12-08 (agent, recommended; owner may override):** middle-frame APL, not scene
-  mean; CM v4.0 only; near-black shots as viewed; no-light analyzer: `l3` by default.
 
 ### WS5: CM metadata XML export
 

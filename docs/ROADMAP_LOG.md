@@ -6,6 +6,40 @@ detail that used to sit inside the roadmap items. `ROADMAP.md` keeps the open wo
 
 ## Progress log
 
+### 2026-12-08: WS4.3 `mkvdovi --look` for generated 8.1 RPUs (PR #185)
+
+Step text:
+
+- [WS4.3][corpus] `mkvdovi --look <auto|l3|off|FILE>` for generated 8.1 RPUs, default `auto`,
+  with `--verify`, the resume fingerprint, a conversion record per file and the PROVENANCE
+  sentence. Gate: tests red on the parent; the A/B title's plan reproduced within 2 codes;
+  `--look off` keeps every RPU baseline byte-identical. Needs: WS4.1, WS4.2.
+
+Evidence:
+
+- Red on the parent: `mkvdovi/tests/look.rs` in a worktree at 3599021 fails 4 of 4, three on the
+  unknown `--look` flag and the default test on its missing "Look auto:" line.
+- A/B title (955 shots, local), with the three-part criterion the owner set (`LOOK.md`,
+  "Decisions for WS4.3"): `--look l3` and `--look auto` match the plan's written L1 and L3 on
+  955 of 955 shots; `auto`'s L8 and L2 codes are within 2 on 891 of 955 (largest difference 40,
+  the experiment's 480x270 brightness); a port of the experiment's planner fed the same sidecar
+  v9 light gives equal codes on 955 of 955. `--verify` passed on all 79,744 frames.
+- `--look off`: `scripts/rpu-baseline.sh compare --require-identical-l1` and `cmp RPU.bin` equal
+  on all 16 inputs against `p12-1-f4ce701/`. The runner exits 1 only on own-log lines from earlier
+  work (sidecar v9, the in-process injector).
+- Gate: fmt, workspace clippy, `scripts/ci/test-gate.sh` (974 passed, 7 allowed skips); CI on
+  PR #185.
+- Review: pre-PR panel (four Opus lenses, Fable) found no P0/P1; its P2/P3 findings were fixed or
+  deferred to WS4.7. CodeRabbit and the Neon extra pass: LGTM.
+- Decided 2026-12-08 (agent, recommended; owner may override): middle-frame APL, not the scene
+  mean; CM v4.0 only; near-black shots as viewed; an analyzer without light levels gives `l3`
+  under the default. Owner: three-part gate criterion; manifest stays `--look off`; record beside
+  the output or in `MKVDOVI_RECORD_DIR`; the look ships in v0.10.0.
+
+Resolution: `mkvdovi/src/look/` plans per-shot L3, L8 and L2 trims from sidecar v9 and the
+generator's own L1 clamp; `--look auto` is the default for HDR10 and HDR10+ conversions, with a
+resume token, a `--verify` check per frame and a `.look.json` record per conversion.
+
 ### 2026-12-08: WS4.2 Sidecar v9: each scene's mean light level (PR #183)
 
 Step text:
