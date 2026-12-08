@@ -140,6 +140,9 @@ pub(super) struct Measured {
     /// `Hdr10WithMeasurements`); the configuration replaces the sidecar's scenes with the
     /// hybrid pieces. Anything else that took the hybrid path off this input leaves `Metadata`.
     pub(super) hdr10plus_mode: Hdr10PlusMode,
+    /// The look needs the measurements' light levels (sidecar v9; `pipeline::look`): reused
+    /// measurements without them are re-analyzed, and a fresh sidecar without them is refused.
+    pub(super) needs_light: bool,
 }
 
 /// What the source RPU sample of a Dolby Vision input gives the later phases.
@@ -263,6 +266,7 @@ pub(super) fn acquire_measurements(
     hlg_composer: Option<Composer>,
     hdr_type: HdrFormat,
     hdr10plus_mode: Hdr10PlusMode,
+    needs_light: bool,
     hdr10plus_notice: Option<&str>,
     authored: Option<&AuthoredLevels>,
     total_steps: &mut u8,
@@ -277,6 +281,7 @@ pub(super) fn acquire_measurements(
         // the input) or right after a fresh analyzer run.
         l1_sidecar: None,
         hdr10plus_mode,
+        needs_light,
     };
 
     // --- Format-specific metadata extraction ---
@@ -454,7 +459,7 @@ fn measure_hdr10plus_hybrid(
         args,
         None,
         true,
-        false,
+        measured.needs_light,
         &mut measured.measurements_file,
         &mut measured.l1_sidecar,
     );
@@ -626,7 +631,7 @@ fn reuse_or_analyze(
         args,
         hlg_composer,
         false,
-        false,
+        measured.needs_light,
         &mut measured.measurements_file,
         &mut measured.l1_sidecar,
     );

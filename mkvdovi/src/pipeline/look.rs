@@ -1,0 +1,488 @@
+//! `--look` in a conversion (docs/LOOK.md, ROADMAP WS4.3): which look a file gets, settled per
+//! file before the resume fingerprint and any temp work.
+
+use dovi_rpu_builder::{nits_to_pq_code, MAX_TRIM_TARGETS};
+
+use super::analyzer::analyzer_executable;
+use crate::cli::{Args, CmVersion, LookChoice};
+use crate::external;
+use crate::look::{self, Look, LookSource};
+use crate::metadata::HdrFormat;
+use crate::progress;
+
+/// What the analyzer's `--help` names when its L1 sidecar records light levels (sidecar v9). A
+/// capability, not a version. `hdr_analyzer_mvp/src/cli.rs` prints it.
+const ANALYZER_LUMINANCE_CAPABILITY: &str = "l1-sidecar-luminance";
+
+/// The look a file gets.
+#[derive(Debug, Clone, PartialEq)]
+pub(super) struct LookSetting {
+    /// `None`: no look, because of `--look off`, the default under `--cm-version v29` or
+    /// `--legacy-madvr-l1`, or an input the look does not apply to.
+    pub(super) look: Option<Look>,
+    /// `--look` named a look (not `off`).
+    pub(super) explicit: bool,
+    /// The input is one the look applies to ([`in_scope`]).
+    pub(super) in_scope: bool,
+}
+
+impl LookSetting {
+    /// Whether this run needs the measurements' light levels (sidecar v9).
+    pub(super) fn needs_light(&self) -> bool {
+        self.look.as_ref().is_some_and(Look::needs_light)
+    }
+
+    /// The resume fingerprint's token: ` look=<name>`, none without a look.
+    pub(super) fn resume_token(&self) -> Option<String> {
+        self.look
+            .as_ref()
+            .map(|look| format!(" look={}", look.name()))
+    }
+}
+
+/// Whether the analyzer `--help` names the sidecar v9 light levels; false when it cannot be run.
+pub(super) fn analyzer_records_light() -> bool {
+    external::analyzer_lists_option(&analyzer_executable(), ANALYZER_LUMINANCE_CAPABILITY)
+}
+
+/// Inputs whose Profile 8.1 RPU mkvdovi generates from measured shots: HDR10, and HDR10+ (the
+/// hybrid, or HDR10 analysis of a file without dynamic metadata). Keyed on the detected type: a
+/// Dolby Vision input rebuilt under `--mdfix` ends as HDR10 with measurements, but is not one.
+/// An HDR10+ input whose L1 stays on the HDR10+ metadata gets no look at configuration time.
+pub(super) fn in_scope(hdr_type: HdrFormat) -> bool {
+    matches!(
+        hdr_type,
+        HdrFormat::Hdr10Unsupported | HdrFormat::Hdr10WithMeasurements | HdrFormat::Hdr10Plus
+    )
+}
+
+/// The look of a file of `hdr_type`, or the refusal of an explicit look the analyzer cannot
+/// measure for. Settled before the fingerprint, which carries its token, and before any temp
+/// work. The scope is checked before the analyzer is probed and before a look file is read.
+/// `analyzer_capable` runs only for a look that needs light levels.
+pub(super) fn settle(
+    args: &Args,
+    hdr_type: HdrFormat,
+    analyzer_capable: impl FnOnce() -> bool,
+) -> Result<LookSetting, String> {
+    let explicit = args
+        .look
+        .as_ref()
+        .is_some_and(|look| *look != LookChoice::Off);
+    let scope = in_scope(hdr_type);
+    let none = LookSetting {
+        look: None,
+        explicit,
+        in_scope: scope,
+    };
+    if args.look == Some(LookChoice::Off) {
+        return Ok(none);
+    }
+    if !scope {
+        if explicit {
+            progress::print_info(
+                "--look applies to HDR10 and HDR10+ inputs, whose Profile 8.1 RPU mkvdovi generates from measurements; this input gets no look.",
+            );
+        }
+        return Ok(none);
+    }
+    // `Args::flag_conflict` refused an explicit look with either flag before any file.
+    if args.look.is_none() {
+        if let Some(reason) = default_off_reason(args) {
+            progress::print_info(&format!("No look: {reason}."));
+            return Ok(none);
+        }
+    }
+    let mut look = match &args.look {
+        Some(LookChoice::L3) => Look::L3,
+        Some(LookChoice::File(path)) => match look::file::load(path) {
+            Ok(loaded) => Look::Graded {
+                params: loaded.params,
+                source: LookSource::File {
+                    sha256: loaded.sha256,
+                },
+            },
+            Err(reason) => {
+                progress::print_warn(&format!(
+                    "The look file '{}' {reason}; using --look auto.",
+                    path.display()
+                ));
+                Look::auto()
+            }
+        },
+        _ => Look::auto(),
+    };
+    if look.needs_light() && !analyzer_capable() {
+        if explicit {
+            return Err(format!(
+                "--look {} needs an hdr_analyzer_mvp that records light levels, and this analyzer's --help does not name {ANALYZER_LUMINANCE_CAPABILITY}; update it, or convert with --look l3 or --look off.",
+                args.look.as_ref().map_or("auto", choice_name)
+            ));
+        }
+        progress::print_warn(&format!(
+            "This hdr_analyzer_mvp records no light levels (its --help does not name {ANALYZER_LUMINANCE_CAPABILITY}), so the default look uses l3: L3 only, no L8 or L2 trims. Update the analyzer for the full look."
+        ));
+        look = Look::L3;
+    }
+    if let Look::Graded { .. } = look {
+        if let Some(refusal) = l2_target_refusal(args) {
+            return Err(refusal);
+        }
+    }
+    Ok(LookSetting {
+        look: Some(look),
+        explicit,
+        in_scope: scope,
+    })
+}
+
+/// How `--look` names an explicit choice in messages.
+fn choice_name(choice: &LookChoice) -> &'static str {
+    match choice {
+        LookChoice::Auto => "auto",
+        LookChoice::L3 => "l3",
+        LookChoice::Off => "off",
+        LookChoice::File(_) => "<look file>",
+    }
+}
+
+/// Why the default look is off for every file of this run: it writes CM v4.0 levels on the
+/// measured L1 sidecar.
+fn default_off_reason(args: &Args) -> Option<&'static str> {
+    if args.cm_version == CmVersion::V29 {
+        Some("the default look writes CM v4.0 levels, which a --cm-version v29 RPU does not carry")
+    } else if args.legacy_madvr_l1 {
+        Some("the default look needs the measured L1 sidecar, which --legacy-madvr-l1 replaces")
+    } else {
+        None
+    }
+}
+
+/// A graded look adds L2 trims at 100 and 600 nits to the `--trim-targets`; an RPU carries at
+/// most [`MAX_TRIM_TARGETS`] distinct L2 targets (counted by PQ code, as the builder counts
+/// them). The refusal names both flags.
+fn l2_target_refusal(args: &Args) -> Option<String> {
+    // Validated in main before any file is processed.
+    let targets = args.trim_targets_nits().unwrap_or_default();
+    let mut codes: Vec<u16> = targets
+        .iter()
+        .map(|&nits| nits_to_pq_code(nits) as u16)
+        .chain(look::graded_l2_codes())
+        .collect();
+    codes.sort_unstable();
+    codes.dedup();
+    (codes.len() > MAX_TRIM_TARGETS).then(|| {
+        format!(
+            "--trim-targets {} and the look's L2 trims at 100 and 600 nits give {} L2 targets, more than the {MAX_TRIM_TARGETS} an RPU carries; give fewer --trim-targets, or convert with --look l3 or --look off.",
+            args.trim_targets,
+            codes.len()
+        )
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use std::cell::Cell;
+
+    use clap::Parser;
+
+    use super::*;
+
+    const ALL_FORMATS: [HdrFormat; 8] = [
+        HdrFormat::Hdr10Unsupported,
+        HdrFormat::Hdr10WithMeasurements,
+        HdrFormat::Hdr10Plus,
+        HdrFormat::Hlg,
+        HdrFormat::DolbyVisionMel,
+        HdrFormat::DolbyVisionFel,
+        HdrFormat::DolbyVisionP8,
+        HdrFormat::Unsupported,
+    ];
+
+    fn args(flags: &[&str]) -> Args {
+        Args::try_parse_from(["mkvdovi"].iter().chain(flags)).expect("flags must parse")
+    }
+
+    /// `settle` with an analyzer that is `capable`; the result and whether it was probed.
+    fn settled(
+        flags: &[&str],
+        hdr_type: HdrFormat,
+        capable: bool,
+    ) -> (Result<LookSetting, String>, bool) {
+        let probed = Cell::new(false);
+        let result = settle(&args(flags), hdr_type, || {
+            probed.set(true);
+            capable
+        });
+        (result, probed.get())
+    }
+
+    fn look_of(flags: &[&str], hdr_type: HdrFormat, capable: bool) -> Option<Look> {
+        settled(flags, hdr_type, capable).0.unwrap().look
+    }
+
+    #[test]
+    fn the_look_applies_to_hdr10_and_hdr10plus_inputs_only() {
+        for format in ALL_FORMATS {
+            let scope = matches!(
+                format,
+                HdrFormat::Hdr10Unsupported
+                    | HdrFormat::Hdr10WithMeasurements
+                    | HdrFormat::Hdr10Plus
+            );
+            assert_eq!(in_scope(format), scope, "{format:?}");
+            for flags in [
+                &[][..],
+                &["--look", "auto"],
+                &["--look", "l3"],
+                &["--mdfix"],
+            ] {
+                let (result, probed) = settled(flags, format, true);
+                let setting = result.unwrap();
+                assert_eq!(setting.look.is_some(), scope, "{format:?} {flags:?}");
+                assert_eq!(setting.in_scope, scope, "{format:?}");
+                // Out of scope: no probe and no look file read.
+                assert!(scope || !probed, "{format:?} {flags:?}");
+            }
+        }
+        // An out-of-scope input never reads the look file, so a missing one does not warn.
+        let setting = settled(&["--look", "/nonexistent/look.json"], HdrFormat::Hlg, true).0;
+        assert_eq!(setting.unwrap().look, None);
+    }
+
+    #[test]
+    fn the_default_and_explicit_auto_are_the_built_in_look() {
+        for flags in [&[][..], &["--look", "auto"]] {
+            let setting = settled(flags, HdrFormat::Hdr10Unsupported, true).0.unwrap();
+            assert_eq!(setting.look, Some(Look::auto()), "{flags:?}");
+            assert_eq!(setting.explicit, !flags.is_empty());
+            assert!(setting.needs_light());
+            assert_eq!(setting.resume_token().as_deref(), Some(" look=auto"));
+        }
+        let l3 = settled(&["--look", "l3"], HdrFormat::Hdr10Plus, true);
+        assert!(
+            !l3.1,
+            "l3 needs no light levels, so the analyzer is not probed"
+        );
+        let l3 = l3.0.unwrap();
+        assert_eq!(l3.look, Some(Look::L3));
+        assert!(!l3.needs_light());
+        assert_eq!(l3.resume_token().as_deref(), Some(" look=l3"));
+    }
+
+    #[test]
+    fn off_has_no_look_and_no_token() {
+        let (setting, probed) = settled(&["--look", "off"], HdrFormat::Hdr10Unsupported, true);
+        let setting = setting.unwrap();
+        assert_eq!(
+            (setting.look.clone(), setting.explicit, probed),
+            (None, false, false)
+        );
+        assert_eq!(setting.resume_token(), None);
+        assert!(!setting.needs_light());
+    }
+
+    #[test]
+    fn the_default_is_off_under_cm_v29_and_legacy_madvr_l1() {
+        for flags in [&["--cm-version", "v29"][..], &["--legacy-madvr-l1"]] {
+            let (setting, probed) = settled(flags, HdrFormat::Hdr10Unsupported, true);
+            let setting = setting.unwrap();
+            assert_eq!(setting.look, None, "{flags:?}");
+            assert_eq!(setting.resume_token(), None, "{flags:?}");
+            assert!(!probed, "{flags:?}");
+        }
+        assert_eq!(
+            default_off_reason(&args(&["--cm-version", "v29"])),
+            Some("the default look writes CM v4.0 levels, which a --cm-version v29 RPU does not carry")
+        );
+        assert_eq!(default_off_reason(&args(&[])), None);
+    }
+
+    #[test]
+    fn an_analyzer_without_light_levels_turns_the_default_into_l3_and_refuses_an_explicit_look() {
+        assert_eq!(
+            look_of(&[], HdrFormat::Hdr10Unsupported, false),
+            Some(Look::L3)
+        );
+        let token = settled(&[], HdrFormat::Hdr10Unsupported, false).0.unwrap();
+        assert_eq!(token.resume_token().as_deref(), Some(" look=l3"));
+        assert!(!token.needs_light());
+
+        let refusal = settled(&["--look", "auto"], HdrFormat::Hdr10Unsupported, false)
+            .0
+            .unwrap_err();
+        assert!(
+            refusal.contains("--look auto") && refusal.contains("l1-sidecar-luminance"),
+            "{refusal}"
+        );
+        // Not the hybrid's refusal, which tests/hdr10plus_hybrid.rs looks for.
+        assert!(
+            !refusal.contains("rebuild or update hdr_analyzer_mvp"),
+            "{refusal}"
+        );
+
+        let dir = tempfile::tempdir().unwrap();
+        let file = dir.path().join("look.json");
+        std::fs::write(&file, AUTO_FILE).unwrap();
+        let file_flag = ["--look", file.to_str().unwrap()];
+        let refusal = settled(&file_flag, HdrFormat::Hdr10Plus, false)
+            .0
+            .unwrap_err();
+        assert!(refusal.contains("--look <look file>"), "{refusal}");
+        // An l3 look runs with any analyzer.
+        assert_eq!(
+            look_of(&["--look", "l3"], HdrFormat::Hdr10Unsupported, false),
+            Some(Look::L3)
+        );
+    }
+
+    const AUTO_FILE: &str = r#"{"version": 1,
+      "dark_weight": {"full_at_nits": 6, "none_at_nits": 30},
+      "target_100": {"gamma": {"bright": 0.10, "dark": 0.18}, "saturation": {"bright": 0.06, "dark": 0.06}},
+      "target_600": {"gamma": {"bright": 0.0, "dark": 0.10}, "saturation": {"bright": 0.06, "dark": 0.08}}}"#;
+
+    #[test]
+    fn a_look_file_gives_its_controls_and_a_token_from_its_bytes() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("look.json");
+        std::fs::write(&path, AUTO_FILE).unwrap();
+        let setting = settled(
+            &["--look", path.to_str().unwrap()],
+            HdrFormat::Hdr10Unsupported,
+            true,
+        )
+        .0
+        .unwrap();
+        let Some(Look::Graded {
+            params,
+            source: LookSource::File { sha256 },
+        }) = &setting.look
+        else {
+            panic!("a graded look from the file: {setting:?}");
+        };
+        assert_eq!(params.target_600.saturation.dark, 0.08);
+        assert_eq!(sha256.len(), 12);
+        assert_eq!(setting.resume_token(), Some(format!(" look=file:{sha256}")));
+        // Other bytes, another token.
+        std::fs::write(&path, AUTO_FILE.replace("0.08", "0.04")).unwrap();
+        let other = settled(
+            &["--look", path.to_str().unwrap()],
+            HdrFormat::Hdr10Unsupported,
+            true,
+        )
+        .0
+        .unwrap();
+        assert_ne!(other.resume_token(), setting.resume_token());
+    }
+
+    #[test]
+    fn an_unusable_look_file_falls_back_to_auto() {
+        let dir = tempfile::tempdir().unwrap();
+        let invalid = dir.path().join("invalid.json");
+        std::fs::write(
+            &invalid,
+            AUTO_FILE.replace("\"version\": 1", "\"version\": 2"),
+        )
+        .unwrap();
+        let missing = dir.path().join("missing.json");
+        for path in [invalid, missing] {
+            let setting = settled(
+                &["--look", path.to_str().unwrap()],
+                HdrFormat::Hdr10Unsupported,
+                true,
+            )
+            .0
+            .unwrap();
+            assert_eq!(setting.look, Some(Look::auto()), "{path:?}");
+            assert_eq!(setting.resume_token().as_deref(), Some(" look=auto"));
+            assert!(setting.explicit);
+        }
+    }
+
+    #[test]
+    fn the_fingerprint_carries_the_settled_look() {
+        let fingerprint = |flags: &[&str], hdr_type: HdrFormat, capable: bool| {
+            let args = args(flags);
+            let setting = settle(&args, hdr_type, || capable).unwrap();
+            super::super::resume_settings(&args, None, false, setting.resume_token().as_deref())
+        };
+        let earlier = super::super::resume_settings(&args(&[]), None, false, None);
+        assert!(!earlier.contains("look"), "{earlier}");
+        for (flags, hdr_type, capable, token) in [
+            (&[][..], HdrFormat::Hdr10Unsupported, true, " look=auto"),
+            (
+                &["--look", "auto"],
+                HdrFormat::Hdr10Plus,
+                true,
+                " look=auto",
+            ),
+            (&[], HdrFormat::Hdr10Plus, false, " look=l3"),
+            (
+                &["--look", "l3"],
+                HdrFormat::Hdr10WithMeasurements,
+                true,
+                " look=l3",
+            ),
+            // Off, and inputs without a look, keep the earlier fingerprint.
+            (&["--look", "off"], HdrFormat::Hdr10Unsupported, true, ""),
+            (&[], HdrFormat::Hlg, true, ""),
+            (&["--look", "auto"], HdrFormat::DolbyVisionP8, true, ""),
+            (
+                &["--cm-version", "v29"],
+                HdrFormat::Hdr10Unsupported,
+                true,
+                " cm=V29",
+            ),
+        ] {
+            let expected = if token == " cm=V29" {
+                earlier.replace(" cm=V40", " cm=V29")
+            } else {
+                format!("{earlier}{token}")
+            };
+            assert_eq!(
+                fingerprint(flags, hdr_type, capable),
+                expected,
+                "{flags:?} {hdr_type:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn a_graded_look_refuses_more_than_eight_l2_targets_with_the_trim_targets() {
+        // 100 and 600 are among the user's targets: 8 distinct codes in all.
+        let eight = ["--trim-targets", "100,200,300,400,500,600,700,800"];
+        assert!(settled(&eight, HdrFormat::Hdr10Unsupported, true).0.is_ok());
+        // Seven others plus the look's two: 9.
+        let nine = ["--trim-targets", "200,300,400,500,700,800,900"];
+        let refusal = settled(&nine, HdrFormat::Hdr10Unsupported, true)
+            .0
+            .unwrap_err();
+        assert!(
+            refusal.contains("--trim-targets 200,300,400,500,700,800,900")
+                && refusal.contains("9 L2 targets")
+                && refusal.contains("--look l3"),
+            "{refusal}"
+        );
+        // l3 and off write no L2.
+        for look in ["l3", "off"] {
+            let flags = [nine[0], nine[1], "--look", look];
+            assert!(
+                settled(&flags, HdrFormat::Hdr10Unsupported, true).0.is_ok(),
+                "{look}"
+            );
+        }
+        // The default that fell back to l3 writes none either.
+        assert_eq!(
+            look_of(&nine, HdrFormat::Hdr10Unsupported, false),
+            Some(Look::L3)
+        );
+        // Targets with one PQ code count once, as the builder counts them.
+        assert!(settled(
+            &["--trim-targets", "10000,10001,10002,200,300,400,500"],
+            HdrFormat::Hdr10Unsupported,
+            true
+        )
+        .0
+        .is_ok());
+    }
+}

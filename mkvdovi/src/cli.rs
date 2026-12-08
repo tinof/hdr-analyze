@@ -15,7 +15,8 @@ pub enum SubCmd {
 /// `mkvdovi manifest`. The flags after `--work-dir` are the conversion's flags that change the
 /// measured L1 or the RPU, with the same defaults, so the manifest describes the RPUs a
 /// conversion with the same flags writes. The opt-in `--peak-estimator` (ROADMAP WS1.7) is not
-/// one of them: a manifest describes the RPUs of the default `max` estimator.
+/// one of them: a manifest describes the RPUs of the default `max` estimator. Nor is `--look`:
+/// a manifest describes the RPUs of a conversion with `--look off` (docs/LOOK.md).
 #[derive(Parser, Debug, Clone)]
 pub struct ManifestArgs {
     /// Input MKV (HDR10 or HLG, one HEVC video track).
@@ -118,6 +119,8 @@ impl ManifestArgs {
         args.dovi_input = DoviInput::Raw;
         // Never deleted: the manifest command has no deletion step, and this says so twice.
         args.keep_source = true;
+        // The player builds RPUs without L3 or trims (docs/PLAYBACK_MANIFEST.md).
+        args.look = Some(LookChoice::Off);
         args
     }
 }
@@ -294,6 +297,19 @@ pub struct Args {
     /// RPU.bin the internal path cannot read falls back to external with a warning.
     #[arg(long, value_enum, default_value_t = DoviInject::Internal)]
     pub dovi_inject: DoviInject,
+
+    /// The look of a generated Profile 8.1 CM v4.0 RPU, for HDR10 and HDR10+ inputs
+    /// (docs/LOOK.md). auto (default) = per shot an L3 that carries the measured L1 past the
+    /// generator's limits, with the average raised as on a retail title, and L8 trims at 100 and
+    /// 600 nits (their saturation also in L2) that lift the mid-tones of dark scenes. l3 = the L3
+    /// alone. off = neutral L3 and no trims, as earlier versions wrote. FILE = a look file (JSON,
+    /// version 1) with auto's controls; an unusable file warns and uses auto. auto and a look
+    /// file need the analyzer's light levels (L1 sidecar v9), so older measurements are
+    /// re-analyzed; without an analyzer that records them the default uses l3 with a warning. A
+    /// conversion with a look writes a record, `<output stem>.look.json`, beside the output or
+    /// into $MKVDOVI_RECORD_DIR.
+    #[arg(long, value_name = "auto|l3|off|FILE", value_parser = LookChoice::parse)]
+    pub look: Option<LookChoice>,
 
     /// Verbose mode: show raw command output (useful for debugging).
     #[arg(short, long)]
@@ -513,6 +529,62 @@ mod tests {
         assert_eq!(ours.peak_source, convert.peak_source);
         assert!(!ours.boost && !ours.boost_experimental && !ours.mdfix && !ours.legacy_madvr_l1);
         assert_eq!(ours.hdr10plus_l1, None);
+        // The one difference: a manifest describes the RPUs of a conversion without a look.
+        assert_eq!(convert.look, None);
+        assert_eq!(ours.look, Some(LookChoice::Off));
+    }
+
+    #[test]
+    fn look_parses_its_three_names_and_any_other_value_as_a_file() {
+        let look = |value: &str| Args::try_parse_from(["mkvdovi", "--look", value]).map(|a| a.look);
+        assert_eq!(Args::try_parse_from(["mkvdovi"]).unwrap().look, None);
+        assert_eq!(look("auto").unwrap(), Some(LookChoice::Auto));
+        assert_eq!(look("l3").unwrap(), Some(LookChoice::L3));
+        assert_eq!(look("off").unwrap(), Some(LookChoice::Off));
+        assert_eq!(
+            look("looks/dark.json").unwrap(),
+            Some(LookChoice::File("looks/dark.json".into()))
+        );
+        assert!(look("").is_err());
+        // Not a manifest flag.
+        assert!(Args::try_parse_from(["mkvdovi", "manifest", "a.mkv", "--look", "off"]).is_err());
+    }
+
+    #[test]
+    fn an_explicit_look_conflicts_with_legacy_madvr_l1_and_cm_v29_the_default_does_not() {
+        let conflict = |flags: &[&str]| {
+            Args::try_parse_from(["mkvdovi"].iter().chain(flags))
+                .unwrap()
+                .flag_conflict()
+        };
+        for flags in [
+            &["--legacy-madvr-l1"][..],
+            &["--cm-version", "v29"],
+            &["--look", "off", "--legacy-madvr-l1"],
+            &["--look", "off", "--cm-version", "v29"],
+            &["--look", "auto"],
+            &["--look", "l3", "--cm-version", "v40"],
+        ] {
+            assert_eq!(conflict(flags), None, "{flags:?}");
+        }
+        for (look, other, named) in [
+            ("auto", &["--legacy-madvr-l1"][..], "--legacy-madvr-l1"),
+            ("l3", &["--legacy-madvr-l1"], "--legacy-madvr-l1"),
+            ("look.json", &["--legacy-madvr-l1"], "--legacy-madvr-l1"),
+            ("auto", &["--cm-version", "v29"], "--cm-version v29"),
+            ("l3", &["--cm-version", "v29"], "--cm-version v29"),
+            ("look.json", &["--cm-version", "v29"], "--cm-version v29"),
+        ] {
+            let flags: Vec<&str> = ["--look", look]
+                .into_iter()
+                .chain(other.iter().copied())
+                .collect();
+            let message = conflict(&flags).unwrap_or_else(|| panic!("{flags:?} must conflict"));
+            assert!(
+                message.contains(named) && message.contains("--look off"),
+                "{message}"
+            );
+        }
     }
 
     #[test]
@@ -632,10 +704,45 @@ impl Args {
 
     /// A flag combination refused before any file is processed. Only an explicit hybrid conflicts:
     /// the default leaves --legacy-madvr-l1 on the HDR10+ metadata path (`resolve_hdr10plus_mode`).
+    /// Likewise only an explicit look: the default look is off under --legacy-madvr-l1 and
+    /// --cm-version v29 (`pipeline::look`).
     pub fn flag_conflict(&self) -> Option<&'static str> {
-        (self.hdr10plus_l1 == Some(Hdr10PlusL1::Hybrid) && self.legacy_madvr_l1).then_some(
-            "--hdr10plus-l1 hybrid builds L1 from the measured L1 sidecar, which --legacy-madvr-l1 replaces; use one or the other.",
-        )
+        let explicit_look = self
+            .look
+            .as_ref()
+            .is_some_and(|look| *look != LookChoice::Off);
+        if self.hdr10plus_l1 == Some(Hdr10PlusL1::Hybrid) && self.legacy_madvr_l1 {
+            Some("--hdr10plus-l1 hybrid builds L1 from the measured L1 sidecar, which --legacy-madvr-l1 replaces; use one or the other.")
+        } else if explicit_look && self.legacy_madvr_l1 {
+            Some("--look writes its L3 and trims on the measured L1 sidecar, which --legacy-madvr-l1 replaces; use --look off or drop --legacy-madvr-l1.")
+        } else if explicit_look && self.cm_version == CmVersion::V29 {
+            Some("--look writes CM v4.0 levels (L3, L8), which a --cm-version v29 RPU cannot carry; use --look off or --cm-version v40.")
+        } else {
+            None
+        }
+    }
+}
+
+/// `--look`: the look of a generated Profile 8.1 CM v4.0 RPU (docs/LOOK.md).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum LookChoice {
+    Auto,
+    L3,
+    Off,
+    /// A look file (JSON, version 1).
+    File(std::path::PathBuf),
+}
+
+impl LookChoice {
+    /// `auto`, `l3`, `off`, or any other value as the path of a look file.
+    fn parse(value: &str) -> Result<Self, String> {
+        Ok(match value {
+            "auto" => Self::Auto,
+            "l3" => Self::L3,
+            "off" => Self::Off,
+            "" => return Err("needs auto, l3, off or the path of a look file".to_owned()),
+            path => Self::File(path.into()),
+        })
     }
 }
 

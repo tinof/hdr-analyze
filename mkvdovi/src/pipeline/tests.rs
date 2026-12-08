@@ -273,13 +273,13 @@ fn a_percentile_sidecar_counts_only_at_the_percentile_mkvdovi_measures_with() {
 fn a_non_default_peak_estimator_has_its_own_resume_token() {
     let default = Args::parse_from(["mkvdovi"]);
     let reduced = Args::parse_from(["mkvdovi", "--peak-estimator", "st2094-10"]);
-    let base = resume_settings(&default, None, false);
+    let base = resume_settings(&default, None, false, None);
     assert!(
         !base.contains("peak_estimator"),
         "the default fingerprint is unchanged"
     );
     assert_eq!(
-        resume_settings(&reduced, None, false),
+        resume_settings(&reduced, None, false, None),
         format!("{base} peak_estimator=st2094-10")
     );
 }
@@ -459,32 +459,37 @@ fn resume_settings_carry_only_a_non_preset_hlg_composer() {
 
     // Preset fingerprints stay what 0.5.1 wrote (its RPUs carry the preset), so those temp
     // dirs still resume under --hlg-composer preset and are discarded under bt2100.
-    let default = resume_settings(&preset, None, false);
+    let default = resume_settings(&preset, None, false, None);
     assert_eq!(
             default,
             "hwaccel=Auto analysis_quality=Auto optimizer=Conservative boost=false boost_experimental=false cm=V40 content_type=Movies reference_mode=false source_primaries=None trim_targets=100,600,1000 peak_source=Histogram mdfix=false legacy_madvr_l1=false"
         );
     assert_eq!(
-        resume_settings(&preset, Some(Composer::Preset), false),
+        resume_settings(&preset, Some(Composer::Preset), false, None),
         default
     );
     // The composer only matters for HLG inputs.
-    assert_eq!(resume_settings(&bt2100, None, false), default);
+    assert_eq!(resume_settings(&bt2100, None, false, None), default);
     // bt2100 differs from the preset both ways, so neither reuses the other's RPU.bin.
     assert_eq!(
-        resume_settings(&bt2100, Some(Composer::Bt2100V1), false),
+        resume_settings(&bt2100, Some(Composer::Bt2100V1), false, None),
         format!("{default} hlg_composer=dovi84-bt2100-v1-spec420")
     );
 }
 
 #[test]
 fn resume_settings_carry_the_hdr10plus_hybrid_only_for_an_hdr10plus_input() {
-    let default = resume_settings(&Args::try_parse_from(["mkvdovi"]).unwrap(), None, false);
+    let default = resume_settings(
+        &Args::try_parse_from(["mkvdovi"]).unwrap(),
+        None,
+        false,
+        None,
+    );
     let hybrid = Args::try_parse_from(["mkvdovi", "--hdr10plus-l1", "hybrid"]).unwrap();
     // `convert_file` passes true only for an HDR10+ input resolved to the hybrid.
-    assert_eq!(resume_settings(&hybrid, None, false), default);
+    assert_eq!(resume_settings(&hybrid, None, false, None), default);
     assert_eq!(
-        resume_settings(&hybrid, None, true),
+        resume_settings(&hybrid, None, true, None),
         format!("{default} hdr10plus_l1=hybrid")
     );
 }
@@ -494,7 +499,7 @@ fn resume_settings_follow_the_resolved_mode_not_the_flag() {
     let settings = |flags: &[&str], capable: bool| {
         let args = Args::try_parse_from(["mkvdovi"].iter().chain(flags)).expect("flags must parse");
         let (mode, _) = resolve_hdr10plus_mode(&args, || capable).unwrap();
-        resume_settings(&args, None, mode.is_hybrid())
+        resume_settings(&args, None, mode.is_hybrid(), None)
     };
     const TOKEN: &str = " hdr10plus_l1=hybrid";
     let default = settings(&[], true);
@@ -1129,6 +1134,17 @@ fn run_acquire_measurements_in(
     format: HdrFormat,
     setup: impl FnOnce(&Path),
 ) -> (Result<Option<Measured>>, u8, u8) {
+    run_acquire_measurements_needing(mode, false, flags, format, setup)
+}
+
+/// [`run_acquire_measurements_in`] for a look that needs light levels when `needs_light`.
+fn run_acquire_measurements_needing(
+    mode: Hdr10PlusMode,
+    needs_light: bool,
+    flags: &[&str],
+    format: HdrFormat,
+    setup: impl FnOnce(&Path),
+) -> (Result<Option<Measured>>, u8, u8) {
     let dir = tempfile::tempdir().unwrap();
     let input = dir.path().join("in.mkv");
     fs::write(&input, b"src").unwrap();
@@ -1148,6 +1164,7 @@ fn run_acquire_measurements_in(
         hlg_composer,
         format,
         mode,
+        needs_light,
         None,
         None,
         &mut total,
@@ -1622,6 +1639,68 @@ fn measurements_before_sidecar_v9_are_re_analyzed_when_luminance_is_needed() {
             (true, true, true),
             "hybrid={hybrid} needs_luminance={needs_luminance}"
         );
+    }
+}
+
+#[test]
+fn acquire_measurements_reuses_measurements_without_light_levels_only_when_the_look_needs_none() {
+    // A v8 sidecar beside the input: no light levels.
+    let v8 = |dir: &Path| {
+        let measurements = dir.join("in_measurements.bin");
+        fs::write(&measurements, b"bin").unwrap();
+        fs::write(
+            metadata::l1_sidecar_path(&measurements),
+            hybrid_sidecar(8, 1).to_string(),
+        )
+        .unwrap();
+    };
+    for format in [
+        HdrFormat::Hdr10WithMeasurements,
+        HdrFormat::Hdr10Unsupported,
+    ] {
+        let (result, _, _) =
+            run_acquire_measurements_needing(Hdr10PlusMode::Metadata, false, &ACCURATE, format, v8);
+        let measured = result.unwrap().expect("reused");
+        assert!(!measured.needs_light);
+        assert_eq!(
+            measured.l1_sidecar.map(|sidecar| sidecar.version),
+            Some(8),
+            "{format:?}"
+        );
+        // A look that needs light levels does not reuse them: the analysis that replaces them
+        // cannot read this fake input, so nothing comes back with a sidecar.
+        let (result, _, _) =
+            run_acquire_measurements_needing(Hdr10PlusMode::Metadata, true, &ACCURATE, format, v8);
+        assert!(
+            !matches!(&result, Ok(Some(measured)) if measured.l1_sidecar.is_some()),
+            "{format:?}: reused despite the look"
+        );
+    }
+    // The HDR10+ hybrid's reuse follows the look too: reused, it runs; not reused, the analysis
+    // fails and the default hybrid falls back to the metadata.
+    for (needs_light, mode) in [
+        (false, Hdr10PlusMode::ImplicitHybrid),
+        (true, Hdr10PlusMode::Metadata),
+    ] {
+        let (result, _, _) = run_acquire_measurements_needing(
+            Hdr10PlusMode::ImplicitHybrid,
+            needs_light,
+            &ACCURATE,
+            HdrFormat::Hdr10Plus,
+            |dir| {
+                seal_hdr10plus(dir, Some(&hdr10plus_for_four_frames()));
+                let measurements = dir.join("in_measurements.bin");
+                fs::write(&measurements, b"bin").unwrap();
+                fs::write(
+                    metadata::l1_sidecar_path(&measurements),
+                    hybrid_sidecar(8, 1).to_string(),
+                )
+                .unwrap();
+            },
+        );
+        let measured = result.unwrap().expect("the default hybrid converts");
+        assert_eq!(measured.hdr10plus_mode, mode, "needs_light={needs_light}");
+        assert_eq!(measured.needs_light, needs_light);
     }
 }
 
@@ -3331,6 +3410,7 @@ fn acquire_from_sealed_stream(fake: &FakeTools, mode: Hdr10PlusMode) -> Result<O
         None,
         HdrFormat::Hdr10Plus,
         mode,
+        false,
         None,
         None,
         &mut total,

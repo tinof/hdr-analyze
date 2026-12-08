@@ -24,6 +24,7 @@ fn measured(bl_source_file: PathBuf, hdr_type: HdrFormat, measured: bool) -> Mea
         bl_source_file,
         l1_sidecar: None,
         hdr10plus_mode: Mode::Metadata,
+        needs_light: false,
     }
 }
 
@@ -389,16 +390,21 @@ fn a_sealed_injection_is_reused_without_reading_the_rpu_or_the_base_layer() {
 #[test]
 fn resume_settings_carry_the_injection_path_only_for_external() {
     // The default fingerprint is the one 0.9.0 writes: its temp dirs still resume.
-    let default = resume_settings(&Args::try_parse_from(["mkvdovi"]).unwrap(), None, false);
+    let default = resume_settings(
+        &Args::try_parse_from(["mkvdovi"]).unwrap(),
+        None,
+        false,
+        None,
+    );
     assert_eq!(
         default,
         "hwaccel=Auto analysis_quality=Auto optimizer=Conservative boost=false boost_experimental=false cm=V40 content_type=Movies reference_mode=false source_primaries=None trim_targets=100,600,1000 peak_source=Histogram mdfix=false legacy_madvr_l1=false"
     );
     let internal = Args::try_parse_from(["mkvdovi", "--dovi-inject", "internal"]).unwrap();
-    assert_eq!(resume_settings(&internal, None, false), default);
+    assert_eq!(resume_settings(&internal, None, false, None), default);
     let external = Args::try_parse_from(["mkvdovi", "--dovi-inject", "external"]).unwrap();
     assert_eq!(
-        resume_settings(&external, None, false),
+        resume_settings(&external, None, false, None),
         format!("{default} dovi_inject=external")
     );
 }

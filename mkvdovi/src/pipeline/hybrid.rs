@@ -867,6 +867,7 @@ mod tests {
                 bl_source_file: input.clone(),
                 l1_sidecar: sidecar,
                 hdr10plus_mode: mode,
+                needs_light: false,
             };
             let args =
                 Args::try_parse_from(["mkvdovi", "--source-primaries", "2"]).expect("flags parse");

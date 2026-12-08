@@ -303,7 +303,8 @@ fn load_fresh_sidecar(
             // The inject step still refuses an RPU whose length differs from the video.
             let expect = metadata::SidecarExpectation::default()
                 .with_hlg_composer(hlg_composer)
-                .with_nvdec_route(args.hwaccel == HwAccel::Cuda);
+                .with_nvdec_route(args.hwaccel == HwAccel::Cuda)
+                .with_luminance(measured.needs_light);
             // Measurements refused for the decode route are removed whatever the run does next:
             // a later run with --hwaccel none would reuse them.
             match metadata::load_l1_sidecar(measurements, &expect) {
@@ -327,6 +328,14 @@ fn load_fresh_sidecar(
                     progress::print_error(&format!(
                         "The analyzer's L1 sidecar cannot be used ({error}). This hdr_analyzer_mvp analyzes NVDEC frames on the CPU through a conversion that moves their codes: update it to one that writes sidecar v{}, or run with --hwaccel none. Also, {removal}.",
                         metadata::L1_SIDECAR_EXACT_DECODE_VERSION
+                    ));
+                    return false;
+                }
+                // The look needs light levels, and the analyzer probed before the fingerprint
+                // named them in its --help but did not write them: refused under the hybrid too.
+                Err(error @ metadata::SidecarError::NoLuminance(_)) => {
+                    progress::print_error(&format!(
+                        "The analyzer's L1 sidecar cannot be used for the look ({error}): this hdr_analyzer_mvp lists the light levels in its --help but did not write them. Update it, or convert with --look l3 or --look off."
                     ));
                     return false;
                 }
@@ -775,6 +784,18 @@ mod tests {
             mode: Hdr10PlusMode,
             hlg_composer: Option<Composer>,
         ) -> (bool, Measured) {
+            self.load_for_look(hwaccel, hdr_type, mode, hlg_composer, false)
+        }
+
+        /// [`FreshAnalysis::load`] for a look that needs light levels when `needs_light`.
+        fn load_for_look(
+            &self,
+            hwaccel: &str,
+            hdr_type: HdrFormat,
+            mode: Hdr10PlusMode,
+            hlg_composer: Option<Composer>,
+            needs_light: bool,
+        ) -> (bool, Measured) {
             let args = Args::try_parse_from(["mkvdovi", "--hwaccel", hwaccel]).unwrap();
             let mut measured = Measured {
                 hdr_type,
@@ -783,6 +804,7 @@ mod tests {
                 bl_source_file: self.input(),
                 l1_sidecar: None,
                 hdr10plus_mode: mode,
+                needs_light,
             };
             let loaded = load_fresh_sidecar(&args, hlg_composer, &mut measured);
             (loaded, measured)
@@ -891,6 +913,42 @@ mod tests {
         let fresh = FreshAnalysis::new(Some(&invalid));
         assert!(!fresh.load_pq("cuda", Hdr10PlusMode::Metadata).0);
         assert_eq!(fresh.files(), KEPT);
+    }
+
+    #[test]
+    fn a_fresh_sidecar_without_light_levels_is_refused_when_the_look_needs_them() {
+        let modes = [
+            Hdr10PlusMode::Metadata,
+            Hdr10PlusMode::ImplicitHybrid,
+            Hdr10PlusMode::ExplicitHybrid,
+        ];
+        for mode in modes {
+            // An analyzer that names the light levels in its --help but wrote sidecar v8.
+            let fresh = FreshAnalysis::new(Some(&fresh_sidecar(8, "pq")));
+            let pq = HdrFormat::Hdr10WithMeasurements;
+            let (loaded, measured) = fresh.load_for_look("none", pq, mode, None, true);
+            assert!(!loaded, "{mode:?}");
+            assert!(measured.l1_sidecar.is_none(), "{mode:?}");
+            // Refused, not a fallback to the HDR10+ metadata; the measurements stay.
+            assert_eq!(measured.hdr10plus_mode, mode);
+            assert_eq!(fresh.files(), KEPT, "{mode:?}");
+            // Without the look's need the same sidecar loads.
+            let (loaded, measured) = fresh.load_for_look("none", pq, mode, None, false);
+            assert!(loaded && measured.l1_sidecar.is_some(), "{mode:?}");
+        }
+        // A v9 sidecar with its light levels loads for the look.
+        let mut v9 = fresh_sidecar(9, "pq");
+        v9["scenes"][0]["mean_luminance_nits"] = json!(12.5);
+        v9["frames"]["luminance_nits"] = json!([12.0, 13.0, 12.5, 12.5]);
+        let fresh = FreshAnalysis::new(Some(&v9));
+        let (loaded, measured) = fresh.load_for_look(
+            "none",
+            HdrFormat::Hdr10WithMeasurements,
+            Hdr10PlusMode::Metadata,
+            None,
+            true,
+        );
+        assert!(loaded && measured.l1_sidecar.is_some());
     }
 
     #[test]
