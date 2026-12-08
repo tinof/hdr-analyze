@@ -491,6 +491,9 @@ The detailed gap table and validation method live in
   Gate: a missing or invalid file falls back to `auto` with a warning. Needs: WS4.3.
 - [WS4.5][owner][reassess] Weekly review of the conversion records and a second title's A/B.
   Gate: the owner's verdict, in the log. Needs: WS4.3.
+- [WS4.6][gpu] Cut the CPU cost of the light level (WS4.2: analysis 23% slower). Gate: CPU
+  fps within 5% of 0f170cc; parity; WS4.3's APL check holds. Before the next release.
+- **Decided 2026-12-08 (owner):** a pre-v9 sidecar re-analyses only when a run needs the light.
 
 ### WS5: CM metadata XML export
 
