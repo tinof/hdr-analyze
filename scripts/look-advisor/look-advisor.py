@@ -177,7 +177,10 @@ def note_path(out):
 
 def check_outputs(args):
     """Where the look file and its note go; nothing is written or removed here."""
-    out, note = args.out, note_path(args.out)
+    out = args.out
+    if out.is_dir() or not out.name:
+        raise Refused(f"{out} is a folder")
+    note = note_path(out)
     if not out.parent.is_dir():
         raise Refused(f"the folder of --out {out.parent} does not exist")
     protected = {os.path.realpath(args.input), os.path.realpath(args.sidecar)}

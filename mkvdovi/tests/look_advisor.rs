@@ -1104,3 +1104,15 @@ fn mkvdovi_converts_with_the_advised_file_and_the_weights_match_its_record() {
     ours.sort_by(|a, b| a.0.cmp(&b.0));
     assert_eq!(theirs, ours);
 }
+
+/// Review F1: an --out that names no file is refused, never a traceback.
+#[test]
+fn an_out_that_names_no_file_is_refused() {
+    require_tools!();
+    let temp = tempfile::tempdir().unwrap();
+    let dir = temp.path();
+    let path = one_shot_title(dir);
+    for out in [".", "./", "/", ""] {
+        assert_refused(dir, &path, &[SOURCE, "--out", out], "is a folder");
+    }
+}
