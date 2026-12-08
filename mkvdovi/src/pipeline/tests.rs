@@ -1321,6 +1321,49 @@ fn hdr10plus_with_no_dynamic_metadata_leaves_the_hybrid_for_hdr10_analysis() {
     }
 }
 
+#[test]
+fn hdr10plus_with_no_dynamic_metadata_keeps_the_looks_need_for_light_levels() {
+    if crate::external::find_tool("hdr10plus_tool").is_none() {
+        eprintln!("Skipping no-dynamic-metadata look test: hdr10plus_tool not found in PATH");
+        return;
+    }
+    // The look was settled for the HDR10+ input before the fingerprint; measured as HDR10, the
+    // file still needs the light levels: v9 measurements are reused, v6 ones are not.
+    for (version, reused) in [(9, true), (6, false)] {
+        let (result, _, _) = run_acquire_measurements_needing(
+            Hdr10PlusMode::ImplicitHybrid,
+            true,
+            &ACCURATE,
+            HdrFormat::Hdr10Plus,
+            |dir| {
+                seal_hdr10plus(dir, None);
+                let measurements = dir.join("in_measurements.bin");
+                fs::write(&measurements, b"bin").unwrap();
+                fs::write(
+                    metadata::l1_sidecar_path(&measurements),
+                    hybrid_sidecar(version, 1).to_string(),
+                )
+                .unwrap();
+            },
+        );
+        let found = match &result {
+            Ok(Some(measured)) => {
+                assert_eq!(measured.hdr_type, HdrFormat::Hdr10Unsupported, "v{version}");
+                assert!(measured.needs_light, "v{version}");
+                measured.l1_sidecar.as_ref().map(|sidecar| sidecar.version)
+            }
+            // The analysis that replaces v6 cannot read this fake input.
+            _ => None,
+        };
+        assert_eq!(
+            found,
+            reused.then_some(version),
+            "v{version}: {:?}",
+            result.is_ok()
+        );
+    }
+}
+
 /// Seals an HDR10+ payload count of the stream in the temp directory: `own` of 4 frames.
 fn seal_coverage(dir: &Path, own: u64) {
     let path = dir
