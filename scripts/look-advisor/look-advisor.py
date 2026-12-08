@@ -200,6 +200,14 @@ def check_sheets_dir(path):
         raise Refused(f"--sheets-dir {path} is not empty")
 
 
+def check_outside_sheets(out, sheets_dir):
+    """The look file and its note may not replace the index or a sheet of a kept folder."""
+    folder = os.path.realpath(sheets_dir)
+    for path in (out, note_path(out)):
+        if os.path.commonpath([os.path.realpath(path), folder]) == folder:
+            raise Refused(f"{path} lies in --sheets-dir {sheets_dir}")
+
+
 def load_data_file(path):
     try:
         return path.read_text(encoding="utf-8")
@@ -709,6 +717,8 @@ def prepare(args):
         check_outputs(args)
     if args.sheets_dir is not None:
         check_sheets_dir(args.sheets_dir)
+        if args.out is not None:
+            check_outside_sheets(args.out, args.sheets_dir)
     try:
         bounds = strict_json(load_data_file(BOUNDS_FILE))
     except ValueError as error:

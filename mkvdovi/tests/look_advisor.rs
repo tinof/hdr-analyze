@@ -1156,3 +1156,33 @@ fn an_overwrite_that_cannot_remove_the_note_keeps_both_old_files() {
     assert_eq!(std::fs::read_to_string(dir.join(LOOK)).unwrap(), "old look");
     assert_eq!(std::fs::read_to_string(dir.join(NOTE)).unwrap(), "old note");
 }
+
+/// Review F6: a look file or note inside the kept sheet folder is refused, so it cannot replace
+/// the index or a sheet; beside the folder it is taken.
+#[test]
+fn an_out_inside_the_sheet_folder_is_refused() {
+    require_tools!();
+    let temp = tempfile::tempdir().unwrap();
+    let dir = temp.path();
+    let path = one_shot_title(dir);
+    std::fs::create_dir(dir.join("sheets")).unwrap();
+    for out in [
+        "sheets/sheets.tsv",
+        "sheets/look.json",
+        "./sheets/../sheets/x.json",
+    ] {
+        assert_refused(
+            dir,
+            &path,
+            &[SOURCE, "--out", out, "--sheets-dir", "sheets"],
+            "lies in --sheets-dir",
+        );
+    }
+    let output = advise(
+        dir,
+        &path,
+        &[SOURCE, "--out", LOOK, "--sheets-dir", "sheets"],
+    );
+    assert_eq!(status_of(&output), 0, "{}", log_of(&output));
+    assert!(dir.join("sheets/sheets.tsv").is_file());
+}
