@@ -121,7 +121,11 @@ def is_int(value):
 
 
 def is_number(value):
-    return isinstance(value, (int, float)) and not isinstance(value, bool) and math.isfinite(value)
+    # An int of any size is exact; only a float can be NaN or infinite (and math.isfinite would
+    # overflow on an int too large for a float).
+    if isinstance(value, bool):
+        return False
+    return isinstance(value, int) or (isinstance(value, float) and math.isfinite(value))
 
 
 def no_constant(name):

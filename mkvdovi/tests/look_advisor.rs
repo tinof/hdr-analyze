@@ -1257,3 +1257,40 @@ fn the_answer_schema_sends_no_bound_keywords() {
         Some(5)
     );
 }
+
+/// Review F10: an integer too large for a float is an invalid number, in the sidecar (exit 2)
+/// and in the answer (exit 1), never a traceback.
+#[test]
+fn an_integer_too_large_for_a_float_is_refused() {
+    require_tools!();
+    let temp = tempfile::tempdir().unwrap();
+    let dir = temp.path();
+    let path = one_shot_title(dir);
+    let huge = format!("1{}", "0".repeat(400));
+    let answer = envelope(&answer()).to_string().replacen("0.14", &huge, 1);
+    reply(dir, &answer, 0);
+    let output = advise(dir, &path, &[SOURCE, "--out", LOOK]);
+    let log = stderr_of(&output);
+    assert_eq!(status_of(&output), 1, "{log}");
+    assert!(
+        log.contains("No look file written: the answer's target_100.gamma.bright = "),
+        "{log}"
+    );
+    assert!(log.contains(" is outside "), "{log}");
+    assert_nothing_written(dir, "huge answer");
+
+    let sidecar = std::fs::read_to_string(dir.join(SIDECAR)).unwrap();
+    let first = sidecar.find("\"luminance_nits\":[").unwrap() + "\"luminance_nits\":[".len();
+    let end = first + sidecar[first..].find([',', ']']).unwrap();
+    std::fs::write(
+        dir.join(SIDECAR),
+        format!("{}{huge}{}", &sidecar[..first], &sidecar[end..]),
+    )
+    .unwrap();
+    assert_refused(
+        dir,
+        &path,
+        &[SOURCE, "--out", LOOK],
+        "has an invalid light level at frame 0",
+    );
+}
