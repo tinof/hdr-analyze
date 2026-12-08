@@ -99,6 +99,24 @@ highlights in place.
 - `mkvdovi` keeps a record of each conversion (measured and written L1, L3, the look and its
   inputs), so the constants and the look can be reviewed weekly against real conversions.
 
+## Decisions for WS4.3 (2026-12-08)
+
+Owner:
+
+- The WS4.3 gate's "plan reproduced within 2 codes" is met by three checks. `l3` and `auto` match
+  the plan's written L1 and L3 on every shot. `auto`'s L8 and L2 codes are within 2 on at least
+  891 of 955 shots, none above 40. `auto` equals a port of the experiment's planner fed the same
+  sidecar v9 light on every shot. The rest is the experiment's 480x270 downscale.
+- `mkvdovi manifest` and `manifest --rpu` stay at `--look off`; the fork gets the look in a later
+  step.
+- The record is `<output stem>.look.json` beside the output. `MKVDOVI_RECORD_DIR` collects records
+  in one folder instead. A failed write only warns.
+
+Agent (recommended; owner may override): the APL is the middle frame's light level, not the
+scene mean (64 shots off against 219); the look is CM v4.0 only, so `--cm-version v29` gets none;
+near-black shots keep the plan as viewed; an analyzer without light levels gives `l3` with a
+warning under the default, and an explicit `--look auto` or look file refuses.
+
 ## Limits and open questions
 
 - One title, one viewer, one display, three scenes. WS4.5 adds titles.

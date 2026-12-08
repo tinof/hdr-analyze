@@ -494,10 +494,9 @@ The detailed gap table and validation method live in
 - [WS4.6][gpu] Cut the CPU cost of the light level (WS4.2: analysis 23% slower). Gate: CPU
   fps within 5% of 0f170cc; parity; WS4.3's APL check holds. Before the next release.
 - **Decided 2026-12-08 (owner):** a pre-v9 sidecar re-analyses only when a run needs the light.
-- **Checked 2026-12-08 @0233705:** for WS4.3, `load_fresh_sidecar` builds its expectation without
-  `with_luminance` (`mkvdovi/src/pipeline/config.rs:304`); only `find_reusable_measurements`
-  (`pipeline/measure.rs:690`) and `pipeline/hybrid.rs:728` take it. Add it there and probe
-  `l1-sidecar-luminance` (`hdr_analyzer_mvp/src/cli.rs:58`).
+- **Checked 2026-12-08 @0233705:** `load_fresh_sidecar` lacks `with_luminance` (`config.rs:304`).
+- **Decided 2026-12-08 (agent, recommended; owner may override):** middle-frame APL, not scene
+  mean; CM v4.0 only; near-black shots as viewed; no-light analyzer: `l3` by default.
 
 ### WS5: CM metadata XML export
 
