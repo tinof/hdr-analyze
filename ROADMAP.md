@@ -100,8 +100,7 @@ tagged `Release: minor` merges.
 | Release | Content | Trigger / gate |
 |---|---|---|
 | none | E13.6–E13.21, E14.3–E14.6 (tests and the pre-PR gate only; order in E14) | No user-visible change |
-| next minor (v0.10.0) | Merged since v0.9.0: E8.1 (L1 sidecar v8) and E9.1 (they move the default `.bin`), E7.4, P6.3, E12.3, E20.1, WS1.7 (opt-in `--peak-estimator`), WS4.2 (sidecar v9); WS4.6 before the cut | MINOR by rule 1 (changed sidecar contract); cut now, no rc (owner, 2026-12-03) |
-| a later minor | WS4.3 (`mkvdovi --look`, a new default) | MINOR |
+| next minor (v0.10.0) | Merged since v0.9.0: E8.1 (L1 sidecar v8) and E9.1 (they move the default `.bin`), E7.4, P6.3, E12.3, E20.1, WS1.7 (opt-in `--peak-estimator`), WS4.2 (sidecar v9), WS4.3 (`--look`); WS4.6 before the cut | MINOR by rule 1 (changed sidecar contract); cut now, no rc (owner, 2026-12-03) |
 | a later minor | WS1.6 (default estimator change; the opt-in WS1.5 shipped in v0.9.0) | MINOR |
 | 1.0.0 | P8 playback verified on the LG OLED C9 (met 2026-10-13) and the WS6 `code / 1023` question answered (met 2026-10-29, WS6.6); a second device is not required (owner, 2026-10-17); sidecar schema and CLI unchanged for one minor cycle (the semantics-only sidecars v7 and v8 do not restart it: owner, 2026-11-18 and 2026-11-27); no open priority-1 defect | Owner decision |
 
@@ -491,6 +490,7 @@ The detailed gap table and validation method live in
   Gate: a missing or invalid file falls back to `auto` with a warning. Needs: WS4.3.
 - [WS4.5][owner][reassess] Weekly review of the conversion records and a second title's A/B.
   Gate: the owner's verdict, in the log. Needs: WS4.3.
+- [WS4.7][desk] Add `mkvdovi/src/look/**` to Tier 2 paths and `highRisk`. Gate: `panel-trigger`.
 - [WS4.6][gpu] Cut the CPU cost of the light level (WS4.2: analysis 23% slower). Gate: CPU
   fps within 5% of 0f170cc; parity; WS4.3's APL check holds. Before the next release.
 - **Decided 2026-12-08 (owner):** a pre-v9 sidecar re-analyses only when a run needs the light.
@@ -769,7 +769,7 @@ The detailed gap table and validation method live in
   would need a baseline-path convention and an update mode for PRs that change the RPU on purpose;
   it is not planned. The mkvdovi gate (E13.12-E13.17, E13.22, E17.1): fmt, clippy, tests, and
   `scripts/rpu-baseline.sh compare --require-identical-l1` against the `default/`, `mdfix/`,
-  `preset/` and `hdr10plus/` (no-flag) sets of `~/mkvdovi-work/rpu-baseline/p12-1-f4ce701/` (since
+  `preset/` and `hdr10plus/` sets (candidates with `-- --look off`) of `~/mkvdovi-work/rpu-baseline/p12-1-f4ce701/` (since
   P12.1; they equal `0.8.0/` except `mdfix/r5`, which P12.1 changed on purpose).
 - [E13.6][gpu][corpus] Split `run_native_analysis_pipeline` (455 lines, `pipeline/analyze.rs`) by
   phase. Gate: fmt, clippy (also `--features cuda`), tests; the L1 regression gate without
