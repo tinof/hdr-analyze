@@ -211,6 +211,60 @@ fn the_look_matches_the_conversion_for_auto_l3_and_a_look_file() {
     assert!(!dir.path().join("refused").exists());
 }
 
+/// A pair measured before the light levels (sidecar v8) is reused by a look that does not read
+/// them (`l3`) and measured again for one that does (the default `auto`).
+#[test]
+fn a_pair_without_light_levels_is_measured_again_for_a_look_that_reads_them() {
+    require_tools!();
+    let dir = tempfile::tempdir().unwrap();
+    let raw = encode(
+        dir.path(),
+        "pq",
+        STEP,
+        24,
+        &format!("keyint=12:min-keyint=12:bframes=2:b-adapt=0:{PQ_TAGS}:{MASTERING}"),
+    );
+    mux(dir.path(), SOURCE, &raw, &[]);
+    let off = write_manifest(dir.path(), LOOK_OFF);
+    let work = dir.path().join("work");
+    let sidecar_path = work.join("clip_measurements.bin.l1.json");
+    let table_path = work.join("clip_measurements.bin.au.json");
+
+    // The same measurements as an analyzer before version 9 writes them, with the table bound
+    // to the new sidecar bytes so that only the light levels are missing.
+    let mut sidecar = read_json(&sidecar_path);
+    assert_eq!(sidecar["version"], 9);
+    sidecar["version"] = serde_json::json!(8);
+    sidecar["frames"]
+        .as_object_mut()
+        .unwrap()
+        .remove("luminance_nits");
+    for scene in sidecar["scenes"].as_array_mut().unwrap() {
+        scene.as_object_mut().unwrap().remove("mean_luminance_nits");
+    }
+    let bytes = serde_json::to_vec(&sidecar).unwrap();
+    std::fs::write(&sidecar_path, &bytes).unwrap();
+    let mut table = read_json(&table_path);
+    table["sidecar_sha256"] = serde_json::json!(sha256(&bytes));
+    std::fs::write(&table_path, serde_json::to_vec(&table).unwrap()).unwrap();
+
+    let l3 = write_manifest(dir.path(), &["--look", "l3"]);
+    assert!(l3.log.contains("Reusing the measurements"), "{}", l3.log);
+    assert_eq!(l3.json["look"]["name"], "l3");
+    assert_eq!(read_json(&sidecar_path)["version"], 8);
+
+    let auto = write_manifest(dir.path(), &[]);
+    assert!(
+        auto.log.contains("records no mean light level") && auto.log.contains("re-analyzing"),
+        "{}",
+        auto.log
+    );
+    assert_eq!(auto.json["look"]["name"], "auto");
+    assert_eq!(read_json(&sidecar_path)["version"], 9);
+    // The new measurement gives the same shots.
+    assert_eq!(auto.json["shots"], off.json["shots"]);
+}
+
 #[test]
 fn hlg_bt2100_matches_the_conversion_and_a_preset_pair_is_not_reused() {
     require_tools!();
