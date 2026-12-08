@@ -380,7 +380,8 @@ default peak estimator, whose plan states what HLG and downscaled runs get.
   development tier, in `docs/VALIDATION.md`. Needs: P16.1.
 - [P16.6][desk] Playback manifest version 2 (`docs/PLAYBACK_MANIFEST.md`,
   `dovi_rpu_builder/src/manifest/`): one design for per-shot reshaping with curve-mapped L1/L3
-  (P14) and complete per-AU RPUs of varying length (FEL). Gate: reader tests red on the parent for
+  (P14), deciding how its L3 relates to version 1's `look` L3 (WS4.8; one L3 per RPU), and
+  complete per-AU RPUs of varying length (FEL). Gate: reader tests red on the parent for
   both payloads; a version 1 manifest still reads. Needs: P14.1 (code).
 - [P16.7][desk] Split the versions as `docs/RELEASING.md` "Library crates" states
   (`Cargo.toml`s, `scripts/ci/release-version-check.sh`, `CLAUDE.md`). Gate: the version check
