@@ -1227,3 +1227,33 @@ fn a_sheet_folder_that_cannot_be_made_is_refused_before_overwrite() {
     assert_eq!(std::fs::read_to_string(dir.join(LOOK)).unwrap(), "old look");
     assert_eq!(std::fs::read_to_string(dir.join(NOTE)).unwrap(), "old note");
 }
+
+/// Review F9: the answer schema carries the structure only. The bounds and the reason length are
+/// the script's own checks (`each_bound_is_taken_and_a_step_past_it_is_refused`), so no keyword
+/// the structured-output API may refuse is sent.
+#[test]
+fn the_answer_schema_sends_no_bound_keywords() {
+    require_tools!();
+    let temp = tempfile::tempdir().unwrap();
+    let dir = temp.path();
+    let path = one_shot_title(dir);
+    let output = advise(dir, &path, &[SOURCE, "--out", LOOK]);
+    assert_eq!(status_of(&output), 0, "{}", log_of(&output));
+    let argv = argv(dir);
+    let schema: Value = serde_json::from_str(flag(&argv, "--json-schema")).unwrap();
+    let text = schema.to_string();
+    for keyword in ["minimum", "maximum", "minLength", "maxLength"] {
+        assert!(!text.contains(keyword), "{keyword} in {text}");
+    }
+    assert_eq!(
+        schema.pointer("/properties/target_100/properties/gamma/properties/dark/type"),
+        Some(&json!("number"))
+    );
+    assert_eq!(
+        schema
+            .pointer("/properties/reasons/required")
+            .and_then(Value::as_array)
+            .map(Vec::len),
+        Some(5)
+    );
+}

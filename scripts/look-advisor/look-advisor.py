@@ -539,24 +539,26 @@ def limits_of(bounds, prefix=""):
 
 
 def answer_schema(bounds):
-    def node(template, limits):
+    """The answer's structure only. The bounds and the reason length are check_answer's: the
+    structured-output API may refuse range and length keywords, and the prompt states them."""
+    def node(template):
         if isinstance(template, dict):
             return {
                 "type": "object",
                 "additionalProperties": False,
                 "required": list(template),
-                "properties": {key: node(template[key], limits[key]) for key in template},
+                "properties": {key: node(template[key]) for key in template},
             }
-        return {"type": "number", "minimum": limits["min"], "maximum": limits["max"]}
+        return {"type": "number"}
 
-    schema = node(controls_of(bounds["auto"]), bounds["bounds"])
+    schema = node(controls_of(bounds["auto"]))
     schema["required"].append("reasons")
     schema["properties"]["reasons"] = {
         "type": "object",
         "additionalProperties": False,
         "required": list(REASONS),
         "properties": {
-            name: {"type": "string", "minLength": 1, "maxLength": MAX_REASON} for name in REASONS
+            name: {"type": "string"} for name in REASONS
         },
     }
     return schema
