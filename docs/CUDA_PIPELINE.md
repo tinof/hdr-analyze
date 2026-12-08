@@ -109,7 +109,7 @@ held back for B-frame reordering, which the old probe missed at the end of a fil
   times per frame instead of tens of thousands of times.
 - **Per-thread partials and warp reductions.** Each thread keeps its own sums, count and maxima in
   registers. After the loop, a warp combines them with `__shfl_xor_sync`, and one lane per warp
-  does one shared atomic per value (five in all) instead of every pixel doing five. `__reduce_*_sync` was not used because it needs sm_80 or newer.
+  does one shared atomic per value (six in all) instead of every pixel doing six. `__reduce_*_sync` was not used because it needs sm_80 or newer.
 - **Fixed point in f32.** The per-pixel sums use `__float2ull_rz(__fmul_rn(x, 2^32))` instead of
   `(unsigned long long)((double)x * 2^32)`. For a finite x in [0, 1], multiplying by a power of two
   only changes the exponent, so the f32 product is exact and truncates to the same integer. A unit
@@ -351,7 +351,11 @@ symbol, and the driver could not JIT PTX ISA 8.5 anyway.
 ## Rules for future changes
 
 - Keep the result-buffer layout (`SUMS_WORD` and the counts before it) and the `dovi_params` layout
-  (`DOVI_*`) identical in `kernels.cu` and `gpu/mod.rs`.
+  (`DOVI_*`) identical in `kernels.cu` and `gpu/mod.rs`. Four u64 sums start at `SUMS_WORD`: luma
+  PQ, max-RGB PQ, the pixel count and, on the PQ path, linear-light luminance (sidecar v9). The
+  difference histogram follows at `DIFF_WORD` (`SUMS_WORD + 8`, word 4394).
+- The PQ light level mirrors `frame/light.rs` `pixel_light` operation for operation. Its EOTF
+  interpolates the table `frame/reduced_set.rs` uploads.
 - Keep `GpuAnalyzer::new` ahead of `setup_hardware_decoder`.
 - Keep the HLG chroma pass identical to `frame/mod.rs` operation for operation: the same pre-pass
   rectangle (crop chroma rect plus the taps' reach, clamped to the frame) and the same tap and bilinear

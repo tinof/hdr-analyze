@@ -103,8 +103,8 @@ highlights in place.
 
 - One title, one viewer, one display, three scenes. WS4.5 adds titles.
 - Nothing previews L8 before a device plays it; the sizes above were chosen from contact sheets.
-- The APL in code needs a source. The sidecar has no linear mean yet (WS4.2); the weights it
-  produces must match the experiment's on the test title (WS4.3 gate).
+- The APL in code comes from sidecar v9's scene light level (`mean_luminance_nits`, PQ only). The
+  weights it produces must match the experiment's on the test title (WS4.3 gate).
 - The fit rests on a dark title with two shots above 1400 codes; above the crossing the mean is
   kept. HDR10+ hybrid input takes the same rule. HLG (Profile 8.4) is out of scope.
 - A CM v2.9 display reads only L2 and so gets the saturation, not the gamma lift. Dolby's own
