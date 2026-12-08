@@ -658,3 +658,164 @@ fn the_dark_weight_follows_the_file_s_light_levels() {
     assert_eq!(dark_weight.at(50.0), 0.0);
     assert_eq!(dark_weight.at(500.0), 0.0);
 }
+
+/// A v9 sidecar of `file_name` with a black scene (frames 0-1) and a bright one (frames 2-3).
+fn named_sidecar(file_name: &str) -> L1Sidecar {
+    use crate::metadata::{L1SidecarFrames, L1SidecarScene, L1SidecarSource};
+    let scene = |start, end, (min, avg, max), mean| L1SidecarScene {
+        start,
+        end,
+        min_pq_12bit: min,
+        avg_luma_pq_12bit: avg,
+        avg_max_rgb_pq_12bit: avg,
+        max_pq_12bit: max,
+        mean_luminance_nits: Some(mean),
+    };
+    L1Sidecar {
+        version: 9,
+        analyzer_version: Some("0.9.0 (+cuda)".into()),
+        scenes: vec![
+            scene(0, 1, (0, 0, 0), 0.0),
+            scene(2, 3, (30, 1500, 3000), 150.0),
+        ],
+        source: Some(L1SidecarSource {
+            file_name: file_name.into(),
+            size_bytes: 1,
+            width: 3840,
+            height: 2160,
+            transfer_function: None,
+            stream_frames: Some(4),
+            leading_skipped_frames: Some(0),
+        }),
+        frames: Some(L1SidecarFrames {
+            min_pq_12bit: vec![0, 0, 30, 30],
+            avg_max_rgb_pq_12bit: vec![0, 0, 1500, 1500],
+            max_pq_12bit: vec![0, 0, 3000, 3000],
+            luminance_nits: vec![0.0, 0.0, 200.0, 100.0],
+        }),
+        ..Default::default()
+    }
+}
+
+/// The record of `look` over `sidecar`, as JSON.
+fn record_json(look: &Look, sidecar: &L1Sidecar) -> serde_json::Value {
+    let inputs = SceneInput::from_sidecar(sidecar);
+    let plans = plan(&inputs, look).unwrap();
+    let mut shots = crate::metadata::sidecar_shots(sidecar);
+    for (shot, planned) in shots.shots.iter_mut().zip(&plans) {
+        shot.trims = planned.trims.clone();
+    }
+    serde_json::to_value(record::Record::new(look, &shots, &plans, &inputs, sidecar)).unwrap()
+}
+
+#[test]
+fn the_record_holds_each_shot_and_no_name_or_path() {
+    let sidecar = named_sidecar("Secret Title S01E01.mkv");
+    let json = record_json(&Look::auto(), &sidecar);
+    let text = json.to_string();
+    assert!(!text.contains("Secret") && !text.contains(".mkv"), "{text}");
+    assert_eq!(json["record_version"], 1);
+    assert_eq!(json["look"], "auto");
+    assert_eq!(
+        json["average"],
+        serde_json::json!({"slope": 0.51, "offset": 595.0})
+    );
+    assert_eq!(
+        json["measurements"],
+        serde_json::json!({"sidecar_version": 9, "analyzer_version": "0.9.0 (+cuda)",
+                           "frames": 4, "leading_frames": 0})
+    );
+    // The controls are a look file that gives the same look.
+    let controls = serde_json::to_vec(&json["controls"]).unwrap();
+    assert_eq!(file::parse(&controls).unwrap(), LookParams::AUTO);
+    // Middle frames 0 (0 nits, floor 0.01) and 2 (200 nits): both shots take the geometric
+    // mean, sqrt(2) nits, so dark weight 1. The black shot's maximum is limited at -2048, and
+    // its reconstructed average (819 - 224) lies above its reconstructed maximum (2081 - 2048).
+    assert_eq!(
+        json["summary"],
+        serde_json::json!({"shots": 2, "l3_nonzero": 2, "l3_limited": 1,
+                           "average_above_maximum": 1, "dark_weight_full": 2,
+                           "dark_weight_none": 0})
+    );
+    let shot = &json["shots"][1];
+    assert_eq!(
+        (shot["start"].as_u64(), shot["frames"].as_u64()),
+        (Some(2), Some(2))
+    );
+    assert_eq!(shot["measured"], serde_json::json!([30, 1500, 3000]));
+    assert_eq!(shot["written"], serde_json::json!([12, 1500, 3000]));
+    assert_eq!(shot["l3"], serde_json::json!([18, 0, 0]));
+    assert_eq!(shot["middle_frame_nits"], 200.0);
+    assert_eq!(shot["scene_mean_nits"], 150.0);
+    assert!((shot["median_nits"].as_f64().unwrap() - 2.0_f64.sqrt()).abs() < 1e-12);
+    assert_eq!(shot["dark_weight"], 1.0);
+    // Weight 1: gamma +0.18 (power 1710) and +0.10 (1853), saturation +0.06 and +0.04.
+    assert_eq!(
+        shot["l8"],
+        serde_json::json!([
+            {"target_display_index": 1, "power": 1710, "saturation_gain": 2171},
+            {"target_display_index": 27, "power": 1853, "saturation_gain": 2130}
+        ])
+    );
+    assert_eq!(
+        shot["l2"],
+        serde_json::json!([
+            {"target_max_pq": 2081, "saturation_gain": 2171},
+            {"target_max_pq": 2851, "saturation_gain": 2130}
+        ])
+    );
+    // l3: no controls, no weights, no trims.
+    let json = record_json(&Look::L3, &sidecar);
+    assert_eq!(json["look"], "l3");
+    assert!(json.get("controls").is_none());
+    let shot = json["shots"][1].as_object().unwrap();
+    for key in ["median_nits", "dark_weight", "l8", "l2"] {
+        assert!(!shot.contains_key(key), "{key}");
+    }
+    assert_eq!(shot["middle_frame_nits"], 200.0);
+}
+
+#[test]
+fn the_record_goes_beside_the_output_or_into_the_record_dir_under_a_hashed_name() {
+    use std::path::Path;
+    let output = Path::new("/media/tv/Show S01E01.DV.mkv");
+    assert_eq!(
+        record::path_for(output, None),
+        Path::new("/media/tv/Show S01E01.DV.look.json")
+    );
+    let dir = Path::new("/records");
+    // `sha256sum` of the output's absolute path, first 8 hex digits.
+    assert_eq!(
+        record::path_for(output, Some(dir)),
+        Path::new("/records/Show S01E01.DV.fa86b913.look.json")
+    );
+    // The same name in another directory keeps its own record.
+    let other = record::path_for(Path::new("/media/old/Show S01E01.DV.mkv"), Some(dir));
+    assert_ne!(other, record::path_for(output, Some(dir)));
+    assert_eq!(other.parent(), Some(dir));
+}
+
+#[test]
+fn a_record_replaces_the_earlier_one_and_a_failed_write_leaves_nothing() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("clip.DV.look.json");
+    let sidecar = named_sidecar("clip.mkv");
+    let to_record = |look: &Look| {
+        let inputs = SceneInput::from_sidecar(&sidecar);
+        let plans = plan(&inputs, look).unwrap();
+        let shots = crate::metadata::sidecar_shots(&sidecar);
+        record::Record::new(look, &shots, &plans, &inputs, &sidecar)
+    };
+    record::write(&to_record(&Look::auto()), &path).unwrap();
+    record::write(&to_record(&Look::L3), &path).unwrap();
+    let written: serde_json::Value =
+        serde_json::from_slice(&std::fs::read(&path).unwrap()).unwrap();
+    assert_eq!(written["look"], "l3");
+    let missing = dir.path().join("missing").join("clip.DV.look.json");
+    assert!(record::write(&to_record(&Look::L3), &missing).is_err());
+    let names: Vec<_> = std::fs::read_dir(dir.path())
+        .unwrap()
+        .map(|entry| entry.unwrap().file_name())
+        .collect();
+    assert_eq!(names, ["clip.DV.look.json"]);
+}

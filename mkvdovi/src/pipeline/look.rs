@@ -1,12 +1,15 @@
 //! `--look` in a conversion (docs/LOOK.md, ROADMAP WS4.3): which look a file gets, settled per
 //! file before the resume fingerprint and any temp work, and its plan for the settled shots.
 
+use std::path::{Path, PathBuf};
+
 use dovi_rpu_builder::{nits_to_pq_code, ExtraShots, MAX_TRIM_TARGETS};
 
 use super::analyzer::analyzer_executable;
 use super::measure::Measured;
 use crate::cli::{Args, CmVersion, LookChoice};
 use crate::external;
+use crate::look::record::{self, Record};
 use crate::look::{self, Look, LookSource, SceneInput, ShotPlan};
 use crate::metadata::HdrFormat;
 use crate::progress;
@@ -182,10 +185,11 @@ fn l2_target_refusal(args: &Args) -> Option<String> {
     })
 }
 
-/// The look a file's RPU carries, for `--verify`.
+/// The look a file's RPU carries, for `--verify` and the record.
 pub(super) struct AppliedLook {
     /// The `extra.json` shots with their planned trims.
     pub(super) shots: ExtraShots,
+    pub(super) record: Record,
 }
 
 /// Plans the look over the settled `shots` (the `extra.json` shots of `measured`'s sidecar) and
@@ -223,8 +227,32 @@ pub(super) fn apply(
     }
     report(look, &plans);
     Ok(Some(AppliedLook {
+        record: Record::new(look, shots, &plans, &inputs, sidecar),
         shots: shots.clone(),
     }))
+}
+
+/// Writes the record of an applied look after a successful conversion (docs/LOOK.md):
+/// `<output stem>.look.json` beside the output, or into `$MKVDOVI_RECORD_DIR`, created when
+/// missing. A failure only warns: the conversion is complete.
+pub(super) fn write_record(output_file: &Path, applied: &AppliedLook) {
+    let dir = std::env::var_os(record::RECORD_DIR_ENV)
+        .filter(|dir| !dir.is_empty())
+        .map(PathBuf::from);
+    let path = record::path_for(output_file, dir.as_deref());
+    let written = dir
+        .as_deref()
+        .map_or(Ok(()), |dir| {
+            std::fs::create_dir_all(dir).map_err(|error| error.to_string())
+        })
+        .and_then(|()| record::write(&applied.record, &path));
+    match written {
+        Ok(()) => progress::print_info(&format!("Look record: {}", path.display())),
+        Err(error) => progress::print_warn(&format!(
+            "The look record could not be written to '{}' ({error}); the conversion itself is complete.",
+            path.display()
+        )),
+    }
 }
 
 /// What `--verify` checks of the look: the planned trims when one was applied; no look on a CM

@@ -401,6 +401,10 @@ pub fn convert_file(input_file: &str, args: &Args) -> Result<bool> {
         }
         progress::print_info("Verification passed.");
     }
+    // Before the temp dir and the source go: a record that fails to write only warns.
+    if let Some(applied) = &applied_look {
+        look::write_record(&output_file, applied);
+    }
 
     finish_success(
         input_file,

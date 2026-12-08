@@ -1,13 +1,14 @@
 //! The look of a generated Profile 8.1 CM v4.0 RPU (docs/LOOK.md, ROADMAP WS4.3): per shot an L3
 //! that carries the measured L1 past the generator's limits, and for the graded looks (`auto` and
 //! a look file) L8 trims at the 100-nit and the 600-nit target with the same saturation in L2.
-//! Pure: the conversion phase is `pipeline::look`, the look file `file`.
+//! Pure: the conversion phase is `pipeline::look`, the look file `file`, the record `record`.
 
 use dovi_rpu_builder::{nits_to_pq_code, CmVersion, L2Trim, L3Offsets, L8Trim, ShotTrims, L1};
 
 use crate::metadata::L1Sidecar;
 
 pub mod file;
+pub mod record;
 
 /// The average a shot's L1 + L3 reconstructs is `max(avg, AVG_OFFSET + AVG_SLOPE × avg)`: on the
 /// one retail CM v4.0 title measured on 2026-12-07 the authored average followed the measured
