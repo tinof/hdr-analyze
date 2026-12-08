@@ -266,6 +266,56 @@ fn a_pair_without_light_levels_is_measured_again_for_a_look_that_reads_them() {
     assert_eq!(auto.json["shots"], off.json["shots"]);
 }
 
+/// ROADMAP WS4.4: a manifest takes a look file mkvdovi cannot use (missing, or another version)
+/// as a conversion does: a warning that names the file and the reason, then `auto`. The manifest
+/// equals the one `--look auto` writes, and its record says `auto`.
+#[test]
+fn a_missing_or_invalid_look_file_gives_the_manifest_auto() {
+    require_tools!();
+    let dir = tempfile::tempdir().unwrap();
+    let raw = encode(
+        dir.path(),
+        "pq",
+        STEP,
+        24,
+        &format!("keyint=12:min-keyint=12:bframes=2:b-adapt=0:{PQ_TAGS}:{MASTERING}"),
+    );
+    mux(dir.path(), SOURCE, &raw, &[]);
+    let work = dir.path().join("work");
+    let auto = write_manifest(dir.path(), &["--look", "auto"]);
+    assert_eq!(auto.json["look"]["name"], "auto");
+    std::fs::remove_file(work.join(RECORD)).unwrap();
+
+    let missing = dir.path().join("missing.look.json");
+    let version_2 = dir.path().join("v2.look.json");
+    std::fs::write(
+        &version_2,
+        LOOK_FILE.replacen("\"version\": 1", "\"version\": 2", 1),
+    )
+    .unwrap();
+    for (path, reason) in [
+        (&missing, "cannot be read ("),
+        (
+            &version_2,
+            "has version 2, and this mkvdovi reads version 1",
+        ),
+    ] {
+        let outcome = write_manifest(dir.path(), &["--look", path.to_str().unwrap()]);
+        let warning = format!("The look file '{}' {reason}", path.display());
+        assert!(outcome.log.contains(&warning), "{}", outcome.log);
+        assert!(
+            outcome.log.contains("; using --look auto."),
+            "{}",
+            outcome.log
+        );
+        assert_eq!(outcome.json, auto.json);
+        let record = read_json(&work.join(RECORD));
+        assert_eq!(record["look"], "auto");
+        assert_eq!(record["origin"], "manifest");
+        std::fs::remove_file(work.join(RECORD)).unwrap();
+    }
+}
+
 #[test]
 fn hlg_bt2100_matches_the_conversion_and_a_preset_pair_is_not_reused() {
     require_tools!();
