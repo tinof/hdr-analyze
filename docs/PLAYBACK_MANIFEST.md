@@ -2,7 +2,8 @@
 
 Status: design written 2026-11-04. The AU table (P15.1), the manifest schema, parser and matcher
 in `dovi_rpu_builder::manifest` (P15.2), `mkvdovi manifest` (P15.3) and its `RPU.bin` import
-(`--rpu`, P15.4) are implemented. Steps: ROADMAP P15.
+(`--rpu`, P15.4) are implemented, and so is the look (`look`, ROADMAP WS4.8). Steps: ROADMAP P15
+and WS4.
 
 ## Purpose
 
@@ -19,6 +20,9 @@ coverage with a quality class. The rule for every design choice: an AU gets mani
 the manifest provably describes that AU of that encode. Otherwise the player keeps its own
 fallback.
 
+Since WS4.8 an HDR10 manifest also carries the per-shot L3, L8 and L2 trims of `mkvdovi --look`
+([LOOK.md](LOOK.md)), so the player writes the RPUs of the conversion, look included.
+
 ## Artifacts
 
 | File | Written by | Contents |
@@ -26,6 +30,7 @@ fallback.
 | `<measurements>.l1.json` | analyzer | the L1 sidecar, version 7 (version 6's layout) |
 | `<measurements>.au.json` | analyzer, with `--au-table` | the AU table (version 1), bound to the sidecar by digest |
 | `<stem>.dvmanifest.json` | `mkvdovi manifest` | the playback manifest (version 1) |
+| `<stem>.dvmanifest.look.json` | `mkvdovi manifest`, with a look | the look's record ([LOOK.md](LOOK.md)), beside the manifest or in `$MKVDOVI_RECORD_DIR` |
 
 The manifest does not change the sidecar layout. Version 7 (ROADMAP E12.2) changes what CPU
 analysis of NVDEC frames measures, not a field. The AU table is a new cross-binary contract. Its
@@ -38,7 +43,8 @@ starts any analysis. That is the same pattern as `l1-sidecar-frame-peak`.
 - Container Matroska, codec HEVC, exactly one video track. The analyzer picks FFmpeg's "best"
   video stream and mkvdovi uses `v:0`, so a file with more than one video track is refused rather
   than reconciled.
-- HLG to 8.4 and HDR10 to 8.1, with measured L1.
+- HLG to 8.4 and HDR10 to 8.1, with measured L1. HDR10 also gets the look's per-shot trims;
+  HLG gets no look.
 - Refused before analysis: HDR10+ input (the fork has its own HDR10+ provider), Dolby Vision
   input, `--legacy-madvr-l1`, and non-Matroska input.
 - Refused by the packet pass: laced video blocks, a video packet without a pts, and two
@@ -147,13 +153,69 @@ extractor knows each block's lace count and rejects the manifest on any laced vi
   - `approximate` is anything else.
   - Version 1 writes one range over the whole stream. The field exists for the fork's later
     server and on-device providers.
+- `look` (optional, WS4.8): the per-shot trims of the look, below. Written only when the shots
+  carry trims. Without it the look is off, and the manifest is written byte for byte as before
+  the key existed.
 
-**Parity.** For every AU, the builder's `shot(l1).write(scene_refresh)` from the manifest equals
-the RPU NAL that mkvdovi writes for the same file and settings. P15.3 tests this
-(`mkvdovi/tests/playback_manifest.rs`): the source's packets go through `AuMatcher` in decode
-order and each built RPU is compared with the RPU of the same AU in the `--keep-source` output,
-for 8.1, 8.4 bt2100, VFR, a non-zero start, an open-GOP cut, CM v2.9, other trims and L9/L11, and a
-letterboxed source (L5).
+**Parity.** For every AU, the builder's `shot_with_trims(l1, manifest.shot_trims(shot))
+.write(scene_refresh)` from the manifest equals the RPU NAL that mkvdovi writes for the same file
+and settings, `--look` included. Without a look the trims are empty, which gives exactly
+`shot(l1)`. P15.3 tests this (`mkvdovi/tests/playback_manifest.rs`): the source's packets go
+through `AuMatcher` in decode order and each built RPU is compared with the RPU of the same AU in
+the `--keep-source` output, for 8.1, 8.4 bt2100, VFR, a non-zero start, an open-GOP cut, CM v2.9,
+other trims and L9/L11, and a letterboxed source (L5), all at `--look off`; WS4.8 adds 8.1 with
+`--look auto`, `l3` and a look file.
+
+### Look (`look`, WS4.8)
+
+The trims of `mkvdovi --look` ([LOOK.md](LOOK.md)), as `RpuBuilder::shot_with_trims` takes them
+(`ShotTrims`, [RPU_BUILDER.md](RPU_BUILDER.md)). `PlaybackManifest::shot_trims(shot)` gives a
+shot's trims, empty for a manifest without a look.
+
+- `name`: the look as mkvdovi names it: `auto`, `l3`, or `file:` and the first 12 hex digits of
+  the look file's SHA-256. For the player's log; no RPU depends on it.
+- `shots`: parallel columns with one entry per manifest shot.
+  - `l3`: `{min[], avg[], max[]}`, signed offsets in 12-bit PQ codes (-2048 to 2047; the RPU
+    field is the offset plus 2048), or null when the look writes no L3.
+  - `l8`: one object per target display, with `target_display_index` (a preset display: 1 is
+    100 nits, 27 is 600 nits) and the columns `slope[]`, `offset[]`, `power[]`,
+    `chroma_weight[]`, `saturation_gain[]` and `ms_weight[]` (12-bit codes, 2048 neutral). The
+    builder writes L8 with length 10, without mid contrast or clip trim.
+  - `l2`: one object per target, with `target_max_pq` (12-bit PQ) and the same six columns.
+    `ms_weight` may be -1.
+- Every shot carries the same blocks: an L3 on every shot or on none, and the same L8 and L2
+  targets in the same order. mkvdovi's looks always do. A column cannot say that a shot lacks a
+  block, and an absent block writes other RPU bytes than a neutral one, so shots that differ are
+  refused.
+
+The look of a two-shot clip under `--look auto` (whitespace added):
+
+```json
+"look": {"name": "auto", "shots": {
+  "l3": {"min": [633, 2047], "avg": [138, 0], "max": [-1300, 0]},
+  "l8": [{"target_display_index": 1, "slope": [2048, 2048], "offset": [2048, 2048],
+          "power": [1853, 1853], "chroma_weight": [2048, 2048],
+          "saturation_gain": [2171, 2171], "ms_weight": [2048, 2048]},
+         {"target_display_index": 27, "slope": [2048, 2048], "offset": [2048, 2048],
+          "power": [2048, 2048], "chroma_weight": [2048, 2048],
+          "saturation_gain": [2171, 2171], "ms_weight": [2048, 2048]}],
+  "l2": [{"target_max_pq": 2081, "slope": [2048, 2048], "offset": [2048, 2048],
+          "power": [2048, 2048], "chroma_weight": [2048, 2048],
+          "saturation_gain": [2171, 2171], "ms_weight": [2048, 2048]},
+         {"target_max_pq": 2851, "slope": [2048, 2048], "offset": [2048, 2048],
+          "power": [2048, 2048], "chroma_weight": [2048, 2048],
+          "saturation_gain": [2171, 2171], "ms_weight": [2048, 2048]}]}}
+```
+
+**Readers before the key.** The look is an additive key within version 1, not a version 2
+(decided 2026-12-08, [LOOK.md](LOOK.md) "Decisions for WS4.8"). A reader that predates it reads
+named keys only, so it reads a manifest with a look as the same manifest without one and writes
+L1 only. The key changes no other key: `a_manifest_without_a_look_is_written_as_before_and_the_look_adds_only_its_key`
+(`dovi_rpu_builder`) and `the_look_matches_the_conversion_for_auto_l3_and_a_look_file`
+(`mkvdovi/tests/playback_manifest.rs`) check that the manifest without the key equals the
+`--look off` manifest of the same measurements. On 2026-12-08 the reader the NuvioTV fork pins
+(`dovi_rpu_builder` 0.8.0 at `eb727a0`) parsed an `auto` manifest of a 48-picture clip to the same
+manifest as its `--look off` twin and wrote the same RPU for all 48 AUs.
 
 ## `mkvdovi manifest`
 
@@ -161,28 +223,39 @@ letterboxed source (L5).
 the work directory (default: the input's directory). It also takes the conversion flags that
 change L1 or the RPU, with the conversion's defaults: `--hlg-composer`, `--cm-version`,
 `--content-type`, `--reference-mode`, `--source-primaries`, `--trim-targets`,
-`--analysis-quality`, `--hwaccel`. Code: `mkvdovi/src/pipeline/manifest/`.
+`--analysis-quality`, `--hwaccel`, `--look`. Code: `mkvdovi/src/pipeline/manifest/`.
 
 - It never creates a temp directory, converts, muxes or deletes. It writes only
-  `<stem>_measurements.bin` with its `.l1.json` and `.au.json`, `<stem>.manifest-analyzer.log`
-  and the manifest (through `<out>.tmp`, created for the run, and a rename; an existing
-  `<out>.tmp` may be another run's, so it is refused, never removed). The analyzer writes the
-  `.l1.json` and `.au.json` through `.tmp` files too. Any of these paths, temp files included,
-  that names the input, also through a symlink or a hard link, is refused.
+  `<stem>_measurements.bin` with its `.l1.json` and `.au.json`, `<stem>.manifest-analyzer.log`,
+  the manifest (through `<out>.tmp`, created for the run, and a rename; an existing
+  `<out>.tmp` may be another run's, so it is refused, never removed), and with a look the look's
+  record after the manifest (through `<record>.part`). The analyzer writes the `.l1.json` and
+  `.au.json` through `.tmp` files too. Any of these paths, temp files included, that names the
+  input, also through a symlink or a hard link, is refused.
 - Refused before any analysis: input that is not Matroska (EBML DocType `matroska`), HDR10+,
   Dolby Vision, an HLG or PQ stream that fails the conversion's colour contracts, an analyzer
   whose `--help` does not name `au-table-v1`, and a missing `mediainfo` or `dovi_tool` (the
-  format detection needs both to tell Dolby Vision and HDR10+ from HDR10).
+  format detection needs both to tell Dolby Vision and HDR10+ from HDR10). An explicit look is
+  refused there too where a conversion refuses it: under `--cm-version v29`, and when `auto` or a
+  look file meets an analyzer without `l1-sidecar-luminance`.
 - The measurements are the conversion's (`--transfer hlg`, `--hlg-composer`, the sampling of
   `--analysis-quality`) plus `--au-table`. The manifest does not take mkvdovi's opt-in
-  `--peak-estimator`: it describes the RPUs of the default `max` estimator. Nor does it take
-  `--look`: it describes the RPUs of a conversion with `--look off`, without L3 offsets or L8 and
-  L2 trims (`ManifestArgs::conversion_args`), because the player's builder writes per-shot L1 only.
-  The look in the manifest is left to a later step. A pair already in the work directory is reused only
-  when the sidecar is valid for the input and composer, was sampled exactly as asked, the table
-  is version 1 and bound to these sidecar bytes, its structure passes the parser's AU rules, its
+  `--peak-estimator`: it describes the RPUs of the default `max` estimator. A pair already in the
+  work directory is reused only when the sidecar is valid for the input and composer, records
+  light levels (sidecar v9) when the look needs them, was sampled exactly as asked, the table is
+  version 1 and bound to these sidecar bytes, its structure passes the parser's AU rules, its
   source still matches the file, and both count the same pictures and leading pictures.
   Anything else is reported and analyzed again.
+- `--look` (WS4.8; default `auto`, as for a conversion) runs the conversion's own look phase:
+  `pipeline::look::settle` before any analysis, then `apply` on the sidecar's shots, the list the
+  conversion's `extra.json` gets. The manifest therefore carries the trims of
+  `mkvdovi --look <same>` and falls back as the conversion does: the default turns into `l3`
+  with a warning when the analyzer records no light levels or when `--trim-targets` and the
+  look's two L2 targets give more than 8 distinct targets, and it is off under
+  `--cm-version v29`. HLG manifests have no look. A `--look off` and an HLG manifest of the same
+  clips were byte for byte those of the mkvdovi before WS4.8 (checked on 2026-12-08). The
+  record goes beside the manifest as `<manifest stem>.look.json` (or into
+  `$MKVDOVI_RECORD_DIR`); a failed write only warns.
 - The RPU parameters come from the conversion's configuration phase
   (`pipeline::config::settle_configuration`, `metadata::rpu_params`), so they equal `extra.json`'s,
   except that an 8.4 manifest names the composer: the conversion installs it after
@@ -218,7 +291,8 @@ measurement. Code: `mkvdovi/src/pipeline/manifest/import.rs`.
   before that.
 - `analysis` states only `luminance_mapping`, and the coverage is `approximate`. The flags that shape
   the RPU or the measurement (`--cm-version`, `--content-type`, `--reference-mode`,
-  `--source-primaries`, `--trim-targets`, `--analysis-quality`) cannot be given with `--rpu`.
+  `--source-primaries`, `--trim-targets`, `--analysis-quality`, `--look`) cannot be given with
+  `--rpu`. An import has no look.
 - No path this run writes may be the input or the RPU file. Hard links are recognised only on Unix,
   as for the input.
 
@@ -228,7 +302,8 @@ The schema, the strict parser and the matcher live in `dovi_rpu_builder`. That c
 Rust, builds for Android and is already linked by the fork, so the writer and the player share
 one definition. The parser never panics; every refusal is `Error::Manifest` (code 8).
 `AuMatcher::new` applies the same checks (`validate()`) to a manifest built in code. Unknown keys
-are ignored within version 1. It refuses:
+are ignored within version 1, except inside `look`, where they are refused: a reader that skipped
+a trim field would write an RPU other than the producer's. It refuses:
 
 - an unknown format or version, or a track other than Matroska HEVC;
 - array lengths that disagree, or no AUs;
@@ -241,7 +316,12 @@ are ignored within version 1. It refuses:
 - coverage that is empty, unsorted, overlapping, beyond the pictures, or off shot boundaries;
 - digests that are not 64 lowercase hex digits;
 - a composer whose luminance mapping differs from `analysis.luminance_mapping` (8.1 needs `pq`);
-- an `rpu` that `RpuBuilder::new` refuses, so a parsed manifest builds every shot.
+- an `rpu` that `RpuBuilder::new` refuses, so a parsed manifest builds every shot;
+- a `look` with a column that has not one entry per shot, an empty name, no trims, shots that
+  carry different blocks, `l1_policy` `rpu-bin`, a CM v2.9 `rpu`, or a shot that
+  `RpuBuilder::shot_with_trims` refuses (an L3 offset outside -2048 to 2047, a code above 4095, an
+  L8 target that is no preset display, a repeated target, more than 5 L8 or more than 8 L2
+  targets with the defaults), so a parsed manifest builds every shot with its trims.
 
 `check_source`, `check_track` (CodecPrivate digest, width, height, time base) and
 `check_composer` cover the candidate and track steps below. SHA-256 is not computed in the crate:
@@ -261,7 +341,8 @@ The player then follows these steps:
      carry the player's fallback RPU (Media3 normally drops them); their pts and size are still
      checked. The first IRAP is validated in full, and continuity applies from there on.
 4. **Shot.** The presentation index p is the pts rank. The shot is the last one with
-   `start ≤ p`, and `scene_refresh` is set only when `p == start` (mkvdovi parity).
+   `start ≤ p`, and `scene_refresh` is set only when `p == start` (mkvdovi parity). The AU's RPU
+   is the shot's L1 with its trims (`shot_trims`), which are empty without a look.
    A non-picture AU, and a picture outside the coverage, get the fallback
    (`AuVerdict::Fallback`); an injected AU also carries its range's quality class.
 5. **Mismatch.** Any mismatch rejects the manifest for the rest of the playback, also across
@@ -274,3 +355,8 @@ The player then follows these steps:
 - How the player hands over to its fallback in the middle of a shot. With B-frames this is a
   presentation-order window (fork DESIGN 2.2).
 - HDR10 fallback RPUs in the player before its static 8.1 provider exists (fork DV3.3).
+- How the player turns a carried look off for A/B tests and what it logs (fork DV4; owner,
+  2026-12-08: a hidden adb setprop). Manifests made before the look are not made again (owner,
+  2026-12-08), so the player meets both kinds.
+- A look for HLG (Profile 8.4), and a look whose shots carry different blocks. mkvdovi writes
+  neither; version 1 refuses the second.
