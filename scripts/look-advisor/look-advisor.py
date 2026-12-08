@@ -569,7 +569,12 @@ def ask_claude(args, prompt, schema, cwd):
         "{schema}": json.dumps(schema),
         "{budget}": f"{args.max_budget_usd:g}",
     }
-    argv = ["claude", *(values.get(arg, arg) for arg in CLAUDE_ARGS)]
+    # Resolved here: the child runs in the sheet folder, where a relative PATH entry points
+    # elsewhere.
+    found = shutil.which("claude")
+    if found is None:
+        raise Failed("claude is not on PATH")
+    argv = [os.path.abspath(found), *(values.get(arg, arg) for arg in CLAUDE_ARGS)]
     env = {key: value for key, value in os.environ.items() if key != "CLAUDECODE"}
     try:
         child = subprocess.Popen(

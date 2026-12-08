@@ -1186,3 +1186,16 @@ fn an_out_inside_the_sheet_folder_is_refused() {
     assert_eq!(status_of(&output), 0, "{}", log_of(&output));
     assert!(dir.join("sheets/sheets.tsv").is_file());
 }
+
+/// Review F7: a claude found through a relative PATH entry is the one started, although it runs
+/// in the sheet folder.
+#[test]
+fn a_claude_on_a_relative_path_entry_is_started() {
+    require_tools!();
+    let temp = tempfile::tempdir().unwrap();
+    let dir = temp.path();
+    one_shot_title(dir);
+    let output = advise(dir, "bin", &[SOURCE, "--out", LOOK]);
+    assert_eq!(status_of(&output), 0, "{}", log_of(&output));
+    assert_eq!(read_json(&dir.join(LOOK))["version"], 1);
+}
