@@ -523,7 +523,13 @@ fn without_the_flag_a_file_that_cannot_take_the_hybrid_converts_from_the_metadat
             &[][..],
             "rebuild or update hdr_analyzer_mvp",
         ),
-        (Command::new(&vanishing_too), &[][..], "Failed to spawn command"),
+        // This analyzer starts for one `--help` only. The default look probes `--help` before
+        // the explicit hybrid does, so `--look off` keeps the hybrid's probe the only one.
+        (
+            Command::new(&vanishing_too),
+            &["--look", "off"][..],
+            "Failed to spawn command",
+        ),
         (
             mkvdovi_cmd(),
             &["--analysis-quality", "fast"][..],
