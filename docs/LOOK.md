@@ -182,7 +182,8 @@ pieces for HDR10+). Code: `mkvdovi/src/look/` (the formula, the look file, the r
 - The record of each conversion with a look is `<output stem>.look.json` beside the output, or
   `$MKVDOVI_RECORD_DIR/<output stem>.<8 hex digits>.look.json`. Per shot it holds the measured
   and written L1, the L3, the middle-frame and scene light levels, the median and the dark
-  weight, and the L8 and L2 codes; above them the look, its controls, the mapping constants and
+  weight, and the L8 and L2 codes; above them its `origin` (`conversion`, or `manifest` for a
+  `mkvdovi manifest` run), the look, its controls, the mapping constants and
   counts (L3 offsets at their limit, shots whose rebuilt average lies above their maximum). It
   names no file and no path.
 

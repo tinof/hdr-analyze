@@ -358,5 +358,8 @@ The player then follows these steps:
 - How the player turns a carried look off for A/B tests and what it logs (fork DV4; owner,
   2026-12-08: a hidden adb setprop). Manifests made before the look are not made again (owner,
   2026-12-08), so the player meets both kinds.
+- How version 2's curve-mapped L1/L3 (P16.6, P14) relates to the version 1 look. An RPU has one
+  L3 block, so a shot cannot carry both L3s; P16.6 decides which wins or whether they exclude
+  each other, and a version 2 reader still reads a version 1 `look`.
 - A look for HLG (Profile 8.4), and a look whose shots carry different blocks. mkvdovi writes
   neither; version 1 refuses the second.
