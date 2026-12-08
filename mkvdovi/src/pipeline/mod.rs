@@ -299,6 +299,7 @@ pub fn convert_file(input_file: &str, args: &Args) -> Result<bool> {
         args,
         resume_enabled,
         hlg_composer,
+        &look,
         &mut measured,
         detection.level5,
         detection.level6.as_ref(),

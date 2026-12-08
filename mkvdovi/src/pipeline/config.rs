@@ -12,6 +12,7 @@ use dovi84_composer::Composer;
 use super::analyzer::{print_sidecar_advisories, warn_if_gpu_analysis_missing};
 use super::hdr10plus::inspect_hdr10plus_scene_peaks;
 use super::hybrid;
+use super::look::{self, LookSetting};
 use super::manifest::au_table_path;
 use super::measure::Measured;
 use super::source_checks::{self, Severity};
@@ -38,14 +39,16 @@ pub(super) struct Settled {
 }
 
 /// Writes `extra.json` for `dovi_tool generate`. Settles which L1 sidecar the RPU carries
-/// (`measured.l1_sidecar`). `None`: the phase printed why; `convert_file` returns `Ok(false)`.
-/// `source_l6` is the sampled source RPU's L6 (see `settle_configuration`).
+/// (`measured.l1_sidecar`) and puts the file's look on its shots. `None`: the phase printed why;
+/// `convert_file` returns `Ok(false)`. `source_l6` is the sampled source RPU's L6 (see
+/// `settle_configuration`).
 pub(super) fn prepare_configuration(
     input_file: &str,
     temp_dir: &Path,
     args: &Args,
     resume_enabled: bool,
     hlg_composer: Option<Composer>,
+    look: &LookSetting,
     measured: &mut Measured,
     level5_offsets: Option<Level5Offsets>,
     source_l6: Option<&SourceL6>,
@@ -65,18 +68,23 @@ pub(super) fn prepare_configuration(
     let extra_json_path = temp_dir.join("extra.json");
     // Validated in main before any file is processed.
     let final_trims = args.trim_targets_nits().unwrap_or_default();
-    // Withdrawn before `extra.json` changes: an interruption between the two must not leave the
-    // new configuration beside an RPU built from the old one.
-    let next_config = temp_dir.join("extra.json.next");
-    metadata::generate_extra_json(
-        &next_config,
+    let params = metadata::rpu_params(
         settled.dv_profile,
         &settled.static_meta,
         &final_trims,
         settled.cm_v40_config.as_ref(),
         settled.level5_offsets,
-        measured.l1_sidecar.as_ref(),
+        measured.l1_sidecar.is_some(),
     )?;
+    let mut shots = measured.l1_sidecar.as_ref().map(metadata::sidecar_shots);
+    if let Err(refusal) = look::apply(look, measured, shots.as_mut()) {
+        progress::print_error(&refusal);
+        return Ok(None);
+    }
+    // Withdrawn before `extra.json` changes: an interruption between the two must not leave the
+    // new configuration beside an RPU built from the old one.
+    let next_config = temp_dir.join("extra.json.next");
+    metadata::write_extra_json(&next_config, &params, shots.as_ref())?;
     commit_config(temp_dir, &next_config, &extra_json_path, resume_enabled)?;
     progress::print_info("Configuration written.");
 

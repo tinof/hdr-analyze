@@ -3,9 +3,6 @@
 //! a look file) L8 trims at the 100-nit and the 600-nit target with the same saturation in L2.
 //! Pure: the conversion phase is `pipeline::look`, the look file `file`.
 
-// Until the conversion applies the look (the commits after this one).
-#![allow(dead_code)]
-
 use dovi_rpu_builder::{nits_to_pq_code, CmVersion, L2Trim, L3Offsets, L8Trim, ShotTrims, L1};
 
 use crate::metadata::L1Sidecar;

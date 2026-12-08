@@ -65,7 +65,10 @@ pub fn expected_source_range(profile: &str, metadata: &HashMap<String, f64>) -> 
 }
 
 /// Write the `extra.json` of `dovi_tool generate`: the RPU parameters ([`RpuParams`], shared
-/// with the in-process builders) and, with a sidecar, its per-scene L1 as shots.
+/// with the in-process builders) and, with a sidecar, its per-scene L1 as shots. The conversion
+/// takes the same three steps with the look's trims between them (`pipeline::config`); the
+/// byte-exact goldens pin them through this function.
+#[cfg(test)]
 pub fn generate_extra_json(
     output_path: &Path,
     profile: &str,
@@ -84,10 +87,20 @@ pub fn generate_extra_json(
         l1_sidecar.is_some(),
     )?;
     let shots = l1_sidecar.map(sidecar_shots);
+    write_extra_json(output_path, &params, shots.as_ref())
+}
 
+/// Write the `extra.json` of `dovi_tool generate` for `params` and `shots` (their trims
+/// included, `pipeline::look`). [`generate_extra_json`] writes the same bytes for shots without
+/// trims.
+pub fn write_extra_json(
+    output_path: &Path,
+    params: &RpuParams,
+    shots: Option<&ExtraShots>,
+) -> Result<()> {
     // Built before the file is created, so a refusal leaves no truncated extra.json behind.
     let config = params
-        .extra_json(shots.as_ref())
+        .extra_json(shots)
         .context("building the dovi_tool generate config")?;
     let file = File::create(output_path)?;
     serde_json::to_writer_pretty(file, &config)?;

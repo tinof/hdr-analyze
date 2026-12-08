@@ -1,12 +1,13 @@
 //! `--look` in a conversion (docs/LOOK.md, ROADMAP WS4.3): which look a file gets, settled per
-//! file before the resume fingerprint and any temp work.
+//! file before the resume fingerprint and any temp work, and its plan for the settled shots.
 
-use dovi_rpu_builder::{nits_to_pq_code, MAX_TRIM_TARGETS};
+use dovi_rpu_builder::{nits_to_pq_code, ExtraShots, MAX_TRIM_TARGETS};
 
 use super::analyzer::analyzer_executable;
+use super::measure::Measured;
 use crate::cli::{Args, CmVersion, LookChoice};
 use crate::external;
-use crate::look::{self, Look, LookSource};
+use crate::look::{self, Look, LookSource, SceneInput, ShotPlan};
 use crate::metadata::HdrFormat;
 use crate::progress;
 
@@ -15,7 +16,7 @@ use crate::progress;
 const ANALYZER_LUMINANCE_CAPABILITY: &str = "l1-sidecar-luminance";
 
 /// The look a file gets.
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, Default, PartialEq)]
 pub(super) struct LookSetting {
     /// `None`: no look, because of `--look off`, the default under `--cm-version v29` or
     /// `--legacy-madvr-l1`, or an input the look does not apply to.
@@ -180,6 +181,76 @@ fn l2_target_refusal(args: &Args) -> Option<String> {
     })
 }
 
+/// Plans the look over the settled `shots` (the `extra.json` shots of `measured`'s sidecar) and
+/// writes each shot's trims into them. Nothing for a file without a look, or one whose L1 is not
+/// from measured shots (the HDR10+ metadata path), which an explicit look reports. `Err`: the
+/// plan failed.
+pub(super) fn apply(
+    setting: &LookSetting,
+    measured: &Measured,
+    shots: Option<&mut ExtraShots>,
+) -> Result<(), String> {
+    let Some(look) = &setting.look else {
+        return Ok(());
+    };
+    let (Some(sidecar), Some(shots)) = (measured.l1_sidecar.as_ref(), shots) else {
+        if setting.explicit {
+            progress::print_info(
+                "--look: L1 comes from the HDR10+ metadata, not from measured shots, so this file gets no look.",
+            );
+        }
+        return Ok(());
+    };
+    let inputs = SceneInput::from_sidecar(sidecar);
+    let plans = look::plan(&inputs, look)
+        .map_err(|reason| format!("The look cannot be planned: {reason}."))?;
+    if plans.len() != shots.shots.len() {
+        return Err(format!(
+            "The look cannot be planned: {} shots for {} scenes.",
+            shots.shots.len(),
+            plans.len()
+        ));
+    }
+    for (shot, plan) in shots.shots.iter_mut().zip(&plans) {
+        shot.trims = plan.trims.clone();
+    }
+    report(look, &plans);
+    Ok(())
+}
+
+/// The info lines of an applied look: what it writes, and the shots whose L3 reached its limit.
+fn report(look: &Look, plans: &[ShotPlan]) {
+    let shots = plans.len();
+    let l3 = format!(
+        "an L3 on each of the {shots} shots carries the measured L1 past the generator's limits, with the average raised to max(avg, {} + {} × avg)",
+        look::AVG_OFFSET,
+        look::AVG_SLOPE
+    );
+    match look {
+        Look::L3 => progress::print_info(&format!("Look l3: {l3}.")),
+        Look::Graded { .. } => {
+            let count = |weight: f64| {
+                plans
+                    .iter()
+                    .filter(|plan| plan.dark_weight == Some(weight))
+                    .count()
+            };
+            let (dark, bright) = (count(1.0), count(0.0));
+            progress::print_info(&format!(
+                "Look {}: {l3}; L8 and L2 trims at 100 and 600 nits, dark weight 1 in {dark} shots, 0 in {bright}, between in {}.",
+                look.name(),
+                shots - dark - bright
+            ));
+        }
+    }
+    let limited = plans.iter().filter(|plan| plan.l3_limited).count();
+    if limited > 0 {
+        progress::print_info(&format!(
+            "The L3 offsets of {limited} shot(s) reach their limit (-2048..2047); those shots carry the nearest value."
+        ));
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use std::cell::Cell;
@@ -187,6 +258,7 @@ mod tests {
     use clap::Parser;
 
     use super::*;
+    use crate::metadata;
 
     const ALL_FORMATS: [HdrFormat; 8] = [
         HdrFormat::Hdr10Unsupported,
@@ -444,6 +516,174 @@ mod tests {
                 expected,
                 "{flags:?} {hdr_type:?}"
             );
+        }
+    }
+
+    /// A PQ sidecar v9 of two scenes over four measured frames after `leading` undecodable
+    /// pictures, with these frame light levels.
+    fn sidecar_v9(leading: u64, light: [f64; 4]) -> metadata::L1Sidecar {
+        let scene = |start, end, (min, avg, max)| metadata::L1SidecarScene {
+            start,
+            end,
+            min_pq_12bit: min,
+            avg_luma_pq_12bit: avg,
+            avg_max_rgb_pq_12bit: avg,
+            max_pq_12bit: max,
+            mean_luminance_nits: Some((light[start as usize] + light[end as usize]) / 2.0),
+        };
+        metadata::L1Sidecar {
+            version: 9,
+            scenes: vec![scene(0, 1, (1, 520, 2400)), scene(2, 3, (30, 1500, 3000))],
+            source: Some(metadata::L1SidecarSource {
+                file_name: "clip.mkv".into(),
+                size_bytes: 1,
+                width: 1920,
+                height: 1080,
+                transfer_function: None,
+                stream_frames: Some(4 + leading),
+                leading_skipped_frames: Some(leading),
+            }),
+            frames: Some(metadata::L1SidecarFrames {
+                min_pq_12bit: vec![1, 1, 30, 30],
+                avg_max_rgb_pq_12bit: vec![520; 4],
+                max_pq_12bit: vec![2400, 2400, 3000, 3000],
+                luminance_nits: light.to_vec(),
+            }),
+            ..Default::default()
+        }
+    }
+
+    fn measured_with(sidecar: metadata::L1Sidecar) -> Measured {
+        Measured {
+            hdr_type: HdrFormat::Hdr10WithMeasurements,
+            measurements_file: None,
+            hdr10plus_json: None,
+            bl_source_file: "clip.mkv".into(),
+            l1_sidecar: Some(sidecar),
+            hdr10plus_mode: super::super::measure::Hdr10PlusMode::Metadata,
+            needs_light: true,
+        }
+    }
+
+    fn with_look(look: Look) -> LookSetting {
+        LookSetting {
+            look: Some(look),
+            explicit: false,
+            in_scope: true,
+        }
+    }
+
+    #[test]
+    fn the_planned_trims_go_into_the_shots_in_stream_frames() {
+        // Two leading pictures: stream frames 0-3 and 4-5. The light levels are measured frames:
+        // the middle frames are 0 (5 nits) and 2 (200 nits), and both shots take their
+        // geometric mean, sqrt(1000) = 31.6 nits, above 30: dark weight 0.
+        let measured = measured_with(sidecar_v9(2, [5.0, 6.0, 200.0, 300.0]));
+        let mut shots = metadata::sidecar_shots(measured.l1_sidecar.as_ref().unwrap());
+        apply(&with_look(Look::auto()), &measured, Some(&mut shots)).unwrap();
+        assert_eq!(
+            shots
+                .shots
+                .iter()
+                .map(|shot| (shot.start, shot.duration))
+                .collect::<Vec<_>>(),
+            [(0, 4), (4, 2)]
+        );
+        // docs/LOOK.md at weight 0: the 100-nit target's gamma +0.10 (power 1853) and saturation
+        // +0.06 (2171); the 600-nit target's gamma 0 (2048) and saturation +0.06.
+        let first = &shots.shots[0].trims;
+        let codes: Vec<_> = first
+            .l8
+            .iter()
+            .map(|t| (t.target_display_index, t.trim_power, t.trim_saturation_gain))
+            .collect();
+        assert_eq!(codes, [(1, 1853, 2171), (27, 2048, 2171)]);
+        let l2: Vec<_> = first
+            .l2
+            .iter()
+            .map(|t| (t.target_max_pq, t.trim_saturation_gain))
+            .collect();
+        assert_eq!(l2, [(2081, 2171), (2851, 2171)]);
+        // L3: measured 1/520/2400, written 1/819/2400; the average target is
+        // round(595 + 0.51 × 520) = 860, so +41.
+        let l3 = first.l3.unwrap();
+        assert_eq!(
+            (l3.min_pq_offset, l3.avg_pq_offset, l3.max_pq_offset),
+            (2048, 2048 + 41, 2048)
+        );
+        // Second shot: measured 30/1500/3000, written 12/1500/3000; 1500 is above the
+        // crossing, so only the minimum moves: +18.
+        let l3 = shots.shots[1].trims.l3.unwrap();
+        assert_eq!(
+            (l3.min_pq_offset, l3.avg_pq_offset, l3.max_pq_offset),
+            (2048 + 18, 2048, 2048)
+        );
+    }
+
+    #[test]
+    fn extra_json_without_a_look_keeps_the_earlier_bytes_and_a_look_adds_its_blocks() {
+        let dir = tempfile::tempdir().unwrap();
+        let measured = measured_with(sidecar_v9(0, [5.0, 6.0, 200.0, 300.0]));
+        let sidecar = measured.l1_sidecar.as_ref().unwrap();
+        let static_meta = std::collections::HashMap::from([
+            ("min_dml".to_string(), 0.005),
+            ("max_dml".to_string(), 1000.0),
+            ("max_cll".to_string(), 1000.0),
+            ("max_fall".to_string(), 400.0),
+        ]);
+        let cm = metadata::CmV40Config {
+            source_primary_index: 0,
+            content_type: 1,
+            reference_mode: false,
+        };
+        let targets = [100, 600, 1000];
+        let earlier = dir.path().join("earlier.json");
+        metadata::generate_extra_json(
+            &earlier,
+            "8.1",
+            &static_meta,
+            &targets,
+            Some(&cm),
+            None,
+            Some(sidecar),
+        )
+        .unwrap();
+        let params =
+            metadata::rpu_params("8.1", &static_meta, &targets, Some(&cm), None, true).unwrap();
+        let write = |setting: &LookSetting| {
+            let mut shots = metadata::sidecar_shots(sidecar);
+            apply(setting, &measured, Some(&mut shots)).unwrap();
+            let path = dir.path().join("extra.json");
+            metadata::write_extra_json(&path, &params, Some(&shots)).unwrap();
+            std::fs::read(&path).unwrap()
+        };
+        // Off, and an input without a look: the bytes earlier versions wrote.
+        let earlier = std::fs::read(&earlier).unwrap();
+        assert_eq!(write(&LookSetting::default()), earlier);
+        // auto: each shot carries its L3, two L8 and two L2 after its L1.
+        let graded: serde_json::Value =
+            serde_json::from_slice(&write(&with_look(Look::auto()))).unwrap();
+        for shot in graded["shots"].as_array().unwrap() {
+            let levels: Vec<&str> = shot["metadata_blocks"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .map(|block| block.as_object().unwrap().keys().next().unwrap().as_str())
+                .collect();
+            assert_eq!(
+                levels,
+                ["Level1", "Level2", "Level2", "Level3", "Level8", "Level8"]
+            );
+        }
+        // l3: the L3 alone.
+        let l3: serde_json::Value = serde_json::from_slice(&write(&with_look(Look::L3))).unwrap();
+        for shot in l3["shots"].as_array().unwrap() {
+            assert_eq!(
+                shot["metadata_blocks"].as_array().unwrap().len(),
+                2,
+                "{shot}"
+            );
+            assert!(shot["metadata_blocks"][1].get("Level3").is_some(), "{shot}");
         }
     }
 
