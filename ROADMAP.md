@@ -483,25 +483,15 @@ The detailed gap table and validation method live in
 
 ### WS4: generated L3 and trims (the look)
 
-- **Status:** Open; Focus. Trims, light level, `mkvdovi --look`, the look in the manifest and the
-  look advisor (WS4.1–WS4.4, WS4.8) are in ([log](docs/ROADMAP_LOG.md)); open: CPU cost, review, Tier 2,
-  and manifests from CM v2.9 Dolby Vision sources (WS4.9).
+- **Status:** Open; Focus. Trims, light level, `mkvdovi --look`, the look in the manifest, the
+  look advisor and manifests from CM v2.9 Dolby Vision files (WS4.1–WS4.4, WS4.8, WS4.9) are in
+  ([log](docs/ROADMAP_LOG.md)); open: CPU cost, review, Tier 2.
 - **Gate:** met for the default on one title and one display (owner); WS4.5 widens it.
 - [WS4.5][owner][reassess] Weekly review of the conversion records and a second title's A/B.
   Gate: the owner's verdict, in the log. Needs: WS4.3.
 - [WS4.7][desk] Add `mkvdovi/src/look/**` to Tier 2 paths and `highRisk`. Gate: `panel-trigger`.
 - [WS4.6][gpu] Cut the CPU cost of the light level (WS4.2: analysis 23% slower). Gate: CPU
   fps within 5% of 0f170cc; parity; WS4.3's APL check holds. Before the next release.
-- [WS4.9][desk] `mkvdovi manifest` admits a labelled Profile 8.1 (compatibility ID 1) or Profile 7
-  input whose RPUs are CM v2.9, measures its HDR10 base layer and writes the ordinary `--look auto`
-  manifest, so the NuvioTV fork can lift the colorist's L1 with the look (fork DV8.5 to DV8.7; plan in
-  the fork's `docs/dv-conversion/CM29_LOOK_PLAN.md`). Refusals exit 65 with one reason line: no
-  container DV record, CM v4.0 RPUs, Profile 5, `--look off`. `dovi_rpu_builder` is untouched. First
-  check: direct analysis of the DV file gives the same L1 as its extracted base layer; stop if not.
-  Gate: on `p8_clip` and `profile7_mel_source`, `shots`, `look` and `rpu` equal the RPU-stripped
-  twin's and every packet passes `AuMatcher`; the refusals exit 65; a fixture test pins
-  `written + look.shots.l3.avg[i] − shots.avg[i] = avg_target(m) − m`, and `PLAYBACK_MANIFEST.md`
-  states it.
 - **Decided 2026-12-09 (owner):** CM v2.9 Dolby Vision titles (Profile 8.1 and 7) get the look in
   the player; the colorist's L1 stays and L3 adds only the look's mid-tone lift.
 - **Decided 2026-12-08 (owner):** a pre-v9 sidecar re-analyses only when a run needs the light;
