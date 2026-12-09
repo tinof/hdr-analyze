@@ -2,8 +2,8 @@
 
 Status: design written 2026-11-04. The AU table (P15.1), the manifest schema, parser and matcher
 in `dovi_rpu_builder::manifest` (P15.2), `mkvdovi manifest` (P15.3) and its `RPU.bin` import
-(`--rpu`, P15.4) are implemented, and so is the look (`look`, ROADMAP WS4.8). Steps: ROADMAP P15
-and WS4.
+(`--rpu`, P15.4) are implemented, and so are the look (`look`, ROADMAP WS4.8) and the manifest of
+a CM v2.9 Dolby Vision file (WS4.9). Steps: ROADMAP P15 and WS4.
 
 ## Purpose
 
@@ -22,6 +22,11 @@ fallback.
 
 Since WS4.8 an HDR10 manifest also carries the per-shot L3, L8 and L2 trims of `mkvdovi --look`
 ([LOOK.md](LOOK.md)), so the player writes the RPUs of the conversion, look included.
+
+Since WS4.9 a labelled Dolby Vision Profile 8.1 or Profile 7 file whose RPUs are CM v2.9 gets the
+same manifest, made from its HDR10 base layer. The player keeps the colorist's RPUs and adds the
+look to them (fork `docs/dv-conversion/CM29_LOOK_PLAN.md`, DV8.5 to DV8.7). "Dolby Vision input"
+below has the rules.
 
 ## Artifacts
 
@@ -45,8 +50,11 @@ starts any analysis. That is the same pattern as `l1-sidecar-frame-peak`.
   than reconciled.
 - HLG to 8.4 and HDR10 to 8.1, with measured L1. HDR10 also gets the look's per-shot trims;
   HLG gets no look.
-- Refused before analysis: HDR10+ input (the fork has its own HDR10+ provider), Dolby Vision
-  input, `--legacy-madvr-l1`, and non-Matroska input.
+- A labelled Dolby Vision Profile 8.1 (compatibility ID 1) or Profile 7 (MEL or FEL) file whose
+  RPUs are CM v2.9 (WS4.9): the manifest of its HDR10 base layer, with the look. The schema is
+  the same; no key is added.
+- Refused before analysis: HDR10+ input (the fork has its own HDR10+ provider), any other Dolby
+  Vision input, `--legacy-madvr-l1`, and non-Matroska input.
 - Refused by the packet pass: laced video blocks, a video packet without a pts, and two
   video packets with the same pts. The analyzer then writes no AU table and `mkvdovi manifest`
   refuses the file; the measurements and a normal `mkvdovi` conversion are unaffected.
@@ -188,6 +196,16 @@ shot's trims, empty for a manifest without a look.
   block, and an absent block writes other RPU bytes than a neutral one, so shots that differ are
   refused.
 
+**The lift in L3 (WS4.9).** For every shot `i` with measured mean `m = shots.avg[i]`,
+`written + look.shots.l3.avg[i] − m = avg_target(m) − m`. Here `avg_target(m)` is
+`max(m, round_ties_even(595 + 0.51 m))` ([LOOK.md](LOOK.md)), and `written` is the L1 average the
+generator writes: `L1::clamped` with `rpu.l1_avg_pq_cm_version`, at least 819 under V29. The JSON
+offset is signed; only the parsed `L3Offsets` field carries the 2048 bias. A player that keeps
+another L1, as the fork does for a Dolby Vision file, takes the look's mid-tone lift from version
+1 this way. `manifest::dolby_vision::tests::a_manifest_l3_average_carries_the_written_average_to_the_looks_target`
+pins it on the fork's `hdr10_81_look` fixture (819 + 138 − 709 = 248), so a change to the
+written-average rule fails there first.
+
 The look of a two-shot clip under `--look auto` (whitespace added):
 
 ```json
@@ -233,11 +251,12 @@ change L1 or the RPU, with the conversion's defaults: `--hlg-composer`, `--cm-ve
   `.au.json` through `.tmp` files too. Any of these paths, temp files included, that names the
   input, also through a symlink or a hard link, is refused.
 - Refused before any analysis: input that is not Matroska (EBML DocType `matroska`), HDR10+,
-  Dolby Vision, an HLG or PQ stream that fails the conversion's colour contracts, an analyzer
-  whose `--help` does not name `au-table-v1`, and a missing `mediainfo` or `dovi_tool` (the
-  format detection needs both to tell Dolby Vision and HDR10+ from HDR10). An explicit look is
-  refused there too where a conversion refuses it: under `--cm-version v29`, and when `auto` or a
-  look file meets an analyzer without `l1-sidecar-luminance`.
+  a Dolby Vision file outside "Dolby Vision input" below, an HLG or PQ stream that fails the
+  conversion's colour contracts, an analyzer whose `--help` does not name `au-table-v1`, and a
+  missing `mediainfo` or `dovi_tool` (the format detection needs both to tell Dolby Vision and
+  HDR10+ from HDR10). An explicit look is refused there too where a conversion refuses it: under
+  `--cm-version v29`, and when `auto` or a look file meets an analyzer without
+  `l1-sidecar-luminance`.
 - The measurements are the conversion's (`--transfer hlg`, `--hlg-composer`, the sampling of
   `--analysis-quality`) plus `--au-table`. The manifest does not take mkvdovi's opt-in
   `--peak-estimator`: it describes the RPUs of the default `max` estimator. A pair already in the
@@ -264,6 +283,36 @@ change L1 or the RPU, with the conversion's defaults: `--hlg-composer`, `--cm-ve
   rate 1, `no_crop` false, scene `global`/`hist`/3.0/12, peak domain `max-rgb`, estimator and
   source `max`, percentile 99.99, minimum percentile 0.1 and denoise `off` (the analyzer defaults
   mkvdovi runs with); otherwise `approximate`.
+- Exit status: 0 when the manifest is written; 65 (`EX_DATAERR`) for a final refusal of a Dolby
+  Vision file (below), where asking again gives the same answer; 1 for every other refusal or
+  error.
+
+### Dolby Vision input (WS4.9)
+
+A Dolby Vision MKV is admitted when the player can add the look to its RPUs. Code:
+`mkvdovi/src/pipeline/manifest/dolby_vision.rs`.
+
+- Admitted: a configuration record (read by ffprobe) of Profile 8 with compatibility ID 1, or of
+  Profile 7, whose sampled RPUs are Profile 7 or 8 and carry no CM v4.0 metadata. The record
+  decides, because the fork keys on it. The CM v4.0 test is the one of the fork's
+  `upgrade_cm_v40`: an RPU with CM v4.0 metadata stays as it is.
+- The manifest is the ordinary `--look` manifest of the HDR10 base layer. The analyzer measures
+  the container, as `--mdfix` does, and the decoder skips the RPU and enhancement-layer NAL
+  units. The AU table lists the file's own packets, those units included. On synthetic
+  clips (Profile 8.1, Profile 7 MEL, Profile 7 with an enhancement layer; 2026-12-09, FFmpeg 9.1,
+  software decode) the measurements of the Dolby Vision file and of its RPU-stripped twin were
+  byte for byte the same. `mkvdovi/tests/playback_manifest_dv.rs` checks that `shots`, `look`,
+  `rpu`, `analysis` and `coverage` equal the twin's, and that every packet of the file passes
+  `AuMatcher`.
+- Final refusals (exit status 65, one reason line, printed last, before any analysis):
+  - RPUs without a configuration record: a player takes the file for HDR10;
+  - CM v4.0 RPUs: "This release already carries CM v4.0 metadata; the player keeps it.";
+  - Profile 5, Profile 8 with another compatibility ID (4 HLG, 2 SDR, 0 none), any other
+    profile, and sampled RPUs of a profile other than 7 or 8;
+  - a run without a look: `--look off`, the default under `--cm-version v29`, and `--rpu`.
+- Not final (exit status 1): ffprobe cannot read the stream; ffprobe reads no record while
+  MediaInfo names Dolby Vision (an older ffprobe does not read it from Matroska); no sampled RPU
+  can be read, so the CM version is unknown.
 
 ### `RPU.bin` import (`--rpu`, P15.4)
 
