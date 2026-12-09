@@ -6,6 +6,42 @@ detail that used to sit inside the roadmap items. `ROADMAP.md` keeps the open wo
 
 ## Progress log
 
+### 2026-12-09: WS4.9 Look manifests from CM v2.9 Dolby Vision files (PR #189)
+
+Step text:
+
+- [WS4.9][desk] `mkvdovi manifest` admits a labelled Profile 8.1 (compatibility ID 1) or Profile 7
+  input whose RPUs are CM v2.9, measures its HDR10 base layer and writes the ordinary `--look auto`
+  manifest, so the NuvioTV fork can lift the colorist's L1 with the look (fork DV8.5 to DV8.7; plan in
+  the fork's `docs/dv-conversion/CM29_LOOK_PLAN.md`). Refusals exit 65 with one reason line: no
+  container DV record, CM v4.0 RPUs, Profile 5, `--look off`. `dovi_rpu_builder` is untouched. First
+  check: direct analysis of the DV file gives the same L1 as its extracted base layer; stop if not.
+  Gate: on `p8_clip` and `profile7_mel_source`, `shots`, `look` and `rpu` equal the RPU-stripped
+  twin's and every packet passes `AuMatcher`; the refusals exit 65; a fixture test pins
+  `written + look.shots.l3.avg[i] − shots.avg[i] = avg_target(m) − m`, and `PLAYBACK_MANIFEST.md`
+  states it.
+
+Evidence:
+
+- First check (builder): a Dolby Vision MKV and its RPU-stripped twin give byte-identical
+  measurements and equal per-shot L1 on Profile 8.1, Profile 7 MEL, and MEL with 104 enhancement
+  layer NAL units (software decode, FFmpeg 9.1, downscale and sample rate 1/1 and 2/1). The
+  plan's premise that `--mdfix` measures an extracted base layer was stale: it already analyses
+  the container.
+- Gate: `mkvdovi/tests/playback_manifest_dv.rs` (Profile 8.1, Profile 7 MEL and FEL twin checks
+  with `AuMatcher` on every packet; final refusals for CM v4.0, Profile 5, unlabelled Profile 8.1
+  and Profile 5, `--look off`, `--cm-version v29`, `--rpu`; a run without a look before the
+  analyzer capability check) and
+  `a_manifest_l3_average_carries_the_written_average_to_the_looks_target` (`dolby_vision.rs`, on
+  the fork's `hdr10_81_look` fixture: shot 0 lift 248, shot 1 lift 0). fmt, workspace clippy,
+  `scripts/ci/test-gate.sh` (7 allowed skips); CI on PR #189.
+- Not tested: NVDEC decode of such files on the Modal worker (FFmpeg 6.1), and a real title. Both
+  move to the add-on's H1.28 gate. Labelled files with RPUs only in BlockAdditional, and Profile 7
+  files with two video tracks, still exit 1 on every run (add-on H1.28 scope).
+
+Resolution: `mkvdovi manifest` writes the ordinary look manifest for labelled Profile 8.1 and
+Profile 7 CM v2.9 files, and refuses the rest with exit status 65.
+
 ### 2026-12-08: WS4.4 Look advisor outside the binaries (PR #187)
 
 Step text:

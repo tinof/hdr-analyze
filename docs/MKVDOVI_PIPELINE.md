@@ -39,7 +39,8 @@ the reasons and the code paths. What users see: [FORMAT_COMPATIBILITY.md](FORMAT
   P9.4), `look` (which look a file gets and its plan, "RPU generation" below), `timing` (the source's video timestamps in the mux
   and the check of the output's, ROADMAP E7.3), `rpu_count` (the output's RPU count against its
   video frames, E7.2), and `manifest/` (`mkvdovi manifest`: the AU table
-  reader, the manifest build, `import.rs` for `--rpu`, no temp dir; [PLAYBACK_MANIFEST.md](PLAYBACK_MANIFEST.md)).
+  reader, the manifest build, `import.rs` for `--rpu`, `dolby_vision.rs` for the admission of a
+  Dolby Vision file (WS4.9), no temp dir; [PLAYBACK_MANIFEST.md](PLAYBACK_MANIFEST.md)).
 - `verify.rs` (with `verify/look.rs`, the look check), `progress.rs`.
 
 ## External tools

@@ -51,13 +51,19 @@ pub(crate) fn profile8_compatibility_refusal(
 }
 
 impl DvConfigRecord {
+    /// The Dolby Vision profile, when the record states one.
+    pub(crate) fn profile(&self) -> Option<u8> {
+        self.profile
+    }
+
     /// The base layer's compatibility ID, when the record states one.
     pub(crate) fn compatibility_id(&self) -> Option<u8> {
         self.compatibility_id
     }
 }
 
-/// The configuration record of `input`'s first video stream, for [`profile8_compatibility_refusal`].
+/// The configuration record of `input`'s first video stream, for [`profile8_compatibility_refusal`]
+/// and the admission of a Dolby Vision file to `mkvdovi manifest` (ROADMAP WS4.9).
 pub(crate) fn probe_input(input: &Path) -> Probe {
     probe(input)
 }

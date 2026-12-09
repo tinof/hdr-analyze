@@ -31,16 +31,7 @@ pub fn check_hdr_format(input_file: &str) -> HdrFormat {
 
     // Check for Dolby Vision Profile 7 FEL (dual layer)
     // MediaInfo shows "dvhe.07" or "Dolby Vision, Version 1.0, Profile 7"
-    let mi_dv_text = match Command::new("mediainfo")
-        .args([
-            "--Inform=Video;%HDR_Format%/%HDR_Format_Profile%/%HDR_Format_Level%",
-            input_file,
-        ])
-        .output()
-    {
-        Ok(o) => String::from_utf8_lossy(&o.stdout).to_string(),
-        Err(_) => String::new(),
-    };
+    let mi_dv_text = mediainfo_dolby_vision_fields(input_file);
 
     // Detect Dolby Vision before generic HDR10/PQ fallback.
     let mi_codec = match Command::new("mediainfo")
@@ -80,6 +71,61 @@ pub fn check_hdr_format(input_file: &str) -> HdrFormat {
 
     // 2. Fallback to ffprobe when MediaInfo is missing or names no HDR format.
     ffprobe_hdr_format(input_file, measurements).unwrap_or(HdrFormat::Unsupported)
+}
+
+/// MediaInfo's HDR format, profile and level of the video track (`dvhe.08`, "Dolby Vision, Version
+/// 1.0, Profile 7"); empty when MediaInfo does not run. In Matroska MediaInfo names Dolby Vision
+/// from the track's configuration record.
+fn mediainfo_dolby_vision_fields(input_file: &str) -> String {
+    match Command::new("mediainfo")
+        .args([
+            "--Inform=Video;%HDR_Format%/%HDR_Format_Profile%/%HDR_Format_Level%",
+            input_file,
+        ])
+        .output()
+    {
+        Ok(o) => String::from_utf8_lossy(&o.stdout).to_string(),
+        Err(_) => String::new(),
+    }
+}
+
+/// True when MediaInfo names Dolby Vision for the video track. `mkvdovi manifest` asks when
+/// ffprobe reads no configuration record (ROADMAP WS4.9): an older ffprobe does not read it from
+/// Matroska, while MediaInfo does.
+pub fn mediainfo_names_dolby_vision(input_file: &str) -> bool {
+    let text = mediainfo_dolby_vision_fields(input_file).to_lowercase();
+    text.contains("dvhe") || text.contains("dolby vision")
+}
+
+/// What a sample of a Dolby Vision input's RPUs says (`mkvdovi manifest`, ROADMAP WS4.9).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct RpuSample {
+    /// The first sampled RPU's `dovi_profile`.
+    pub profile: u8,
+    /// Some sampled RPU carries CM v4.0 metadata. The NuvioTV fork's `upgrade_cm_v40` applies the
+    /// same test (`cmv40_metadata` present) to keep an RPU as it is.
+    pub cm_v40: bool,
+}
+
+/// The RPU sample [`probe_rpu_kind`] reads (`rpu_check::extract_rpu_sample`), parsed through the
+/// E15.1 guard. `None` when no RPU could be read or parsed.
+pub fn sample_rpus(input_file: &str) -> Option<RpuSample> {
+    let mut temp_dir = std::env::temp_dir();
+    temp_dir.push(format!("mkvdovi_rpu_sample_{}", std::process::id()));
+    fs::create_dir_all(&temp_dir).ok()?;
+    let rpus = rpu_check::extract_rpu_sample(input_file, &temp_dir)
+        .ok()
+        .and_then(|rpu| rpu_guard::parse_source_rpu_file(&rpu).ok());
+    let _ = fs::remove_dir_all(&temp_dir);
+    let rpus = rpus?;
+    Some(RpuSample {
+        profile: rpus.first()?.dovi_profile,
+        cm_v40: rpus.iter().any(|rpu| {
+            rpu.vdr_dm_data
+                .as_ref()
+                .is_some_and(|dm| dm.cmv40_metadata.is_some())
+        }),
+    })
 }
 
 /// HDR format of the first video stream from ffprobe's transfer tags: HLG when
