@@ -8,7 +8,10 @@ pub enum SubCmd {
     Inspect(InspectArgs),
     /// Write the playback manifest (`<stem>.dvmanifest.json`) of an HDR10 or HLG MKV: its
     /// measured per-shot L1, the per-shot trims of the look for HDR10, and the AU table a player
-    /// checks it against (docs/PLAYBACK_MANIFEST.md). Never muxes, converts or deletes anything.
+    /// checks it against (docs/PLAYBACK_MANIFEST.md). A labelled Dolby Vision Profile 8.1 or
+    /// Profile 7 MKV with CM v2.9 RPUs gets the manifest of its HDR10 base layer, look included;
+    /// other Dolby Vision files, and runs that leave one without a look, exit with status 65.
+    /// Never muxes, converts or deletes anything.
     Manifest(ManifestArgs),
 }
 
@@ -19,7 +22,8 @@ pub enum SubCmd {
 /// default `max` estimator.
 #[derive(Parser, Debug, Clone)]
 pub struct ManifestArgs {
-    /// Input MKV (HDR10 or HLG, one HEVC video track).
+    /// Input MKV (HDR10, HLG, or Dolby Vision Profile 8.1 or 7 with CM v2.9 RPUs; one HEVC video
+    /// track).
     pub input: String,
 
     /// Manifest file to write. Default: `<work dir>/<input stem>.dvmanifest.json`.
@@ -92,9 +96,9 @@ pub struct ManifestArgs {
     pub hwaccel: HwAccel,
 
     /// As for conversion (auto by default): the manifest carries each shot's L3, L8 and L2 so
-    /// the player writes the conversion's RPUs. HDR10 only; an HLG manifest has no look. A
-    /// manifest with a look writes its record, `<manifest stem>.look.json`, beside the manifest
-    /// or into $MKVDOVI_RECORD_DIR.
+    /// the player writes the conversion's RPUs. HDR10 and Dolby Vision only; an HLG manifest has
+    /// no look, and a Dolby Vision file is refused without one. A manifest with a look writes its
+    /// record, `<manifest stem>.look.json`, beside the manifest or into $MKVDOVI_RECORD_DIR.
     #[arg(long, value_name = "auto|l3|off|FILE", value_parser = LookChoice::parse)]
     pub look: Option<LookChoice>,
 

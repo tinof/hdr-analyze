@@ -2,13 +2,15 @@
 //! `docs/PLAYBACK_MANIFEST.md`). It measures the input with the AU table (or reuses a pair the
 //! analyzer wrote for this file), settles the RPU parameters and the look with the conversion's
 //! own phases (ROADMAP WS4.8), and writes `<stem>.dvmanifest.json`. With `--rpu` it takes the
-//! shots and parameters from an imported `RPU.bin` instead (`import`, P15.4), without a look. It
-//! never creates a temp directory, muxes, converts or deletes: the only files it writes are the
-//! measurements, the analyzer log, the manifest and the look's record, none of which may be the
-//! input.
+//! shots and parameters from an imported `RPU.bin` instead (`import`, P15.4), without a look. A
+//! labelled Dolby Vision Profile 8.1 or Profile 7 file with CM v2.9 RPUs gets the manifest of its
+//! HDR10 base layer, look included (`dolby_vision`, WS4.9). It never creates a temp directory,
+//! muxes, converts or deletes: the only files it writes are the measurements, the analyzer log,
+//! the manifest and the look's record, none of which may be the input.
 
 mod au_table;
 mod build;
+mod dolby_vision;
 mod identity;
 mod import;
 #[cfg(test)]
@@ -151,8 +153,35 @@ fn with_tmp_suffix(path: &Path) -> PathBuf {
     PathBuf::from(temp)
 }
 
-/// Runs `mkvdovi manifest`. `Ok(false)`: refused, with the reason printed.
-pub fn manifest_file(manifest_args: &ManifestArgs) -> Result<bool> {
+/// How `mkvdovi manifest` ended; `main` turns it into the exit status.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Outcome {
+    /// The manifest is written: exit status 0.
+    Written,
+    /// Refused, with the reason printed: exit status 1. Another run may succeed (a tool, the
+    /// analyzer, a flag, a remux).
+    Refused,
+    /// Refused for what the file is, with one reason line printed last: exit status
+    /// [`FINAL_REFUSAL_EXIT`]. Asking again for the same file gives the same answer (WS4.9).
+    Final,
+}
+
+impl From<bool> for Outcome {
+    fn from(written: bool) -> Self {
+        if written {
+            Self::Written
+        } else {
+            Self::Refused
+        }
+    }
+}
+
+/// The exit status of a final refusal: 65, `EX_DATAERR` of BSD's sysexits. The subtitles add-on's
+/// worker reads it as a final answer; its GPU guard takes 3 and 75.
+pub const FINAL_REFUSAL_EXIT: i32 = 65;
+
+/// Runs `mkvdovi manifest`. Every outcome but [`Outcome::Written`] has printed its reason.
+pub fn manifest_file(manifest_args: &ManifestArgs) -> Result<Outcome> {
     progress::set_verbose(manifest_args.verbose);
     progress::set_quiet(manifest_args.quiet);
     let mut args = manifest_args.conversion_args();
@@ -168,14 +197,19 @@ pub fn manifest_file(manifest_args: &ManifestArgs) -> Result<bool> {
     }
     if let Some(missing) = missing_tool() {
         progress::print_error(&missing);
-        return Ok(false);
+        return Ok(Outcome::Refused);
     }
     resolve_auto_settings(&mut args);
 
     let input_file = manifest_args.input.as_str();
     let input = Path::new(input_file);
-    let Some((hdr_type, hlg_composer)) = admit_input(input_file, &args)? else {
-        return Ok(false);
+    let Admitted {
+        hdr_type,
+        hlg_composer,
+        dolby_vision,
+    } = match admit_input(input_file, &args)? {
+        Ok(admitted) => admitted,
+        Err(outcome) => return Ok(outcome),
     };
     let rpu_file = manifest_args.rpu.as_deref();
     // The conversion's look phase, before any file is written: an explicit look this analyzer
@@ -187,10 +221,15 @@ pub fn manifest_file(manifest_args: &ManifestArgs) -> Result<bool> {
             Ok(look) => look,
             Err(refusal) => {
                 progress::print_error(&refusal);
-                return Ok(false);
+                return Ok(Outcome::Refused);
             }
         },
     };
+    // The player adds only the look to a Dolby Vision file's own RPUs (WS4.9).
+    if dolby_vision && look.look.is_none() {
+        progress::print_error(&dolby_vision::no_look_refusal(&args, rpu_file.is_some()));
+        return Ok(Outcome::Final);
+    }
     let paths = match rpu_file {
         Some(_) => Paths::for_rpu_import(
             input_file,
@@ -214,23 +253,23 @@ pub fn manifest_file(manifest_args: &ManifestArgs) -> Result<bool> {
             "'{}' is the input file; choose another --out or --work-dir.",
             alias.display()
         ));
-        return Ok(false);
+        return Ok(Outcome::Refused);
     }
     if let Some(rpu_file) = rpu_file {
         if !rpu_file.is_file() {
             progress::print_error(&format!("RPU file not found: {}", rpu_file.display()));
-            return Ok(false);
+            return Ok(Outcome::Refused);
         }
         if is_same_file(rpu_file, input) {
             progress::print_error("The --rpu file is the input file.");
-            return Ok(false);
+            return Ok(Outcome::Refused);
         }
         if let Some(alias) = paths.aliasing(rpu_file) {
             progress::print_error(&format!(
                 "'{}' is the --rpu file, which this run would overwrite; choose another --out or --work-dir.",
                 alias.display()
             ));
-            return Ok(false);
+            return Ok(Outcome::Refused);
         }
     }
     fs::create_dir_all(&paths.work_dir).with_context(|| {
@@ -250,7 +289,8 @@ pub fn manifest_file(manifest_args: &ManifestArgs) -> Result<bool> {
             hlg_composer,
             paths: &paths,
             identity,
-        });
+        })
+        .map(Outcome::from);
     }
     measured_manifest(Measure {
         input_file,
@@ -261,6 +301,7 @@ pub fn manifest_file(manifest_args: &ManifestArgs) -> Result<bool> {
         paths: &paths,
         identity,
     })
+    .map(Outcome::from)
 }
 
 /// What [`measured_manifest`] works from: the admitted input and its settled look.
@@ -372,46 +413,67 @@ fn quality_name(class: dovi_rpu_builder::manifest::QualityClass) -> &'static str
 
 /// Why the tools a manifest needs are not all there. MediaInfo and `dovi_tool` take part in the
 /// format detection: without them a Dolby Vision or HDR10+ input could pass as plain HDR10, and a
-/// manifest for it would describe the wrong stream.
+/// manifest for it would describe the wrong stream. `dovi_tool` also reads a Dolby Vision file's
+/// RPUs for their CM version.
 fn missing_tool() -> Option<String> {
     for tool in ["mediainfo", "dovi_tool"] {
         if external::find_tool(tool).is_none() {
             return Some(format!(
-                "mkvdovi manifest needs '{tool}' in PATH to tell Dolby Vision and HDR10+ inputs (which it refuses) from HDR10 and HLG."
+                "mkvdovi manifest needs '{tool}' in PATH to tell Dolby Vision and HDR10+ inputs from HDR10 and HLG."
             ));
         }
     }
     None
 }
 
+/// What [`admit_input`] admitted.
+struct Admitted {
+    /// The format the manifest measures: a Dolby Vision file's is its HDR10 base layer's.
+    hdr_type: HdrFormat,
+    /// The HLG composer, `None` for PQ.
+    hlg_composer: Option<Composer>,
+    /// A Dolby Vision file (`dolby_vision`, WS4.9), whose manifest must carry a look.
+    dolby_vision: bool,
+}
+
 /// The checks before any analysis or file write: Matroska, a format the manifest covers, the
-/// colour contracts the conversion applies, and an analyzer that writes the AU table. Returns the
-/// detected format and the HLG composer (`None` for PQ), or `None` after printing the refusal.
-fn admit_input(input_file: &str, args: &Args) -> Result<Option<(HdrFormat, Option<Composer>)>> {
+/// colour contracts the conversion applies, and an analyzer that writes the AU table. `Err`: the
+/// refusal, printed.
+fn admit_input(input_file: &str, args: &Args) -> Result<Result<Admitted, Outcome>> {
     let input = Path::new(input_file);
     if !input.is_file() {
         progress::print_error(&format!("Input file not found: {input_file}"));
-        return Ok(None);
+        return Ok(Err(Outcome::Refused));
     }
     if !is_matroska(input).with_context(|| format!("cannot read {input_file}"))? {
         progress::print_error(
             "The playback manifest covers Matroska input only (version 1); this file is not Matroska.",
         );
-        return Ok(None);
+        return Ok(Err(Outcome::Refused));
     }
-    let hdr_type = metadata::check_hdr_format(input_file);
-    let hlg_composer = match hdr_type {
-        HdrFormat::Hlg => Some(args.hlg_composer),
-        HdrFormat::Hdr10Unsupported | HdrFormat::Hdr10WithMeasurements => None,
-        other => {
-            progress::print_error(&format!(
-                "The playback manifest covers HDR10 and HLG input; this file is {}.{}",
-                other.name(),
-                refusal_hint(other)
-            ));
-            return Ok(None);
+    let detected = metadata::check_hdr_format(input_file);
+    let (hdr_type, dolby_vision) = match detected {
+        HdrFormat::Hlg | HdrFormat::Hdr10Unsupported | HdrFormat::Hdr10WithMeasurements => {
+            (detected, false)
         }
+        other => match dolby_vision::admit(input_file, other) {
+            // The base layer is HDR10, measured on the container as `--mdfix` measures it.
+            dolby_vision::Verdict::Admitted => (HdrFormat::Hdr10WithMeasurements, true),
+            dolby_vision::Verdict::Refused(outcome, reason) => {
+                progress::print_error(&reason);
+                return Ok(Err(outcome));
+            }
+            dolby_vision::Verdict::NotDolbyVision => {
+                progress::print_error(&format!(
+                    "The playback manifest covers HDR10, HLG and Dolby Vision Profile 8.1 and 7 input; this file is {}.{}",
+                    other.name(),
+                    refusal_hint(other)
+                ));
+                return Ok(Err(Outcome::Refused));
+            }
+        },
     };
+    let hlg_composer = (hdr_type == HdrFormat::Hlg).then_some(args.hlg_composer);
     if hlg_composer.is_some() {
         match metadata::check_hlg_colour_contract(input_file) {
             Ok(warnings) => warnings
@@ -419,28 +481,29 @@ fn admit_input(input_file: &str, args: &Args) -> Result<Option<(HdrFormat, Optio
                 .for_each(|warning| progress::print_warn(warning)),
             Err(refusal) => {
                 progress::print_error(&refusal);
-                return Ok(None);
+                return Ok(Err(Outcome::Refused));
             }
         }
     } else if let Err(refusal) = metadata::check_pq_range_contract(input_file) {
         progress::print_error(&refusal);
-        return Ok(None);
+        return Ok(Err(Outcome::Refused));
     }
     if !external::analyzer_lists_option(&analyzer_executable(), AU_TABLE_CAPABILITY) {
         progress::print_error(&format!(
             "mkvdovi manifest needs an hdr_analyzer_mvp that writes the AU table ({AU_TABLE_CAPABILITY}), and this analyzer's --help does not name it; rebuild or update hdr_analyzer_mvp."
         ));
-        return Ok(None);
+        return Ok(Err(Outcome::Refused));
     }
-    Ok(Some((hdr_type, hlg_composer)))
+    Ok(Ok(Admitted {
+        hdr_type,
+        hlg_composer,
+        dolby_vision,
+    }))
 }
 
 fn refusal_hint(format: HdrFormat) -> &'static str {
     match format {
         HdrFormat::Hdr10Plus => " The player has its own HDR10+ path.",
-        HdrFormat::DolbyVisionMel | HdrFormat::DolbyVisionFel | HdrFormat::DolbyVisionP8 => {
-            " A Dolby Vision file already carries its RPU."
-        }
         _ => "",
     }
 }

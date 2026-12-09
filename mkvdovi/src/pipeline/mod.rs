@@ -34,7 +34,9 @@ use self::config::{prepare_configuration, Configured};
 use self::deliver::{inject_base_layer, mux_output};
 pub use self::dovi_steps::DOVI_TOOL_MKV_INPUT_MIN;
 use self::dovi_steps::{convert_mel_fast_path, generate_rpu};
-pub use self::manifest::manifest_file;
+pub use self::manifest::{
+    manifest_file, Outcome as ManifestOutcome, FINAL_REFUSAL_EXIT as MANIFEST_FINAL_REFUSAL_EXIT,
+};
 use self::measure::{
     abort_unsupported, acquire_measurements, analyzer_records_frame_peak, report_detection,
     resolve_hdr10plus_mode, total_steps_for, Hdr10PlusMode,

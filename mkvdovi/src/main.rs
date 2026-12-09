@@ -139,10 +139,13 @@ fn dispatch_subcommand(subcmd: &SubCmd) -> anyhow::Result<()> {
         SubCmd::Manifest(manifest_args) => {
             // Before `check_dependencies`: a manifest needs no mkvmerge, and it checks
             // the tools it does need itself.
-            if !pipeline::manifest_file(manifest_args)? {
-                std::process::exit(1);
+            match pipeline::manifest_file(manifest_args)? {
+                pipeline::ManifestOutcome::Written => Ok(()),
+                pipeline::ManifestOutcome::Refused => std::process::exit(1),
+                pipeline::ManifestOutcome::Final => {
+                    std::process::exit(pipeline::MANIFEST_FINAL_REFUSAL_EXIT)
+                }
             }
-            Ok(())
         }
     }
 }
