@@ -312,6 +312,23 @@ fn final_refusals_exit_65_with_one_reason_line_before_any_analysis() {
         "no Dolby Vision configuration record",
     );
 
+    // The same for Profile 5 RPUs, which format detection reads as an unsupported format.
+    let p5_unlabelled = path.join("p5_unlabelled.mkv");
+    run(Command::new("ffmpeg")
+        .args(["-hide_banner", "-loglevel", "error", "-fflags", "+genpts"])
+        .args(["-r", "24", "-f", "hevc", "-i"])
+        .arg(injected_clip(path, "p5u", "5", "V29"))
+        .args(["-c", "copy", "-y"])
+        .arg(&p5_unlabelled));
+    assert_eq!(record(&p5_unlabelled), None);
+    assert_refused_with(
+        path,
+        "p5_unlabelled.mkv",
+        &[],
+        FINAL,
+        "no Dolby Vision configuration record",
+    );
+
     // A CM v2.9 Profile 8.1 file without the look: --look off, the --cm-version v29 default and
     // an --rpu import.
     let p81 = mux(

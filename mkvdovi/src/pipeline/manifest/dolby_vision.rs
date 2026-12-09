@@ -36,7 +36,8 @@ pub(super) enum Verdict {
 
 /// The admission of an input that [`metadata::check_hdr_format`] detected as `detected`. Dolby
 /// Vision formats go through the configuration record and the RPU sample; an unsupported format
-/// does only when it has a record (Profile 5 arrives this way, through its RPU's profile).
+/// does when it has a record (Profile 5 arrives this way, through its RPU's profile), or when it
+/// has readable RPUs and no record, which is final like any Dolby Vision file without one.
 pub(super) fn admit(input_file: &str, detected: HdrFormat) -> Verdict {
     let unsupported = match detected {
         HdrFormat::DolbyVisionP8 | HdrFormat::DolbyVisionMel | HdrFormat::DolbyVisionFel => false,
@@ -45,7 +46,13 @@ pub(super) fn admit(input_file: &str, detected: HdrFormat) -> Verdict {
     };
     let record = match dv_record::probe_input(Path::new(input_file)) {
         Probe::Record(record) => record,
-        Probe::NoRecord | Probe::Unreadable if unsupported => return Verdict::NotDolbyVision,
+        Probe::NoRecord if unsupported => {
+            if metadata::sample_rpus(input_file).is_none() {
+                return Verdict::NotDolbyVision;
+            }
+            return no_record(metadata::mediainfo_names_dolby_vision(input_file));
+        }
+        Probe::Unreadable if unsupported => return Verdict::NotDolbyVision,
         Probe::NoRecord => return no_record(metadata::mediainfo_names_dolby_vision(input_file)),
         Probe::Unreadable => {
             return Verdict::Refused(
