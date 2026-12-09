@@ -207,7 +207,7 @@ pub fn manifest_file(manifest_args: &ManifestArgs) -> Result<Outcome> {
         hdr_type,
         hlg_composer,
         dolby_vision,
-    } = match admit_input(input_file, &args)? {
+    } = match admit_input(input_file, &args, manifest_args.rpu.is_some())? {
         Ok(admitted) => admitted,
         Err(outcome) => return Ok(outcome),
     };
@@ -439,7 +439,11 @@ struct Admitted {
 /// The checks before any analysis or file write: Matroska, a format the manifest covers, the
 /// colour contracts the conversion applies, and an analyzer that writes the AU table. `Err`: the
 /// refusal, printed.
-fn admit_input(input_file: &str, args: &Args) -> Result<Result<Admitted, Outcome>> {
+fn admit_input(
+    input_file: &str,
+    args: &Args,
+    rpu_import: bool,
+) -> Result<Result<Admitted, Outcome>> {
     let input = Path::new(input_file);
     if !input.is_file() {
         progress::print_error(&format!("Input file not found: {input_file}"));
@@ -473,6 +477,12 @@ fn admit_input(input_file: &str, args: &Args) -> Result<Result<Admitted, Outcome
             }
         },
     };
+    // Flags that leave a Dolby Vision file's manifest without a look are final whatever the
+    // analyzer can do, so they are refused before its capabilities are asked.
+    if dolby_vision && dolby_vision::flags_leave_no_look(args, rpu_import) {
+        progress::print_error(&dolby_vision::no_look_refusal(args, rpu_import));
+        return Ok(Err(Outcome::Final));
+    }
     let hlg_composer = (hdr_type == HdrFormat::Hlg).then_some(args.hlg_composer);
     if hlg_composer.is_some() {
         match metadata::check_hlg_colour_contract(input_file) {

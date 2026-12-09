@@ -350,3 +350,52 @@ fn final_refusals_exit_65_with_one_reason_line_before_any_analysis() {
     // A refusal that is not final keeps exit status 1: the elementary stream is not Matroska.
     assert_refused_with(path, "p81.dv.hevc", &[], 1, "Matroska input only");
 }
+
+/// A run without a look is a final refusal even next to an analyzer that does not write the AU
+/// table: the answer does not depend on the analyzer, so the add-on's worker must not retry it.
+#[cfg(unix)]
+#[test]
+fn a_run_without_a_look_is_final_before_the_analyzer_capability_check() {
+    use std::os::unix::fs::PermissionsExt;
+
+    require_tools!();
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path();
+    let p81 = mux(
+        path,
+        "p81.mkv",
+        &injected_clip(path, "p81", "8.1", "V29"),
+        &[],
+    );
+    assert_eq!(record(&p81), Some((8, 1)));
+
+    // mkvdovi takes the analyzer beside its own executable: a copy next to a stub that names no
+    // AU table capability.
+    let bin = path.join("bin");
+    std::fs::create_dir_all(&bin).unwrap();
+    let mkvdovi = bin.join("mkvdovi");
+    #[allow(deprecated)]
+    std::fs::copy(assert_cmd::cargo::cargo_bin("mkvdovi"), &mkvdovi).unwrap();
+    let analyzer = bin.join("hdr_analyzer_mvp");
+    std::fs::write(
+        &analyzer,
+        "#!/bin/sh\necho 'Capabilities: l1-sidecar-frame-peak'\n",
+    )
+    .unwrap();
+    std::fs::set_permissions(&analyzer, std::fs::Permissions::from_mode(0o755)).unwrap();
+
+    let work = path.join("work");
+    let output = Command::new(&mkvdovi)
+        .current_dir(path)
+        .env_remove("MKVDOVI_RECORD_DIR")
+        .args(["manifest", "p81.mkv", "--work-dir"])
+        .arg(&work)
+        .args(["--hwaccel", "none", "--look", "off"])
+        .output()
+        .unwrap();
+    let log = log_of(&output);
+    assert_eq!(output.status.code(), Some(FINAL), "{log}");
+    assert!(log.contains("--look off turns it off"), "{log}");
+    assert!(!log.contains("AU table"), "{log}");
+    assert!(!work.exists(), "refused after the analysis began");
+}

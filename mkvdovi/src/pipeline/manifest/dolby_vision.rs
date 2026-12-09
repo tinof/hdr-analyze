@@ -133,6 +133,12 @@ pub(super) fn judge_sample(record_profile: Option<u8>, sample: Option<RpuSample>
 /// The final refusal of a Dolby Vision file whose manifest would carry no look: the player adds
 /// nothing else to the colorist's RPUs. `rpu_import`: the run imports an `RPU.bin` (`--rpu`),
 /// which has no look.
+/// True when the flags alone leave the manifest without a look: an `--rpu` import, `--look off`
+/// or `--cm-version v29`.
+pub(super) fn flags_leave_no_look(args: &Args, rpu_import: bool) -> bool {
+    rpu_import || args.look == Some(LookChoice::Off) || args.cm_version == CmVersion::V29
+}
+
 pub(super) fn no_look_refusal(args: &Args, rpu_import: bool) -> String {
     let why = if rpu_import {
         "an --rpu import has none"
