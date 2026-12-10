@@ -228,6 +228,67 @@ look-advisor.py INPUT.mkv --sheets-only --sheets-dir DIR
 - An answer outside the bounds is refused, not clamped.
 - One `claude` call per run, with no retry.
 
+### Models and effort levels (2026-12-10)
+
+The advisor's own prompt, sheets and checks on the A/B title (288 of 955 shots on 12 sheets),
+asked twice per row. No look file was written and no RPU changed.
+
+| Model, effort | Cost per run | Time | Controls moved from `auto` | Largest move |
+|---|---|---|---|---|
+| Opus low | USD 0.20 | 17 s | 2, 0 | 41 codes |
+| Opus medium | 0.22 | 24 s | 4, 2 | 62 |
+| Opus high | 0.21 | 28 s | 3, 0 | 41 |
+| Opus xhigh | 0.65 | 190 s | 0, 2 | 37 |
+| Fable low | 0.42 | 20 s | 5, 3 | 41 |
+| Fable medium | 0.36 | 20 s | 5, 4 | 51 |
+| Fable high | 0.61 | 33 s | 1, 2 | 37 |
+| Fable xhigh | 0.88 | 104 s | 3, 2 | 55 |
+
+- All 16 answers passed the check, and every run read all 12 sheets.
+- Every answer stays near `auto`: no control moves by more than 62 trim codes, where `auto`'s own
+  dark lift is 338 codes at 100 nits and 195 at 600. Three Opus answers equal `auto`.
+- Two runs of one model and effort differ by 37 to 62 codes (median 41). Two runs of different
+  rows differ by at most 62 (median 41). On this title the test shows no effect of the model or
+  the effort on the numbers.
+- Leanings, within that noise: Fable raised the dark gamma in 6 of 8 runs (to 0.20 or 0.21 at 100
+  nits), Opus in 3 of 8. Three runs moved the dark weight's knees (to 6 and 40, or 8 and 24).
+- The title is the one `auto` was made on, and the prompt says to start from `auto`, so "keep
+  `auto`" is the expected answer. A title that needs another look is the test that can rank the
+  models (WS4.5).
+- The default is unchanged: Opus at `low`.
+
+## Decisions for WS4.10 to WS4.14 (2026-12-10)
+
+Owner:
+
+- A failed look step is never silent: the user is told what failed and can fix it before the
+  conversion goes on. This reverses "an unusable file warns and uses `auto`" (WS4.4).
+- HLG gets the look workflow (WS4.11 to WS4.14).
+- CM v2.9 Dolby Vision titles get the look in the player; the colorist's L1 stays and L3 adds
+  only the look's mid-tone lift (2026-12-09, WS4.9).
+
+Agent (routine; owner may override), the plan for WS4.10:
+
+- `mkvdovi --look FILE` and `mkvdovi manifest --look FILE` refuse a missing, unreadable or
+  unusable file before any temp work. The message names the reason and the ways on: fix the file,
+  run the advisor again, or pass `--look auto`. A conversion deletes its source, so a look that
+  fell back cannot be made again from the output.
+- The advisor asks again after a timeout or a `claude` error, at most twice, and once more after
+  an answer the check refuses, with the refusal in the prompt. This replaces "no retry". After the
+  last failure it keeps the sheets and the raw answer in a folder it names.
+- One command beside the advisor runs the analysis, the advisor and the conversion. When the
+  advisor fails it asks on a terminal: try again, convert with `auto`, or stop. Without a
+  terminal it stops.
+
+Agent, the order for HLG:
+
+- First a pulse test (WS4.11). Every trim result above comes from Profile 8.1 RPUs; nothing shows
+  that the C9 applies L3 or L8 in a Profile 8.4 RPU.
+- Then the light level (WS4.12): sidecar v9 records it for PQ input only.
+- Then `--look` for generated 8.4 RPUs, off by default (WS4.13). The average mapping and the
+  look's sizes come from PQ titles, so a blinded A/B on an HLG title decides the default.
+- Last the advisor (WS4.14), which refuses an HLG sidecar today.
+
 ## Limits and open questions
 
 - One title, one viewer, one display, three scenes. WS4.5 adds titles.
@@ -239,7 +300,10 @@ look-advisor.py INPUT.mkv --sheets-only --sheets-dir DIR
   levels on every shot (WS4.3 gate, 2026-12-08). `--look l3` reproduces version C on all 955. Four
   near-black shots keep an L1 + L3 average above their maximum, as viewed; the record counts them.
 - The fit rests on a dark title with two shots above 1400 codes; above the crossing the mean is
-  kept. HDR10+ hybrid input takes the same rule. HLG (Profile 8.4) is out of scope.
+  kept. HDR10+ hybrid input takes the same rule. HLG (Profile 8.4) has no look yet (WS4.11 to
+  WS4.14).
+- The advisor's answers on one title vary between runs by as much as they differ from `auto`
+  (above), and no viewing test has compared an advised look with `auto`.
 - A CM v2.9 display reads only L2 and so gets the saturation, not the gamma lift. Dolby's own
   L8-to-L2 conversion of the luminance trims is not public.
 - The C9 ignored the 1000-nit L8, so no 1000-nit trim is written.
