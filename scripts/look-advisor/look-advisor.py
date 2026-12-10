@@ -1,13 +1,15 @@
 #!/usr/bin/env python3
-"""Advise a look file for one HDR10 title from contact sheets of its shots (ROADMAP WS4.4).
+"""Advise a look file for one HDR10 title from contact sheets of its shots (ROADMAP WS4.4,
+WS4.15).
 
 Reads the source and the L1 sidecar (version 9) that hdr_analyzer_mvp wrote for it, renders the
-middle frame of each shot into labelled contact sheets grouped by dark weight, and asks headless
-Claude Code for the controls of a version 1 look file (docs/LOOK.md). The one `claude -p` call may
-only read the sheets; it answers numbers and a reason per control. This script checks them
-against bounds.json and writes the look file itself, plus a note beside it. `mkvdovi --look FILE`
-reads the file; no model runs inside mkvdovi, and when no file is written mkvdovi falls back to
---look auto.
+middle frame of each shot into labelled contact sheets grouped by dark weight, plus a copy of each
+dark sheet with the shadows lifted, and asks headless Claude Code, as the title's colourist, for
+the controls of a version 1 look file (docs/LOOK.md). It asks three times; each `claude -p` call
+may only read the sheets and answers numbers and a reason per control. This script checks each
+answer against bounds.json and writes the median of the three per control as the look file, plus
+a note beside it with every answer and the spread. `mkvdovi --look FILE` reads the file; no model
+runs inside mkvdovi, and when no file is written mkvdovi falls back to --look auto.
 
     look-advisor.py INPUT.mkv --out LOOK.json [--sidecar FILE] [--sheets-dir DIR]
         [--max-sheets 4] [--model opus] [--effort low] [--timeout 600]
@@ -15,13 +17,15 @@ reads the file; no model runs inside mkvdovi, and when no file is written mkvdov
     look-advisor.py INPUT.mkv --sheets-only --sheets-dir DIR
 
 The sidecar defaults to <input stem>_measurements.bin.l1.json beside the input, where mkvdovi
-leaves it. The note <out stem>.advice.json holds the model, the sheet count, the reasons and the
-look's name in the conversion record (file:<12 hex digits of the file's SHA-256>). Neither file,
-the prompt nor the sheets hold a file name, title or path.
+leaves it. --timeout and --max-budget-usd hold for each of the three calls. The note
+<out stem>.advice.json holds the model, the sheet count, the reasons of the answer closest to the
+medians, every answer, each control's spread and the look's name in the conversion record
+(file:<12 hex digits of the file's SHA-256>). Neither file, the prompt nor the sheets hold a file
+name, title or path.
 
 Exit status: 0 written (or, with --sheets-only, sheets rendered); 1 no look file written (a sheet,
-Claude or the answer failed, or claude is not on PATH); 2 refused before any work (arguments,
-input, sidecar, ffmpeg or ffprobe).
+a Claude call or an answer failed, or claude is not on PATH); 2 refused before any work
+(arguments, input, sidecar, ffmpeg or ffprobe).
 
 Standard library only. Needs ffmpeg (with zscale, tonemap, drawtext and tile), ffprobe and, unless
 --sheets-only, claude on PATH.
@@ -67,23 +71,37 @@ FONT_FILES = (
     "/Library/Fonts/Arial.ttf",
 )
 
-# How a tile shows a frame: PQ to linear light with 1.0 at 250 nits, BT.709 primaries, a Mobius
-# curve that is linear to 150 nits and reaches white at 10000 nits, sRGB. It shows what a shot
-# holds, not how a display renders it. The input tags are explicit, whatever the file says.
-VIEW = (
-    f"scale={TILE_W}:{TILE_H}:force_original_aspect_ratio=decrease:force_divisible_by=2",
-    "zscale=tin=smpte2084:min=bt2020nc:pin=bt2020:rin=limited:t=linear:npl=250",
-    "format=gbrpf32le",
-    "zscale=p=bt709",
-    "tonemap=mobius:param=0.6:peak=40:desat=0",
-    "zscale=t=iec61966-2-1:p=bt709",
-    "format=rgb24",
-    f"pad={TILE_W}:{TILE_H}:(ow-iw)/2:(oh-ih)/2:black",
-    f"pad={TILE_W}:{TILE_H + LABEL_H}:0:0:0x202020",
-)
+# How a tile shows a frame: PQ to linear light with 1.0 at `white_nits`, BT.709 primaries, a
+# Mobius curve that is linear to 0.6 x `white_nits` and reaches white at 10000 nits, sRGB. It
+# shows what a shot holds, not how a display renders it. The input tags are explicit, whatever the
+# file says. The plain view puts 1.0 at 250 nits (linear to 150 nits); the lifted view of the dark
+# sheets puts it at 50 nits, so every light level below 30 nits shows five times (about 2.3 stops)
+# brighter and a face in shadow can be told from no face.
+PLAIN_WHITE_NITS = 250
+LIFT = 5
 
-# The one headless Claude call. The values in braces are filled in per run; the prompt goes to
-# stdin and the working directory is the sheet folder. Keep every flag here.
+
+def view(white_nits):
+    return (
+        f"scale={TILE_W}:{TILE_H}:force_original_aspect_ratio=decrease:force_divisible_by=2",
+        f"zscale=tin=smpte2084:min=bt2020nc:pin=bt2020:rin=limited:t=linear:npl={white_nits:g}",
+        "format=gbrpf32le",
+        "zscale=p=bt709",
+        f"tonemap=mobius:param=0.6:peak={MAX_NITS / white_nits:g}:desat=0",
+        "zscale=t=iec61966-2-1:p=bt709",
+        "format=rgb24",
+        f"pad={TILE_W}:{TILE_H}:(ow-iw)/2:(oh-ih)/2:black",
+        f"pad={TILE_W}:{TILE_H + LABEL_H}:0:0:0x202020",
+    )
+
+
+VIEWS = {"plain": view(PLAIN_WHITE_NITS), "lifted": view(PLAIN_WHITE_NITS / LIFT)}
+# The script asks claude this many times and writes each control's median.
+ANSWERS = 3
+
+# One headless Claude call; the script makes ANSWERS of them, one after the other, alike. The
+# values in braces are filled in per run; the prompt goes to stdin and the working directory is the
+# sheet folder. Keep every flag here.
 CLAUDE_ARGS = (
     "-p",
     "--model", "{model}",
@@ -140,7 +158,7 @@ def strict_json(data):
 
 def parse_args(argv):
     parser = argparse.ArgumentParser(
-        description="Advise a version 1 look file for one HDR10 title (ROADMAP WS4.4)."
+        description="Advise a version 1 look file for one HDR10 title (ROADMAP WS4.4, WS4.15)."
     )
     parser.add_argument("input", type=Path, help="the HDR10 source (MKV)")
     parser.add_argument("--out", type=Path, help="the look file to write")
@@ -150,8 +168,12 @@ def parse_args(argv):
     parser.add_argument("--max-sheets", type=int, default=4, help="sheets per class (default 4)")
     parser.add_argument("--model", default="opus", help="Claude model (default opus)")
     parser.add_argument("--effort", default="low", help="Claude effort (default low)")
-    parser.add_argument("--timeout", type=float, default=600, help="seconds for Claude (600)")
-    parser.add_argument("--max-budget-usd", type=float, default=2.0, help="Claude budget (2)")
+    parser.add_argument(
+        "--timeout", type=float, default=600, help="seconds for each Claude call (600)"
+    )
+    parser.add_argument(
+        "--max-budget-usd", type=float, default=2.0, help="budget of each Claude call (2)"
+    )
     parser.add_argument("--overwrite", action="store_true", help="replace --out and its note")
     return parser.parse_args(argv)
 
@@ -400,7 +422,8 @@ def nits_text(nits):
 
 
 def plan_sheets(shots, max_sheets):
-    """Per class, the shown shots (all, or evenly spread in time order) split into sheets."""
+    """Per class, the shown shots (all, or evenly spread in time order) split into sheets. A dark
+    sheet also names its lifted twin: the same tiles in the same places, in the lifted view."""
     sheets = []
     cap = max_sheets * PER_SHEET
     for name in CLASSES:
@@ -408,9 +431,11 @@ def plan_sheets(shots, max_sheets):
         if len(members) > cap:
             members = [members[k * len(members) // cap] for k in range(cap)]
         for first in range(0, len(members), PER_SHEET):
+            stem = f"{name}-{first // PER_SHEET + 1}"
             sheets.append(
                 {
-                    "name": f"{name}-{first // PER_SHEET + 1}.png",
+                    "name": f"{stem}.png",
+                    "lifted": f"{stem}-lifted.png" if name == "dark" else None,
                     "class": name,
                     "shots": members[first : first + PER_SHEET],
                 }
@@ -418,16 +443,24 @@ def plan_sheets(shots, max_sheets):
     return sheets
 
 
-def render_tile(input_path, shot, path, font):
+def sheet_views(sheet):
+    """(view, sheet file name) of each picture of a sheet: the plain one, then any lifted twin."""
+    return [("plain", sheet["name"])] + ([("lifted", sheet["lifted"])] if sheet["lifted"] else [])
+
+
+def render_tile(input_path, shot, path, font, view_name):
     label = f"#{shot['shot']}  {nits_text(shot['median_nits'])} nits  w {shot['dark_weight']:.2f}"
+    if view_name == "lifted":
+        label += "  lifted"
     draw = (
         f"drawtext=text='{label}':x=4:y={TILE_H + 3}:fontsize=12:fontcolor=white"
         f":expansion=none{font}"
     )
+    filters = ",".join((*VIEWS[view_name], draw))
     argv = [
         "ffmpeg", "-nostdin", "-hide_banner", "-loglevel", "error",
         "-ss", f"{shot['seconds']:.6f}", "-i", str(input_path), "-map", "0:v:0",
-        "-frames:v", "1", "-vf", ",".join((*VIEW, draw)), "-update", "1", "-y", str(path),
+        "-frames:v", "1", "-vf", filters, "-update", "1", "-y", str(path),
     ]
     try:
         done = subprocess.run(
@@ -443,30 +476,37 @@ def render_tile(input_path, shot, path, font):
 def render_sheets(input_path, sheets, sheets_dir, work, font):
     jobs = []
     for sheet in sheets:
-        folder = work / Path(sheet["name"]).stem
-        folder.mkdir()
-        jobs += [(shot, folder / f"{n:02d}.png") for n, shot in enumerate(sheet["shots"])]
+        for view_name, name in sheet_views(sheet):
+            folder = work / Path(name).stem
+            folder.mkdir()
+            jobs += [
+                (shot, folder / f"{n:02d}.png", view_name)
+                for n, shot in enumerate(sheet["shots"])
+            ]
     with concurrent.futures.ThreadPoolExecutor(PARALLEL) as pool:
-        errors = list(pool.map(lambda job: render_tile(input_path, job[0], job[1], font), jobs))
+        errors = list(
+            pool.map(lambda job: render_tile(input_path, job[0], job[1], font, job[2]), jobs)
+        )
     for error in errors:
         if error:
             raise Failed(error)
     for sheet in sheets:
-        argv = [
-            "ffmpeg", "-nostdin", "-hide_banner", "-loglevel", "error", "-framerate", "1",
-            "-start_number", "0", "-i", str(work / Path(sheet["name"]).stem / "%02d.png"),
-            "-vf", f"tile={COLUMNS}x{ROWS}:color=black", "-frames:v", "1", "-update", "1",
-            "-y", str(sheets_dir / sheet["name"]),
-        ]
-        done = subprocess.run(argv, capture_output=True, text=True, check=False)
-        if done.returncode != 0 or not (sheets_dir / sheet["name"]).is_file():
-            raise Failed(f"ffmpeg could not tile {sheet['name']}: {last_line(done.stderr)}")
+        for _, name in sheet_views(sheet):
+            argv = [
+                "ffmpeg", "-nostdin", "-hide_banner", "-loglevel", "error", "-framerate", "1",
+                "-start_number", "0", "-i", str(work / Path(name).stem / "%02d.png"),
+                "-vf", f"tile={COLUMNS}x{ROWS}:color=black", "-frames:v", "1", "-update", "1",
+                "-y", str(sheets_dir / name),
+            ]
+            done = subprocess.run(argv, capture_output=True, text=True, check=False)
+            if done.returncode != 0 or not (sheets_dir / name).is_file():
+                raise Failed(f"ffmpeg could not tile {name}: {last_line(done.stderr)}")
 
 
 def write_index(sheets, path):
     columns = (
         "sheet", "tile", "shot", "class", "frame", "stream_frame", "seconds",
-        "middle_nits", "median_nits", "dark_weight",
+        "middle_nits", "median_nits", "dark_weight", "lifted_sheet",
     )
     lines = ["\t".join(columns)]
     for sheet in sheets:
@@ -477,7 +517,7 @@ def write_index(sheets, path):
                         sheet["name"], str(tile), str(shot["shot"]), sheet["class"],
                         str(shot["frame"]), str(shot["stream_frame"]), f"{shot['seconds']:.6f}",
                         repr(shot["middle_nits"]), repr(shot["median_nits"]),
-                        repr(shot["dark_weight"]),
+                        repr(shot["dark_weight"]), sheet["lifted"] or "",
                     )
                 )
             )
@@ -506,6 +546,11 @@ def sheets_text(shots, sheets, max_sheets):
             f"- {sheet['name']}: {len(apl)} {sheet['class']} shots, APL {nits_text(min(apl))} "
             f"to {nits_text(max(apl))} nits."
         )
+        if sheet["lifted"]:
+            lines.append(
+                f"- {sheet['lifted']}: the same tiles as {sheet['name']}, shadows lifted "
+                f"{LIFT} times."
+            )
     for name in CLASSES:
         if counts[name] == 0:
             lines.append(f"- No {name} shots, so no {name} sheet.")
@@ -758,6 +803,57 @@ def prepare(args):
     return bounds, template, shots, font
 
 
+def median_look(answers):
+    """Each control's median over the answers' controls (look file order), and its spread (the
+    largest value less the smallest), both as nested dicts like the controls."""
+
+    def walk(nodes):
+        if isinstance(nodes[0], dict):
+            pairs = {key: walk([node[key] for node in nodes]) for key in nodes[0]}
+            return (
+                {key: pair[0] for key, pair in pairs.items()},
+                {key: pair[1] for key, pair in pairs.items()},
+            )
+        values = sorted(nodes)
+        middle = len(values) // 2
+        median = values[middle] if len(values) % 2 else (values[middle - 1] + values[middle]) / 2
+        # Rounded, so the note does not show float noise such as 0.09999999999999998.
+        return median, round(values[-1] - values[0], 9)
+
+    return walk(answers)
+
+
+def closest_answer(answers, medians, bounds):
+    """The index of the answer whose controls lie nearest the medians: the smallest sum over the
+    controls of the absolute difference, each divided by the width of the control's bounds so
+    nits and trim values weigh alike. A tie goes to the earlier answer."""
+
+    def distance(controls):
+        return sum(
+            abs(at(controls, path) - at(medians, path)) / (limit["max"] - limit["min"])
+            for path, limit in limits_of(bounds["bounds"])
+        )
+
+    return min(range(len(answers)), key=lambda k: (distance(answers[k]), k))
+
+
+def ask_for_answers(args, prompt, schema, cwd, bounds):
+    """ANSWERS calls, one after the other: each answer's controls, reasons and cost. Any failed
+    call or refused answer fails the run, naming the answer."""
+    answers = []
+    for number in range(1, ANSWERS + 1):
+        print(f"Asking claude ({args.model}, effort {args.effort}), answer {number} of {ANSWERS}.",
+              file=sys.stderr)
+        try:
+            out = ask_claude(args, prompt, schema, cwd)
+            answer, cost = read_envelope(out)
+            controls, reasons = check_answer(answer, bounds)
+        except Failed as error:
+            raise Failed(f"{error} (answer {number} of {ANSWERS})")
+        answers.append({"controls": controls, "reasons": reasons, "cost_usd": cost})
+    return answers
+
+
 def run(args):
     bounds, template, shots, font = prepare(args)
     # From here on a failure leaves no --out: under --overwrite the old files go first.
@@ -766,23 +862,32 @@ def run(args):
     if not args.sheets_only and shutil.which("claude") is None:
         raise Failed("claude is not on PATH")
     sheets = plan_sheets(shots, args.max_sheets)
+    lifted = sum(1 for sheet in sheets if sheet["lifted"])
     with tempfile.TemporaryDirectory(prefix="look-advisor-") as scratch:
         work = Path(scratch) / "tiles"
         work.mkdir()
         sheets_dir = args.sheets_dir or Path(scratch) / "sheets"
         sheets_dir.mkdir(parents=True, exist_ok=True)
         shown = sum(len(sheet["shots"]) for sheet in sheets)
-        print(f"Rendering {shown} of {len(shots)} shots on {len(sheets)} sheets.", file=sys.stderr)
+        print(
+            f"Rendering {shown} of {len(shots)} shots on {len(sheets)} sheets, plus {lifted} "
+            "lifted dark sheets.",
+            file=sys.stderr,
+        )
         render_sheets(args.input, sheets, sheets_dir, work, font)
         write_index(sheets, sheets_dir / "sheets.tsv")
         if args.sheets_only:
-            print(f"Sheets in {sheets_dir}: {', '.join(sheet['name'] for sheet in sheets)}")
+            names = [name for sheet in sheets for _, name in sheet_views(sheet)]
+            print(f"Sheets in {sheets_dir}: {', '.join(names)}")
             return 0
         prompt = build_prompt(template, bounds, shots, sheets, args.max_sheets)
-        print(f"Asking claude ({args.model}, effort {args.effort}).", file=sys.stderr)
-        out = ask_claude(args, prompt, answer_schema(bounds), sheets_dir)
-    answer, cost = read_envelope(out)
-    controls, reasons = check_answer(answer, bounds)
+        answers = ask_for_answers(args, prompt, answer_schema(bounds), sheets_dir, bounds)
+    controls, spread = median_look([answer["controls"] for answer in answers])
+    weight = controls["dark_weight"]
+    if not weight["full_at_nits"] < weight["none_at_nits"]:
+        raise Failed("the median dark_weight.full_at_nits is not below the median none_at_nits")
+    reasons = answers[closest_answer([a["controls"] for a in answers], controls, bounds)]["reasons"]
+    costs = [answer["cost_usd"] for answer in answers]
     look = {"version": LOOK_VERSION, **controls}
     look_bytes = (json.dumps(look, indent=2, allow_nan=False) + "\n").encode("utf-8")
     name = f"file:{hashlib.sha256(look_bytes).hexdigest()[:HASH_DIGITS]}"
@@ -791,17 +896,22 @@ def run(args):
         "model": args.model,
         "effort": args.effort,
         "sheets": len(sheets),
+        "lifted_sheets": lifted,
         "shots": len(shots),
         "shots_shown": shown,
-        "cost_usd": cost,
+        "cost_usd": None if None in costs else sum(costs),
         "reasons": reasons,
+        "spread": spread,
+        "answers": answers,
     }
     note_bytes = (json.dumps(note, indent=2, allow_nan=False) + "\n").encode("utf-8")
     write_files([(note_path(args.out), note_bytes), (args.out, look_bytes)])
     auto = bounds["auto"]
-    print(f"Wrote {args.out} ({name}) and {note_path(args.out)}.")
+    print(f"Wrote {args.out} ({name}) and {note_path(args.out)}: the median of {ANSWERS} answers.")
     for path, _ in limits_of(bounds["bounds"]):
-        print(f"  {path}: {at(controls, path)} (auto {at(auto, path)})")
+        print(
+            f"  {path}: {at(controls, path)} (spread {at(spread, path):g}, auto {at(auto, path)})"
+        )
     for reason, text in reasons.items():
         print(f"  {reason}: {text}")
     return 0

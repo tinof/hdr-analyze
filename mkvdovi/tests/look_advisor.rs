@@ -1,9 +1,10 @@
-//! The look advisor (`scripts/look-advisor/look-advisor.py`, ROADMAP WS4.4) on real x265 clips.
-//! The sheets show each shot's middle frame, grouped by the dark weight of docs/LOOK.md; the one
-//! `claude -p` call is a PATH shim that records its arguments, folder, environment and stdin and
-//! replies with a canned result, so no test makes a paid call. A refused input (exit 2) and a
-//! failed answer (exit 1) leave no look file and no note; the last test converts with the advised
-//! file through mkvdovi.
+//! The look advisor (`scripts/look-advisor/look-advisor.py`, ROADMAP WS4.4, WS4.15) on real x265
+//! clips. The sheets show each shot's middle frame, grouped by the dark weight of docs/LOOK.md,
+//! and each dark sheet has a lifted twin; each of the three `claude -p` calls is a PATH shim that
+//! records its arguments, folder, environment and stdin and replies with a canned result, so no
+//! test makes a paid call. The look file holds each control's median of the three answers. A
+//! refused input (exit 2) and a failed call or answer (exit 1) leave no look file and no note; the
+//! last test converts with the advised file through mkvdovi.
 //!
 //! Expected classes and weights are worked out by hand from the light levels the tests write, and
 //! in the end-to-end test taken from mkvdovi's own conversion record. A tile's picture is told by
@@ -136,9 +137,11 @@ fn executable(path: &Path, text: &str) {
 }
 
 /// A PATH of its own, `<dir>/<bin>`: ffmpeg (a shim that hides the `hidden` filter from
-/// `-filters`, when given) and ffprobe, and with `claude` a shim that records its arguments,
-/// folder, files, environment and stdin as `<dir>/claude.*`, then hangs while `<dir>/hang` exists,
-/// or prints `<dir>/reply` and exits with `<dir>/status`.
+/// `-filters`, when given) and ffprobe, and with `claude` a shim that counts its calls in
+/// `<dir>/calls`, records its arguments, folder, files, environment and stdin as `<dir>/claude.*`
+/// (the last call) and its stdin as `<dir>/claude.<n>.stdin` (call n, from 1), then hangs while
+/// `<dir>/hang` exists, or prints `<dir>/reply.<n>` and exits with `<dir>/status.<n>` when they
+/// exist, else `<dir>/reply` and `<dir>/status`.
 fn sandbox(dir: &Path, bin: &str, claude: bool, hidden: Option<&str>) -> String {
     let bin = dir.join(bin);
     std::fs::create_dir_all(&bin).unwrap();
@@ -160,9 +163,12 @@ fn sandbox(dir: &Path, bin: &str, claude: bool, hidden: Option<&str>) -> String 
             &bin.join("claude"),
             &format!(
                 "#!/bin/sh\nPATH=/usr/bin:/bin\nD='{}'\n\
+                 N=$(( $(cat \"$D/calls\" 2>/dev/null || echo 0) + 1 ))\necho $N > \"$D/calls\"\n\
                  printf '%s\\n' \"$@\" > \"$D/claude.argv\"\npwd > \"$D/claude.cwd\"\n\
                  ls -A > \"$D/claude.files\"\nenv > \"$D/claude.env\"\n\
-                 cat > \"$D/claude.stdin\"\n[ -f \"$D/hang\" ] && exec sleep 60\n\
+                 cat > \"$D/claude.stdin\"\ncp \"$D/claude.stdin\" \"$D/claude.$N.stdin\"\n\
+                 [ -f \"$D/hang\" ] && exec sleep 60\n\
+                 if [ -f \"$D/reply.$N\" ]; then cat \"$D/reply.$N\"; exit \"$(cat \"$D/status.$N\")\"; fi\n\
                  cat \"$D/reply\"\nexit \"$(cat \"$D/status\")\"\n",
                 dir.display()
             ),
@@ -222,9 +228,34 @@ fn envelope(answer: &Value) -> Value {
            "structured_output": answer, "total_cost_usd": 0.25})
 }
 
+/// Every call replies `text` and exits with `status`; the call count starts again.
 fn reply(dir: &Path, text: &str, status: i32) {
+    replies(dir, &[]);
     std::fs::write(dir.join("reply"), text).unwrap();
     std::fs::write(dir.join("status"), status.to_string()).unwrap();
+}
+
+/// Call n (from 1) replies `each[n - 1]`; a later call replies as `reply` set. The call count
+/// starts again and earlier per-call replies and stdin records go.
+fn replies(dir: &Path, each: &[(String, i32)]) {
+    for entry in std::fs::read_dir(dir).unwrap() {
+        let name = entry.unwrap().file_name().to_string_lossy().into_owned();
+        let per_call = name.starts_with("reply.")
+            || name.starts_with("status.")
+            || (name.starts_with("claude.") && name.ends_with(".stdin") && name != "claude.stdin");
+        if per_call || name == "calls" {
+            std::fs::remove_file(dir.join(name)).unwrap();
+        }
+    }
+    for (n, (text, status)) in each.iter().enumerate() {
+        std::fs::write(dir.join(format!("reply.{}", n + 1)), text).unwrap();
+        std::fs::write(dir.join(format!("status.{}", n + 1)), status.to_string()).unwrap();
+    }
+}
+
+/// How many times the claude shim ran since the last `reply` or `replies`.
+fn calls(dir: &Path) -> u32 {
+    std::fs::read_to_string(dir.join("calls")).map_or(0, |text| text.trim().parse().unwrap())
 }
 
 /// No look file, no note, and nothing left staged beside them.
@@ -381,14 +412,49 @@ fn sheets_group_shots_by_dark_weight_and_show_each_shot_s_middle_frame() {
             "{row:?}"
         );
         assert_eq!(tile_is_bright(&sheets, row), frame + 2 >= 22, "{row:?}");
+        let twin = if class == "dark" {
+            "dark-1-lifted.png"
+        } else {
+            ""
+        };
+        assert_eq!(row["lifted_sheet"], twin, "{row:?}");
     }
     assert_eq!(
         listing(&sheets),
-        ["bright-1.png", "dark-1.png", "mid-1.png", "sheets.tsv"]
+        [
+            "bright-1.png",
+            "dark-1-lifted.png",
+            "dark-1.png",
+            "mid-1.png",
+            "sheets.tsv"
+        ]
     );
-    for name in ["bright-1.png", "dark-1.png", "mid-1.png"] {
+    for name in [
+        "bright-1.png",
+        "dark-1-lifted.png",
+        "dark-1.png",
+        "mid-1.png",
+    ] {
         assert_eq!(png_size(&sheets.join(name)), SHEET, "{name}");
     }
+    // The lifted twin shows the same dark pictures in the same places, clearly brighter (about 20
+    // of 255 plain, five times the light lifted), still below the bright picture, and labelled.
+    for tile in [1, 2] {
+        let corner = tile_corner(tile);
+        let (plain, _) = region(&sheets.join("dark-1.png"), corner, (TILE.0, 144));
+        let (lifted, _) = region(&sheets.join("dark-1-lifted.png"), corner, (TILE.0, 144));
+        assert!(plain < 40.0, "tile {tile}: plain {plain}");
+        assert!(
+            lifted > 2.0 * plain && lifted < 160.0,
+            "tile {tile}: plain {plain}, lifted {lifted}"
+        );
+        let label_at = (corner.0, corner.1 + 144);
+        let (_, label) = region(&sheets.join("dark-1-lifted.png"), label_at, (TILE.0, 18));
+        assert!(label > 128, "tile {tile}: no label");
+    }
+    // Where the plain sheet has no tile, the twin has none either.
+    let (mean, _) = region(&sheets.join("dark-1-lifted.png"), tile_corner(3), TILE);
+    assert_eq!(mean, 0.0);
     // The empty tiles of a partly filled sheet are black.
     let (mean, _) = region(&sheets.join("mid-1.png"), tile_corner(2), TILE);
     assert_eq!(mean, 0.0);
@@ -425,7 +491,10 @@ fn a_class_with_more_shots_than_its_sheets_is_spread_and_a_partial_sheet_is_full
         .windows(2)
         .all(|pair| pair[1] > pair[0] && pair[1] - pair[0] <= 2));
     assert!(*shots.last().unwrap() >= 28, "{shots:?}");
-    assert_eq!(listing(&dir.join("capped")), ["dark-1.png", "sheets.tsv"]);
+    assert_eq!(
+        listing(&dir.join("capped")),
+        ["dark-1-lifted.png", "dark-1.png", "sheets.tsv"]
+    );
 
     // 25 shots: a full sheet and one with a single tile, both full size.
     let mut scenes = one_frame_scenes(&[2.0; 24]);
@@ -443,7 +512,12 @@ fn a_class_with_more_shots_than_its_sheets_is_spread_and_a_partial_sheet_is_full
         (rows[24]["sheet"].as_str(), rows[24]["tile"].as_str()),
         ("dark-2.png", "1")
     );
-    for name in ["dark-1.png", "dark-2.png"] {
+    for name in [
+        "dark-1.png",
+        "dark-2.png",
+        "dark-1-lifted.png",
+        "dark-2-lifted.png",
+    ] {
         assert_eq!(png_size(&dir.join("partial").join(name)), SHEET, "{name}");
     }
     assert!(!dir.join("claude.argv").exists());
@@ -525,12 +599,25 @@ fn the_answer_becomes_a_look_file_and_a_note_and_claude_sees_only_the_sheets() {
         (&json!("opus"), &json!("low"))
     );
     assert_eq!((&note["sheets"], &note["shots"]), (&json!(3), &json!(9)));
+    assert_eq!(note["lifted_sheets"], 1);
+    // Three alike answers: each is in the note, the spread is 0 and the cost is their sum.
+    assert_eq!(note["answers"].as_array().unwrap().len(), 3);
+    assert_eq!(note["answers"][2]["reasons"], reasons);
+    assert_eq!(note["spread"]["target_100"]["gamma"]["dark"], 0.0);
+    assert_eq!(note["spread"]["dark_weight"]["none_at_nits"], 0.0);
+    assert_eq!(note["cost_usd"], 0.75);
     for text in [note_text.as_str(), std::str::from_utf8(&bytes).unwrap()] {
         assert!(!text.contains("clip") && !text.contains(folder), "{text}");
     }
 
-    // One headless call: print mode, the model and effort, read-only tools, no bypass, and
-    // without the parent session's CLAUDECODE.
+    // Three headless calls with one prompt: print mode, the model and effort, read-only tools, no
+    // bypass, and without the parent session's CLAUDECODE.
+    assert_eq!(calls(dir), 3);
+    let first = std::fs::read_to_string(dir.join("claude.1.stdin")).unwrap();
+    for n in [2, 3] {
+        let stdin = std::fs::read_to_string(dir.join(format!("claude.{n}.stdin"))).unwrap();
+        assert_eq!(stdin, first, "call {n}");
+    }
     let argv = argv(dir);
     assert_eq!(argv[0], "-p");
     assert_eq!(flag(&argv, "--model"), "opus");
@@ -555,18 +642,27 @@ fn the_answer_becomes_a_look_file_and_a_note_and_claude_sees_only_the_sheets() {
     files.sort_unstable();
     assert_eq!(
         files,
-        ["bright-1.png", "dark-1.png", "mid-1.png", "sheets.tsv"]
+        [
+            "bright-1.png",
+            "dark-1-lifted.png",
+            "dark-1.png",
+            "mid-1.png",
+            "sheets.tsv"
+        ]
     );
 
-    // The prompt holds auto, the bounds and the sheets; no placeholder, name or path.
+    // The prompt holds auto, the owner's limits and the sheets with the lifted twin; no
+    // placeholder, name or path.
     let stdin = std::fs::read_to_string(dir.join("claude.stdin")).unwrap();
     for part in [
         "\"full_at_nits\": 6",
         "\"none_at_nits\": 30",
-        "target_100.gamma.dark: 0.06 to 0.3 (auto 0.18)",
-        "dark_weight.none_at_nits: 15 to 60 (auto 30)",
-        "target_600.saturation.dark: -0.04 to 0.12 (auto 0.04)",
+        "target_100.gamma.dark: -0.15 to 0.4 (auto 0.18)",
+        "dark_weight.full_at_nits: 1 to 20 (auto 6)",
+        "dark_weight.none_at_nits: 10 to 100 (auto 30)",
+        "target_600.saturation.dark: -0.15 to 0.25 (auto 0.04)",
         "dark-1.png",
+        "- dark-1-lifted.png: the same tiles as dark-1.png, shadows lifted 5 times.",
         "mid-1.png",
         "bright-1.png",
     ] {
@@ -753,6 +849,107 @@ fn a_failed_call_or_answer_writes_no_look_file() {
     assert_eq!(status_of(&output), 1, "{}", log_of(&output));
     assert!(stderr_of(&output).contains("No look file written: claude is not on PATH"));
     assert_nothing_written(dir, "no claude");
+}
+
+/// An answer with these controls, in look file order, and `answer()`'s reasons with the
+/// dark_weight reason replaced by `tag`.
+fn answer_of(controls: [f64; 10], tag: &str) -> Value {
+    let mut answer = answer();
+    for (pointer, value) in CONTROLS.iter().zip(controls) {
+        *answer.pointer_mut(pointer).unwrap() = json!(value);
+    }
+    answer["reasons"]["dark_weight"] = json!(tag);
+    answer
+}
+
+#[test]
+fn the_look_is_each_control_s_median_of_three_answers() {
+    require_tools!();
+    let temp = tempfile::tempdir().unwrap();
+    let dir = temp.path();
+    let path = one_shot_title(dir);
+    // Ten controls in CONTROLS order; each answer holds the median of some and not of others.
+    let first = [8.0, 36.0, 0.14, 0.24, 0.04, 0.08, 0.02, 0.16, 0.05, 0.02];
+    let second = [4.0, 50.0, 0.30, 0.10, -0.10, 0.20, -0.05, 0.35, 0.10, -0.10];
+    let third = [10.0, 20.0, 0.20, 0.30, 0.0, 0.12, 0.0, 0.20, 0.07, 0.0];
+    let answers = [
+        answer_of(first, "First."),
+        answer_of(second, "Second."),
+        answer_of(third, "Third."),
+    ];
+    let each: Vec<(String, i32)> = answers
+        .iter()
+        .map(|answer| (envelope(answer).to_string(), 0))
+        .collect();
+    replies(dir, &each);
+    let output = advise(dir, &path, &[SOURCE, "--out", LOOK]);
+    assert_eq!(status_of(&output), 0, "{}", log_of(&output));
+    assert_eq!(calls(dir), 3);
+
+    // The middle value of each control, sorted by hand, and the largest less the smallest.
+    let median = [8.0, 36.0, 0.20, 0.24, 0.0, 0.12, 0.0, 0.20, 0.07, 0.0];
+    let spread = [6.0, 30.0, 0.16, 0.20, 0.14, 0.12, 0.07, 0.19, 0.05, 0.12];
+    let look = read_json(&dir.join(LOOK));
+    let note = read_json(&dir.join(NOTE));
+    assert_eq!(look["version"], 1);
+    for (k, pointer) in CONTROLS.iter().enumerate() {
+        assert_eq!(
+            look.pointer(pointer).unwrap().as_f64(),
+            Some(median[k]),
+            "{pointer}"
+        );
+        let got = note["spread"].pointer(pointer).unwrap().as_f64().unwrap();
+        assert!((got - spread[k]).abs() < 1e-9, "{pointer}: spread {got}");
+    }
+    // Each answer is in the note, in order, with its cost.
+    for (k, answer) in answers.iter().enumerate() {
+        let kept = &note["answers"][k];
+        for pointer in CONTROLS {
+            assert_eq!(kept["controls"].pointer(pointer), answer.pointer(pointer));
+        }
+        assert_eq!(kept["reasons"], answer["reasons"]);
+        assert_eq!(kept["cost_usd"], 0.25);
+    }
+    assert_eq!(note["cost_usd"], 0.75);
+    // The reasons are the third answer's: off the medians by 2/19 + 16/90 + 0.06/0.55 of the
+    // bounds' widths, where the first is off by 0.06/0.55 + 0.04/0.55 + 0.02/0.55 + 2 x 0.04/0.40
+    // + 2 x 0.02/0.40 and the second further still.
+    assert_eq!(note["reasons"]["dark_weight"], "Third.");
+    assert_eq!(note["reasons"], answers[2]["reasons"]);
+}
+
+#[test]
+fn a_failed_second_call_or_a_refused_third_answer_writes_no_look_file() {
+    require_tools!();
+    let temp = tempfile::tempdir().unwrap();
+    let dir = temp.path();
+    let path = one_shot_title(dir);
+    let good = envelope(&answer()).to_string();
+    let outside = envelope(&answer_with("/target_100/gamma/dark", json!(0.41))).to_string();
+    let cases = [
+        (
+            vec![(good.clone(), 0), ("boom".to_owned(), 1)],
+            2,
+            "claude exited with status 1: boom (answer 2 of 3)",
+        ),
+        (
+            vec![(good.clone(), 0), (good.clone(), 0), (outside, 0)],
+            3,
+            "the answer's target_100.gamma.dark = 0.41 is outside -0.15 to 0.4 (answer 3 of 3)",
+        ),
+    ];
+    for (each, made, expected) in cases {
+        replies(dir, &each);
+        let output = advise(dir, &path, &[SOURCE, "--out", LOOK]);
+        let log = stderr_of(&output);
+        assert_eq!(status_of(&output), 1, "{expected}: {log}");
+        assert!(
+            log.contains(&format!("No look file written: {expected}.")),
+            "{log}"
+        );
+        assert_eq!(calls(dir), made, "{expected}");
+        assert_nothing_written(dir, expected);
+    }
 }
 
 /// Each control at its bound is taken, and 0.01 past it is refused.

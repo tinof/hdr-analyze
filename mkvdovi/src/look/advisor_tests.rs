@@ -1,6 +1,7 @@
-//! The look advisor's anchor and limits (`scripts/look-advisor/bounds.json`, ROADMAP WS4.4)
-//! against the look file rules: the advisor starts from `auto` and may only write a file that
-//! `file::parse` takes. The widths are the owner's decision of 2026-12-08, written out here.
+//! The look advisor's reference look and limits (`scripts/look-advisor/bounds.json`, ROADMAP
+//! WS4.4, WS4.15) against the look file rules: the advisor is shown `auto` and may only write a
+//! file that `file::parse` takes. The limits are the owner's safety net of 2026-12-10, written out
+//! here.
 
 use std::collections::BTreeSet;
 use std::path::Path;
@@ -63,13 +64,13 @@ fn limits(bounds: &Value, control: &str) -> (f64, f64) {
     )
 }
 
-/// What the owner allowed around `auto`: a width on each side, or fixed limits.
-fn allowed(control: &str) -> Result<f64, (f64, f64)> {
+/// The limits the owner set for a control (2026-12-10), the same on both targets.
+fn allowed(control: &str) -> (f64, f64) {
     match control {
-        "dark_weight.full_at_nits" => Err((2.0, 15.0)),
-        "dark_weight.none_at_nits" => Err((15.0, 60.0)),
-        gamma if gamma.contains(".gamma.") => Ok(0.12),
-        _ => Ok(0.08),
+        "dark_weight.full_at_nits" => (1.0, 20.0),
+        "dark_weight.none_at_nits" => (10.0, 100.0),
+        gamma if gamma.contains(".gamma.") => (-0.15, 0.40),
+        _ => (-0.15, 0.25),
     }
 }
 
@@ -81,7 +82,7 @@ fn the_advisor_anchor_is_the_built_in_look() {
 }
 
 #[test]
-fn the_advisor_bounds_are_the_owner_s_widths_around_auto() {
+fn the_advisor_bounds_are_the_owner_s_safety_net() {
     let bounds = bounds_file();
     let mut found = Vec::new();
     leaves(&bounds["bounds"], "", &mut found);
@@ -96,19 +97,13 @@ fn the_advisor_bounds_are_the_owner_s_widths_around_auto() {
         let auto = at(&bounds["auto"], control).as_f64().unwrap();
         let (min, max) = limits(&bounds, control);
         assert!(min <= auto && auto <= max, "{control}: {min} {auto} {max}");
-        match allowed(control) {
-            Ok(width) => {
-                assert!((auto - min - width).abs() < 1e-9, "{control} min {min}");
-                assert!((max - auto - width).abs() < 1e-9, "{control} max {max}");
-            }
-            Err(fixed) => assert_eq!((min, max), fixed, "{control}"),
-        }
+        assert_eq!((min, max), allowed(control), "{control}");
     }
 }
 
 /// Every corner of the bounds box (each control at its min or its max) is a look file mkvdovi
-/// reads, except where `full_at_nits` meets `none_at_nits` (both 15), which `file::parse` refuses
-/// and the advisor refuses too.
+/// reads, except where `full_at_nits` is at its maximum (20) and `none_at_nits` at its minimum
+/// (10), which `file::parse` refuses and the advisor refuses too.
 #[test]
 fn every_corner_of_the_advisor_bounds_is_a_look_file_mkvdovi_reads() {
     let bounds = bounds_file();
@@ -138,7 +133,7 @@ fn every_corner_of_the_advisor_bounds_is_a_look_file_mkvdovi_reads() {
             refused += 1;
         }
     }
-    // full_at 15 with none_at 15 is a quarter of the corners.
+    // full_at 20 with none_at 10 is a quarter of the corners.
     assert_eq!((accepted, refused), (768, 256));
 
     // A gamma far outside the bounds gives no code: the check above can fail.
