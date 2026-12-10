@@ -318,12 +318,8 @@ default peak estimator, whose plan states what HLG and downscaled runs get.
 - **Scope (owner, 2026-11-04):** opt-in for the few titles that look dull; off by default. No
   in-player variant: curves from the RPU's own L1/L3 missed the histogram curves by 15 to 42
   codes, because web RPUs often sit on the L1 floors without L3.
-- **Prototype input:** per-shot 1024-code Y histograms of every uncropped frame scaled to 1080p,
-  and a P8.1 source RPU whose reshaping is the identity on every frame (it refuses any other).
-  Its thresholds and measurements hold for that input only.
 - **Gate:** the C9 shows that the display applies 8.1 reshaping (chroma-offset canary turned the
   picture green, 2026-11-04: met). Then P14.1 and P14.2.
-- **Decided 2026-12-03 (owner):** P14 is its own priority, 10: after research, before FEL.
 - [P14.1][corpus] `mkvdovi --dynamic-contrast <off|low|medium|high>` (strength 0.35 / 0.6 / 0.85,
   default off) and its curve planner, a Rust port of the prototype without I/O: from per-shot
   luma histograms to each shot's reshaping and curve-mapped L1/L3. The planner ports the anchors
@@ -388,9 +384,6 @@ default peak estimator, whose plan states what HLG and downscaled runs get.
 - [P16.7][desk] Split the versions as `docs/RELEASING.md` "Library crates" states
   (`Cargo.toml`s, `scripts/ci/release-version-check.sh`, `CLAUDE.md`). Gate: the version check
   passes with both lines and fails on a mismatch in either (test).
-- **Decided 2026-12-03 (owner):** priority 13 stays last; the Focus pulls a step forward when
-  the fork asks.
-- **Decided 2026-11-17 (owner):** P16.8's gate is the one in its step line.
 - [P16.8][owner] Publish the library crates on crates.io (conditions in `docs/RELEASING.md`).
   Gate: the three conditions of `docs/RELEASING.md` "Library crates" hold (the C ABI exists; the
   NuvioTV fork took one library bump without an API break; the `hdr10plus` pin no longer blocks a
@@ -484,10 +477,10 @@ The detailed gap table and validation method live in
 ### WS4: generated L3 and trims (the look)
 
 - **Status:** Open; Focus. WS4.1–WS4.4, WS4.8 and WS4.9 are in ([log](docs/ROADMAP_LOG.md));
-  open: CPU cost, review, Tier 2, a failed look step, HLG.
-- **Gate:** met for the default on one title and one display (owner); WS4.5 widens it.
-- [WS4.5][owner][reassess] Weekly review of the conversion records and a second title's A/B.
-  Gate: the owner's verdict, in the log.
+  open: CPU cost, review, Tier 2, a failed look step, HLG, the colourist.
+- **Gate:** met for the default on one title and one display (owner); WS4.16 widens it.
+- [WS4.5][owner][reassess] Weekly review of the conversion records and advised looks; refit
+  `auto` when they agree. Gate: the owner's verdict, in the log.
 - [WS4.7][desk] Add `mkvdovi/src/look/**` to Tier 2 paths and `highRisk`. Gate: `panel-trigger`.
 - [WS4.6][gpu] Cut the CPU cost of the light level (WS4.2: analysis 23% slower). Gate: CPU
   fps within 5% of 0f170cc; parity; WS4.3's APL check holds. Before the next release.
@@ -497,9 +490,17 @@ The detailed gap table and validation method live in
 - [WS4.11][desk][reassess] Pulse files: does the C9 apply L3 and L8 in a Profile 8.4 RPU?
   Gate: the owner's viewing report.
 - [WS4.12][gpu] Sidecar light levels for HLG. Gate: `scripts/cuda-parity.sh`. Needs: WS4.11.
-- [WS4.13][desk][reassess] `--look` for generated 8.4 RPUs, off by default; a blinded A/B on one
-  HLG title decides the default. Gate: the owner's verdict. Needs: WS4.12.
+- [WS4.13][desk][reassess] `--look` for generated 8.4 RPUs, off by default; a blinded A/B on an
+  HLG title decides. Gate: the owner's verdict. Needs: WS4.12.
 - [WS4.14][desk] The look advisor reads HLG titles. Gate: tests red on the parent. Needs: WS4.13.
+- [WS4.15][desk] The advisor as the title's colourist: its own brief, wide limits, a shadow view
+  of the dark sheets, the median of three answers. Gate: on three unlike titles, every pair of
+  titles differs more than two runs of one title.
+- [WS4.16][desk][reassess] Blinded A/B on a title unlike the first: `off`, `auto`, the advised
+  look. Gate: the owner's verdict. Needs: WS4.15.
+- [WS4.17][desk] The owner's verdicts reach the advisor's prompt. Gate: tests red on the parent.
+- [WS4.18][desk] Look file version 2: a look per sequence of shots, in `mkvdovi` and the advisor.
+  Gate: tests red on the parent; a version 1 file gives the same RPU. Needs: WS4.16.
 
 ### WS5: CM metadata XML export
 
@@ -738,8 +739,6 @@ The detailed gap table and validation method live in
 - **Status:** Done. E12.1 (PR #86), E12.2 (PR #136) and E12.3 (PR #165) are in
   [the log](docs/ROADMAP_LOG.md); no step is open. Kept because `release.yml` and
   `scripts/gen-kernels-ptx.sh` cite ROADMAP E12 for the CUDA release build.
-- **Decided 2026-11-18 (owner):** E12.2's sidecar v7 changed no field, so it does not restart the
-  1.0.0 "unchanged for one minor cycle" clock (Release plan).
 - **Plan:** build Linux x64 and Windows x64 with the feature (no toolkit needed at build time;
   macOS already returns an error from `load_cuda_libraries`), smoke-test `--version` for `+cuda`
   and a clean CPU fallback without libcuda. Windows `--features cuda` passed the owner's
@@ -796,8 +795,6 @@ The detailed gap table and validation method live in
   phase. Gate: the mkvdovi gate.
 - [E13.18][desk][batch] Split `tools/fit_hlg_composer/src/siting.rs` (803 lines, limit 800) as a
   pure move. Gate: `tool:fit_hlg_composer`, and a diff that shows only moved blocks.
-- **Decided 2026-11-17 (owner):** E13.19 splits now. The local `feat/dev-corpus` branch changes no
-  file under `tools/l1_diff`; `main` is merged into it after the move.
 - [E13.19][desk][batch] Split `tools/l1_diff/src/main.rs` (948 lines, limit 800) as a pure move with the
   CLI unchanged. Gate: `tool:l1_diff` and the L1
   regression gate without `--update`, and a diff that shows only moved blocks.
