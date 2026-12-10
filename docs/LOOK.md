@@ -206,14 +206,23 @@ look-advisor.py INPUT.mkv --sheets-only --sheets-dir DIR
   `<input stem>_measurements.bin.l1.json` beside the input, where `mkvdovi` leaves it.
 - It renders each shot's middle frame into labelled contact sheets, grouped into dark, mid and
   bright by the dark weight `w` that `mkvdovi` computes. `--max-sheets` caps the sheets per group.
-- One headless `claude -p` call (default Opus at effort `low`, budget USD 2, 600 s) may only read
-  the sheets. It answers the controls of a version 1 look file as JSON, with a reason for each.
-- The script checks the answer against `scripts/look-advisor/bounds.json` and writes the look
-  file itself. Beside it goes `<out stem>.advice.json`: the model, the sheet count, the reasons and
-  the look's name in the record (`file:` and 12 hex digits of the file's SHA-256).
+- Each dark sheet gets a lifted twin, `dark-N-lifted.png`: the same tiles, with light below 30
+  nits shown five times brighter. `sheets.tsv` names it in its `lifted_sheet` column.
+- The prompt asks for the title's own look. It shows `auto` as one dark, vivid episode's look,
+  not as a starting point.
+- Three headless `claude -p` calls run one after the other (default Opus at effort `low`).
+  `--timeout` (600 s) and `--max-budget-usd` (USD 2) apply to each call. Each call may only read
+  the sheets and answers the controls of a version 1 look file as JSON, with a reason for each.
+- The script checks each answer against `scripts/look-advisor/bounds.json` and writes each
+  control's median as the look file. Beside it goes `<out stem>.advice.json`: the model, the
+  sheet count, `lifted_sheets`, the reasons of the answer closest to the medians, `spread` per
+  control, `answers` (each with its controls, reasons and `cost_usd`), and the look's name in the
+  record (`file:` and 12 hex digits of the file's SHA-256). Its `cost_usd` is the sum of the
+  three, or null when one is missing.
 - Neither file, the prompt nor the sheets name a file, title or path.
-- Exit status 0: the file is written. Exit 1: a sheet, Claude or the answer failed, or `claude`
-  is not on `PATH`, and no file is written. Exit 2: refused before any work (arguments, input,
+- Exit status 0: the file is written. Exit 1: a sheet, a Claude call or an answer failed, or
+  `claude` is not on `PATH`, and no file is written. The message names the answer ("answer N of
+  3"). Exit 2: refused before any work (arguments, input,
   sidecar, `ffmpeg` or `ffprobe`). Without a file,
   `mkvdovi` converts with `--look auto`; an unusable file warns and uses `auto` too.
 - The script keeps copies of `mkvdovi`'s sidecar version, look file version, `APL_FLOOR_NITS` and
@@ -222,11 +231,12 @@ look-advisor.py INPUT.mkv --sheets-only --sheets-dir DIR
 
 ### Decisions for WS4.4 (owner, 2026-12-08)
 
-- Each gamma stays within `auto` ± 0.12 and each saturation within `auto` ± 0.08.
+- Each gamma stays within `auto` ± 0.12 and each saturation within `auto` ± 0.08. Replaced by
+  the safety net of 2026-12-10 (WS4.15).
 - `full_at_nits` lies within 2..15 and `none_at_nits` within 15..60, with `full_at_nits` below
-  `none_at_nits`.
+  `none_at_nits`. Replaced by the same safety net; `full_at_nits` stays below `none_at_nits`.
 - An answer outside the bounds is refused, not clamped.
-- One `claude` call per run, with no retry.
+- One `claude` call per run, with no retry. WS4.15 makes it three calls; retries are WS4.10's.
 
 ### Models and effort levels (2026-12-10)
 
@@ -293,7 +303,7 @@ Agent, the order for HLG:
 
 The sizes of `auto` are one colourist's choices from one title's contact sheets. Every other
 film or series gets the same sizes; only the L3 and each shot's dark weight follow the title.
-Nothing below is built. Until WS4.15 lands, the advisor keeps the limits of WS4.4.
+WS4.15 is built and its gate is open; WS4.16 to WS4.18 are not built.
 
 Owner:
 
@@ -315,10 +325,11 @@ Agent (routine; owner may override), the plan per step:
   `mkvdovi/src/look/advisor_tests.rs` changes with it. The dark sheets get a second rendering
   with the shadows lifted, labelled as such: today a dark tile is almost black, so the model
   cannot tell a face in shadow from no face. The script asks three times and writes each
-  control's median, with the spread in `<out stem>.advice.json`. Gate: on the A/B title and two
-  titles unlike it and unlike each other, every pair of titles has medians further apart than
-  any two medians of one title. The model test above is the baseline: single answers 37 to 62
-  codes apart.
+  control's median, with the spread in `<out stem>.advice.json`. Gate: on three unlike titles,
+  the trims of each title's own shots differ more between titles than two runs of one title.
+  The model test above is the baseline: single answers 37 to 62 codes apart. Result (2026-12-10,
+  `docs/ROADMAP_LOG.md`): not met; runs of one title lie 19 to 69 codes apart, title pairs
+  from 20.
 - **WS4.16, the viewing test.** One HDR10 title unlike the first, bright or muted, which the
   owner supplies. Three scenes in three versions that share one video stream: `--look off`,
   `auto` and the advised look, in scrambled order. It widens WS4's own gate (`auto` on a second
@@ -349,8 +360,8 @@ Agent (routine; owner may override), the plan per step:
 - The fit rests on a dark title with two shots above 1400 codes; above the crossing the mean is
   kept. HDR10+ hybrid input takes the same rule. HLG (Profile 8.4) has no look yet (WS4.11 to
   WS4.14).
-- The advisor's answers on one title vary between runs by as much as they differ from `auto`
-  (above), and no viewing test has compared an advised look with `auto`.
+- Two advisor runs on one title differ by 19 to 69 trim codes, and two titles by as little as
+  20 (WS4.15 gate run). No viewing test has compared an advised look with `auto`.
 - A CM v2.9 display reads only L2 and so gets the saturation, not the gamma lift. Dolby's own
   L8-to-L2 conversion of the luminance trims is not public.
 - The C9 ignored the 1000-nit L8, so no 1000-nit trim is written.

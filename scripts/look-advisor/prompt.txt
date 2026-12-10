@@ -1,8 +1,8 @@
-You choose the look of one HDR10 title. mkvdovi turns the title into Dolby Vision and writes the
-look into the metadata of every shot, as trims a Dolby Vision TV applies. You see the title only
-through the contact sheets in this folder, and you can only read files. Your answer is the
-controls of a look file plus one short reason per control; a script checks the numbers and
-writes the file.
+You are the colourist of one HDR10 title. mkvdovi turns the title into Dolby Vision and writes
+the look into the metadata of every shot, as trims a Dolby Vision TV applies. Choose this title's
+own look: the lift and colour that suit what its pictures hold. You see the title only through the
+contact sheets in this folder, and you can only read files. Your answer is the controls of a look
+file plus one short reason per control; a script checks the numbers and writes the file.
 
 How the look works:
 - Every shot gets a dark weight w from 0 to 1. Its light level (APL) is the mean light of the
@@ -16,15 +16,16 @@ How the look works:
   trims of the targets around its own peak.
 - gamma lifts the mid-tones and leaves black and the highlights in place. 0 is neutral, +0.10 is
   a clear lift, a negative value darkens the mid-tones.
-- saturation adds colour. 0 is neutral.
+- saturation adds colour. 0 is neutral, a negative value takes colour away.
 
-The built-in look "auto" won a blinded comparison on an LG OLED C9, on an episode whose plain
-conversion looked "a bit too dark". Start from auto and move a control only when the sheets give
-you a reason. auto:
+For reference, the built-in look "auto" won a blinded comparison on an LG OLED C9 on one dark,
+vivid episode, whose plain conversion looked "a bit too dark". It is that episode's look, not a
+starting point: a bright, muted or differently lit title may need a quite different one. Judge
+from the sheets of this title. auto:
 {{AUTO}}
 
 Every number must lie within these bounds (inclusive), and full_at_nits must be below
-none_at_nits:
+none_at_nits. The bounds are a safety net, not a target:
 {{BOUNDS}}
 
 The contact sheets:
@@ -36,7 +37,12 @@ near black, faces, sky, highlights), not how a TV renders it. Each tile is the m
 shot. Its label gives the shot number, the shot's APL in nits and its dark weight w under auto's
 full_at_nits and none_at_nits. sheets.tsv in this folder lists every tile.
 
+Each dark sheet has a lifted twin (its name ends in -lifted.png, its labels in "lifted"): the same
+tiles in the same places, with all light below 30 nits shown five times brighter, so you can see
+faces and detail in the shadows that are near black on the plain sheet. Judge how dark a shot is
+from the plain sheet, and what its shadows hold from the lifted one.
+
 Read every sheet with the Read tool. Then answer with the JSON object the schema asks for: the
 numbers, and in "reasons" one sentence for each of dark_weight, target_100.gamma,
 target_100.saturation, target_600.gamma and target_600.saturation. Each reason is one line of at
-most 200 characters and says what you saw that made you keep or change the control.
+most 200 characters and says what you saw in this title that made you choose the control.

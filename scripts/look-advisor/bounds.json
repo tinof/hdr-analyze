@@ -1,5 +1,5 @@
 {
-  "note": "The look advisor's anchor and limits (ROADMAP WS4.4). auto is mkvdovi's built-in look as a version 1 look file. Owner decision 2026-12-08: each gamma within auto +- 0.12, each saturation within auto +- 0.08, full_at_nits 2 to 15, none_at_nits 15 to 60, and full_at_nits below none_at_nits. look-advisor.py puts both into the prompt and refuses an answer outside them; mkvdovi/src/look/advisor_tests.rs checks that auto is LookParams::AUTO and that every corner whose full_at_nits is below none_at_nits is a look file mkvdovi reads (corners with both at 15 are refused).",
+  "note": "The look advisor's reference look and limits (ROADMAP WS4.15). auto is mkvdovi's built-in look as a version 1 look file: the look that won on one dark, vivid episode, shown to the advisor as a reference, not as a starting point. Owner decision 2026-12-10: the limits are a safety net, the same on both targets: each gamma -0.15 to +0.40, each saturation -0.15 to +0.25, full_at_nits 1 to 20, none_at_nits 10 to 100, and full_at_nits below none_at_nits. They replace WS4.4's auto +- 0.12 and +- 0.08. look-advisor.py puts both into the prompt and refuses an answer outside them; mkvdovi/src/look/advisor_tests.rs checks that auto is LookParams::AUTO, that the limits are these, and that every corner whose full_at_nits is below none_at_nits is a look file mkvdovi reads (corners with full_at_nits 20 and none_at_nits 10 are refused).",
   "auto": {
     "version": 1,
     "dark_weight": {"full_at_nits": 6, "none_at_nits": 30},
@@ -14,27 +14,27 @@
   },
   "bounds": {
     "dark_weight": {
-      "full_at_nits": {"min": 2, "max": 15},
-      "none_at_nits": {"min": 15, "max": 60}
+      "full_at_nits": {"min": 1, "max": 20},
+      "none_at_nits": {"min": 10, "max": 100}
     },
     "target_100": {
       "gamma": {
-        "bright": {"min": -0.02, "max": 0.22},
-        "dark": {"min": 0.06, "max": 0.30}
+        "bright": {"min": -0.15, "max": 0.40},
+        "dark": {"min": -0.15, "max": 0.40}
       },
       "saturation": {
-        "bright": {"min": -0.02, "max": 0.14},
-        "dark": {"min": -0.02, "max": 0.14}
+        "bright": {"min": -0.15, "max": 0.25},
+        "dark": {"min": -0.15, "max": 0.25}
       }
     },
     "target_600": {
       "gamma": {
-        "bright": {"min": -0.12, "max": 0.12},
-        "dark": {"min": -0.02, "max": 0.22}
+        "bright": {"min": -0.15, "max": 0.40},
+        "dark": {"min": -0.15, "max": 0.40}
       },
       "saturation": {
-        "bright": {"min": -0.02, "max": 0.14},
-        "dark": {"min": -0.04, "max": 0.12}
+        "bright": {"min": -0.15, "max": 0.25},
+        "dark": {"min": -0.15, "max": 0.25}
       }
     }
   }

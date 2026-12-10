@@ -6,6 +6,23 @@ detail that used to sit inside the roadmap items. `ROADMAP.md` keeps the open wo
 
 ## Progress log
 
+### 2026-12-10: WS4.15 the colourist advisor built, gate not met (no step closed)
+
+- **Built:** the colourist brief (`auto` shown as one dark episode's look, not a starting point),
+  the owner's limits in `scripts/look-advisor/bounds.json`, a lifted twin of each dark sheet
+  (light below 30 nits five times brighter), and the median of three answers with every answer
+  and the spread in the note. A failed call or a refused answer of the three writes no look file.
+- **Gate run** (Opus at `low`, two advisor runs of three answers per title, USD 0.81 in total):
+  Mrs Davis (955 shots), a bright dusty desert cut (28 shots) and a vivid animation cut (21
+  shots) from the development corpus. Distance = the largest trim-code difference. Two runs of
+  one title differ by 19 to 69 codes; title pairs by 41 to 104 (Mrs Davis and desert), 61 to 104
+  (Mrs Davis and animation), 20 to 66 (desert and animation). Not met. Measured on the trims each
+  title's own shots get, the same: runs 19 to 69, pairs from 20. Both bright cuts got a small
+  lift and near-neutral saturation, with reasons that name each title's palette.
+- **Owner (2026-12-10):** merge the code, keep WS4.15 open, and restate its gate on the trims of
+  each title's own shots (the old measure also counted dark controls that act on no shot of a
+  bright title). WS4.16 stays blocked on WS4.15.
+
 ### 2026-12-10: WS4 the advisor as the per-title colourist (no step closed)
 
 - **Owner (2026-12-10):** the look advisor works as the colourist of each title; `auto` holds one
