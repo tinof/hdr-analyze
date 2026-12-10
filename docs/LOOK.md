@@ -316,8 +316,9 @@ Agent (routine; owner may override), the plan per step:
   with the shadows lifted, labelled as such: today a dark tile is almost black, so the model
   cannot tell a face in shadow from no face. The script asks three times and writes each
   control's median, with the spread in `<out stem>.advice.json`. Gate: on the A/B title and two
-  titles unlike it, two titles' medians lie further apart than two medians of one title. The
-  model test above is the baseline: single answers 37 to 62 codes apart.
+  titles unlike it and unlike each other, every pair of titles has medians further apart than
+  any two medians of one title. The model test above is the baseline: single answers 37 to 62
+  codes apart.
 - **WS4.16, the viewing test.** One HDR10 title unlike the first, bright or muted, which the
   owner supplies. Three scenes in three versions that share one video stream: `--look off`,
   `auto` and the advised look, in scrambled order. It widens WS4's own gate (`auto` on a second

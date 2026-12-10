@@ -494,8 +494,8 @@ The detailed gap table and validation method live in
   HLG title decides. Gate: the owner's verdict. Needs: WS4.12.
 - [WS4.14][desk] The look advisor reads HLG titles. Gate: tests red on the parent. Needs: WS4.13.
 - [WS4.15][desk] The advisor as the title's colourist: its own brief, wide limits, a shadow view
-  of the dark sheets, the median of three answers. Gate: on three unlike titles, answers differ
-  more between titles than between runs.
+  of the dark sheets, the median of three answers. Gate: on three unlike titles, every pair of
+  titles differs more than two runs of one title.
 - [WS4.16][desk][reassess] Blinded A/B on a title unlike the first: `off`, `auto`, the advised
   look. Gate: the owner's verdict. Needs: WS4.15.
 - [WS4.17][desk] The owner's verdicts reach the advisor's prompt. Gate: tests red on the parent.
