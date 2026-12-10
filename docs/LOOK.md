@@ -289,9 +289,55 @@ Agent, the order for HLG:
   look's sizes come from PQ titles, so a blinded A/B on an HLG title decides the default.
 - Last the advisor (WS4.14), which refuses an HLG sidecar today.
 
+## Decisions for WS4.15 to WS4.18 (2026-12-10)
+
+The sizes of `auto` are one colourist's choices from one title's contact sheets. Every other
+film or series gets the same sizes; only the L3 and each shot's dark weight follow the title.
+Nothing below is built. Until WS4.15 lands, the advisor keeps the limits of WS4.4.
+
+Owner:
+
+- The look advisor works as the colourist of each title. `auto` is one title's look, not the
+  reference every other look starts from.
+- The advisor's limits become a safety net: each gamma from -0.15 to +0.40 and each saturation
+  from -0.15 to +0.25, on both targets; `full_at_nits` from 1 to 20 and `none_at_nits` from 10
+  to 100. This replaces `auto` ± 0.12 and ± 0.08 (WS4.4).
+- Four tuning steps go on the roadmap: the median of several answers, a viewing test of an
+  advised look against `auto`, a readable view of the dark sheets, and the owner's verdicts in
+  the prompt.
+- A look per sequence of shots goes on the roadmap too, built only after the viewing test.
+
+Agent (routine; owner may override), the plan per step:
+
+- **WS4.15, the colourist's brief.** The prompt asks for this title's own look and shows `auto`
+  as the look that won on one dark, vivid episode. `bounds.json` takes the limits above; every
+  corner with `full_at_nits` below `none_at_nits` stays a look file `mkvdovi` reads, and
+  `mkvdovi/src/look/advisor_tests.rs` changes with it. The dark sheets get a second rendering
+  with the shadows lifted, labelled as such: today a dark tile is almost black, so the model
+  cannot tell a face in shadow from no face. The script asks three times and writes each
+  control's median, with the spread in `<out stem>.advice.json`. Gate: on the A/B title and two
+  titles unlike it, two titles' medians lie further apart than two medians of one title. The
+  model test above is the baseline: single answers 37 to 62 codes apart.
+- **WS4.16, the viewing test.** One HDR10 title unlike the first, bright or muted, which the
+  owner supplies. Three scenes in three versions that share one video stream: `--look off`,
+  `auto` and the advised look, in scrambled order. It widens WS4's own gate (`auto` on a second
+  title). The verdict decides whether the one command of WS4.10 becomes the documented way to
+  convert HDR10, and whether WS4.18 starts.
+- **WS4.17, the verdicts.** A small file beside the advisor holds each viewing test: the kind of
+  title, the versions' controls, which one won and the owner's words. The prompt quotes it. A
+  missing file changes nothing, and it names no file or path.
+- **WS4.18, a look per sequence.** Look file version 2 adds a list of shot ranges, each with
+  version 1's controls; shots outside every range take the title's look. `mkvdovi` reads both
+  versions. Controls blend across a range boundary inside one scene, so a cut does not jump.
+  It changes `mkvdovi/src/look/`, the record and `--verify`; the manifest already carries
+  per-shot trims.
+- **WS4.5** now also reviews the advised looks: when the looks the owner approved agree on a
+  control, `auto` is refit from them.
+
 ## Limits and open questions
 
-- One title, one viewer, one display, three scenes. WS4.5 adds titles.
+- One title, one viewer, one display, three scenes. WS4.16 adds a title.
+- `auto`'s sizes come from that one title (WS4.15 to WS4.18 are the remedy).
 - Nothing previews L8 before a device plays it; the sizes above were chosen from contact sheets.
 - The APL in code is the middle frame's light level from sidecar v9 (PQ only), not the scene mean.
   On the A/B title `mkvdovi --look auto` reproduces the viewed plan's L1 and L3 on all 955 shots,

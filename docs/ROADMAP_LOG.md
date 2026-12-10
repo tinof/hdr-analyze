@@ -6,6 +6,43 @@ detail that used to sit inside the roadmap items. `ROADMAP.md` keeps the open wo
 
 ## Progress log
 
+### 2026-12-10: WS4 the advisor as the per-title colourist (no step closed)
+
+- **Owner (2026-12-10):** the look advisor works as the colourist of each title; `auto` holds one
+  title's sizes and is not the reference. The advisor's limits become a safety net (gamma -0.15
+  to +0.40, saturation -0.15 to +0.25, `full_at_nits` 1 to 20, `none_at_nits` 10 to 100), in
+  place of `auto` ± 0.12 and ± 0.08. All four tuning ideas go on the roadmap, and a look per
+  sequence of shots after the viewing test.
+- **New steps:** WS4.15 (the colourist's brief, the limits, a shadow view of the dark sheets, the
+  median of three answers), WS4.16 (blinded A/B of `off`, `auto` and the advised look on a second
+  title), WS4.17 (the owner's verdicts in the prompt), WS4.18 (look file version 2, a look per
+  sequence). WS4.5 loses its second-title A/B to WS4.16 and gains the review of advised looks.
+  The plan is in [`docs/LOOK.md`](LOOK.md) "Decisions for WS4.15 to WS4.18".
+- **Moved out of `ROADMAP.md` for its byte budget**, verbatim:
+
+From P14 (per-shot dynamic contrast):
+
+- **Decided 2026-12-03 (owner):** P14 is its own priority, 10: after research, before FEL.
+- **Prototype input:** per-shot 1024-code Y histograms of every uncropped frame scaled to 1080p,
+  and a P8.1 source RPU whose reshaping is the identity on every frame (it refuses any other).
+  Its thresholds and measurements hold for that input only.
+
+From P16 (library and player integration):
+
+- **Decided 2026-12-03 (owner):** priority 13 stays last; the Focus pulls a step forward when
+  the fork asks.
+- **Decided 2026-11-17 (owner):** P16.8's gate is the one in its step line.
+
+From E12 (CUDA release binaries):
+
+- **Decided 2026-11-18 (owner):** E12.2's sidecar v7 changed no field, so it does not restart the
+  1.0.0 "unchanged for one minor cycle" clock (Release plan).
+
+From E13 (module size refactor):
+
+- **Decided 2026-11-17 (owner):** E13.19 splits now. The local `feat/dev-corpus` branch changes no
+  file under `tools/l1_diff`; `main` is merged into it after the move.
+
 ### 2026-12-10: WS4 look failure handling, HLG steps and an advisor model test (no step closed)
 
 - **Owner (2026-12-10):** a failed look step must not pass silently; the user is told and can fix
