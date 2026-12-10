@@ -69,6 +69,7 @@ so the queue sorts it last and P6.4, P12.2 and WS1.6 are passed over.
 measurements, so WS4.6's CPU cost now hits every default conversion on a CPU-only host.
 **Reassess:** owner-decision (WS4.8, PR #186): manifests now carry the look by default, so
 `mkvdovi manifest` also needs sidecar v9 light; the fork and add-on steps follow.
+**Reassess:** owner-decision (WS4.15, PR #192): gate not met, step kept open; WS4.16 waits.
 
 ### Waiting for the owner
 
@@ -496,6 +497,7 @@ The detailed gap table and validation method live in
 - [WS4.15][desk] The advisor as the title's colourist: its own brief, wide limits, a shadow view
   of the dark sheets, the median of three answers. Gate: on three unlike titles, the trims of
   each title's own shots differ more between titles than two runs of one title.
+  Landed: PR #192; gate pending.
 - [WS4.16][desk][reassess] Blinded A/B on a title unlike the first: `off`, `auto`, the advised
   look. Gate: the owner's verdict. Needs: WS4.15.
 - [WS4.17][desk] The owner's verdicts reach the advisor's prompt. Gate: tests red on the parent.
