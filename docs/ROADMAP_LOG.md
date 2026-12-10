@@ -6,6 +6,23 @@ detail that used to sit inside the roadmap items. `ROADMAP.md` keeps the open wo
 
 ## Progress log
 
+### 2026-12-10: WS4 look failure handling, HLG steps and an advisor model test (no step closed)
+
+- **Owner (2026-12-10):** a failed look step must not pass silently; the user is told and can fix
+  it before the conversion goes on. HLG gets the look workflow. Steps WS4.10 (failure handling) and
+  WS4.11 to WS4.14 (HLG: pulse test, light level, `--look` for 8.4 with an A/B, advisor) are open.
+  The agent builds the pulse and A/B files and the owner views them. The plan is in
+  [`docs/LOOK.md`](LOOK.md) "Decisions for WS4.10 to WS4.14".
+- **Advisor model test:** Opus and Fable at low, medium, high and xhigh, twice each, on the A/B
+  title's sheets. All 16 answers were valid and near `auto` (at most 62 trim codes away); two runs
+  of one row differ as much as two rows do, so the test ranks no model. Cost per run USD 0.20
+  (Opus low) to 0.88 (Fable xhigh), USD 7.11 in total. The default stays Opus at `low`; table in
+  `docs/LOOK.md` "Models and effort levels". Evidence outside the repo, in the owner's work
+  directory.
+- **Moved out of `ROADMAP.md` for its byte budget:** WS4's two "Decided" bullets (2026-12-08,
+  2026-12-09). They are in `docs/LOOK.md` ("Decisions for WS4.8", "Decisions for WS4.10 to
+  WS4.14"). WS4.5 lost its `Needs: WS4.3`, a closed step.
+
 ### 2026-12-09: WS4.9 Look manifests from CM v2.9 Dolby Vision files (PR #189)
 
 Step text:

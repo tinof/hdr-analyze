@@ -483,19 +483,23 @@ The detailed gap table and validation method live in
 
 ### WS4: generated L3 and trims (the look)
 
-- **Status:** Open; Focus. Trims, light level, `mkvdovi --look`, the look in the manifest, the
-  look advisor and manifests from CM v2.9 Dolby Vision files (WS4.1–WS4.4, WS4.8, WS4.9) are in
-  ([log](docs/ROADMAP_LOG.md)); open: CPU cost, review, Tier 2.
+- **Status:** Open; Focus. WS4.1–WS4.4, WS4.8 and WS4.9 are in ([log](docs/ROADMAP_LOG.md));
+  open: CPU cost, review, Tier 2, a failed look step, HLG.
 - **Gate:** met for the default on one title and one display (owner); WS4.5 widens it.
 - [WS4.5][owner][reassess] Weekly review of the conversion records and a second title's A/B.
-  Gate: the owner's verdict, in the log. Needs: WS4.3.
+  Gate: the owner's verdict, in the log.
 - [WS4.7][desk] Add `mkvdovi/src/look/**` to Tier 2 paths and `highRisk`. Gate: `panel-trigger`.
 - [WS4.6][gpu] Cut the CPU cost of the light level (WS4.2: analysis 23% slower). Gate: CPU
   fps within 5% of 0f170cc; parity; WS4.3's APL check holds. Before the next release.
-- **Decided 2026-12-09 (owner):** CM v2.9 Dolby Vision titles (Profile 8.1 and 7) get the look in
-  the player; the colorist's L1 stays and L3 adds only the look's mid-tone lift.
-- **Decided 2026-12-08 (owner):** a pre-v9 sidecar re-analyses only when a run needs the light;
-  the manifest gets the look (reverses WS4.3), old manifests stay, the fork gets an off switch.
+- [WS4.10][desk] A failed look step stops and says why: `--look FILE` refuses an unusable file,
+  the advisor retries, and one command runs analysis, advisor and conversion and asks on a
+  failure. Gate: tests red on the parent.
+- [WS4.11][desk][reassess] Pulse files: does the C9 apply L3 and L8 in a Profile 8.4 RPU?
+  Gate: the owner's viewing report.
+- [WS4.12][gpu] Sidecar light levels for HLG. Gate: `scripts/cuda-parity.sh`. Needs: WS4.11.
+- [WS4.13][desk][reassess] `--look` for generated 8.4 RPUs, off by default; a blinded A/B on one
+  HLG title decides the default. Gate: the owner's verdict. Needs: WS4.12.
+- [WS4.14][desk] The look advisor reads HLG titles. Gate: tests red on the parent. Needs: WS4.13.
 
 ### WS5: CM metadata XML export
 
