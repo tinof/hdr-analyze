@@ -19,8 +19,8 @@ mod light;
 mod peak;
 pub(crate) mod reduced_set;
 
-use self::light::light_fixed_point;
 pub(crate) use self::light::mean_luminance_nits;
+use self::light::{chroma_row_light_sum, EotfTable};
 use self::peak::record_cross_quad_diff;
 pub(crate) use self::peak::{
     effective_tail_count, high_percentile_pq, low_percentile_pq, robust_peak_pq,
@@ -330,7 +330,20 @@ pub fn analyze_native_frame_cropped(
     let cy_end = y_end.div_ceil(2);
     let dovi84 = dovi84_decoder(options.hlg_composer);
     let dovi84_luma_lut = dovi84_pq_lut(options.hlg_composer);
-    let eotf_lut = PQ_EOTF_LUT.as_slice();
+    let eotf_table: &EotfTable = PQ_EOTF_LUT
+        .as_slice()
+        .try_into()
+        .expect("PQ_EOTF_LUT holds EOTF_LUT_INTERVALS + 1 entries");
+    let planes = reduced_set::Planes {
+        y: y_plane_data,
+        y_stride,
+        u: u_plane_data,
+        u_stride,
+        v: v_plane_data,
+        v_stride,
+        width: frame.width() as usize,
+        height: frame.height() as usize,
+    };
 
     // HLG: the chroma MMR runs once per chroma sample on down-sampled luma (the spec
     // composer's structure), over the crop's chroma samples plus the neighbours the bilinear
@@ -443,8 +456,6 @@ pub fn analyze_native_frame_cropped(
                                 let red = y_signal + 1.4746 * cr;
                                 let blue = y_signal + 1.8814 * cb;
                                 let green = (y_signal - 0.2627 * red - 0.0593 * blue) / 0.6780;
-                                accumulator.sum_light +=
-                                    light_fixed_point(eotf_lut, [red, green, blue]);
                                 f64::from(red.max(green.max(blue)).clamp(0.0, 1.0))
                             }
                         };
@@ -484,6 +495,16 @@ pub fn analyze_native_frame_cropped(
                     }
                 }
             }
+            // PQ path: the light level of the same pixels, a row at a time (light.rs).
+            if composed.is_none() {
+                accumulator.sum_light += chroma_row_light_sum(
+                    eotf_table,
+                    &planes,
+                    cy,
+                    (x_start, x_end),
+                    (y_start, y_end),
+                );
+            }
 
             accumulator
         })
@@ -510,16 +531,6 @@ pub fn analyze_native_frame_cropped(
     // The reduced set reads the same (possibly denoised) luma as the loop above.
     let (reduced_max_pq, reduced_min_pq) = if options.peak_estimator == PeakEstimator::ReducedSet {
         check_reduced_set_options(options, 1)?;
-        let planes = reduced_set::Planes {
-            y: y_plane_data,
-            y_stride,
-            u: u_plane_data,
-            u_stride,
-            v: v_plane_data,
-            v_stride,
-            width: frame_width,
-            height: frame_height,
-        };
         reduced_set::reduced_set_extrema(&planes, crop_rect).map_or((0.0, 0.0), |(high, low)| {
             (
                 reduced_set::linear_to_pq(high),
