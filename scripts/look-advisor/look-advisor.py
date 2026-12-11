@@ -650,8 +650,68 @@ def ask_claude(args, prompt, schema, cwd):
     return out
 
 
+# The token counts of one call, per model, as `claude -p` reports them in `modelUsage`.
+USAGE_FIELDS = (
+    ("input_tokens", "inputTokens"),
+    ("output_tokens", "outputTokens"),
+    ("cache_read_input_tokens", "cacheReadInputTokens"),
+    ("cache_creation_input_tokens", "cacheCreationInputTokens"),
+    ("thinking_tokens", "thinkingTokens"),
+)
+
+
+def read_usage(envelope):
+    """Per model, the call's token counts and cost from the envelope's `modelUsage`, or None when
+    it holds none. A call can bill more than one model: Claude Code may run a small one too."""
+    models = envelope.get("modelUsage") if isinstance(envelope, dict) else None
+    if not isinstance(models, dict) or not models:
+        return None
+    usage = {}
+    for model, counts in models.items():
+        if not isinstance(model, str) or not isinstance(counts, dict):
+            return None
+        row = {}
+        for name, field in USAGE_FIELDS:
+            value = counts.get(field, 0)
+            if not (isinstance(value, int) and not isinstance(value, bool) and value >= 0):
+                return None
+            row[name] = value
+        cost = counts.get("costUSD")
+        row["cost_usd"] = cost if is_number(cost) else None
+        usage[model] = row
+    return usage
+
+
+def add_usage(rows):
+    """Each model's counts and cost summed over the calls, or None when a call has no usage."""
+    if not rows or None in rows:
+        return None
+    total = {}
+    for usage in rows:
+        for model, row in usage.items():
+            into = total.setdefault(model, {name: 0 for name, _ in USAGE_FIELDS} | {"cost_usd": 0})
+            for name, _ in USAGE_FIELDS:
+                into[name] += row[name]
+            into["cost_usd"] = (
+                None if None in (into["cost_usd"], row["cost_usd"])
+                else into["cost_usd"] + row["cost_usd"]
+            )
+    return total
+
+
+def envelope_cost(out):
+    """A call's `total_cost_usd`, or None, whatever else its output holds."""
+    try:
+        envelope = strict_json(out)
+    except ValueError:
+        return None
+    cost = envelope.get("total_cost_usd") if isinstance(envelope, dict) else None
+    return cost if is_number(cost) else None
+
+
 def read_envelope(out):
-    """The answer object of a `claude -p --output-format json` result, and its cost."""
+    """The answer object of a `claude -p --output-format json` result, its cost and its usage
+    (`read_usage`)."""
     try:
         envelope = strict_json(out)
     except ValueError as error:
@@ -672,7 +732,7 @@ def read_envelope(out):
         if not isinstance(answer, dict):
             raise Failed("claude's answer is not the JSON object the schema asks for")
     cost = envelope.get("total_cost_usd")
-    return answer, cost if is_number(cost) else None
+    return answer, cost if is_number(cost) else None, read_usage(envelope)
 
 
 def check_answer(answer, bounds):
@@ -838,20 +898,39 @@ def closest_answer(answers, medians, bounds):
 
 
 def ask_for_answers(args, prompt, schema, cwd, bounds):
-    """ANSWERS calls, one after the other: each answer's controls, reasons and cost. Any failed
-    call or refused answer fails the run, naming the answer."""
+    """ANSWERS calls, one after the other: each answer's controls, reasons, cost and usage. Any
+    failed call or refused answer fails the run, naming the answer and what the calls so far cost,
+    since no note is written then."""
     answers = []
+    spent = []
     for number in range(1, ANSWERS + 1):
         print(f"Asking claude ({args.model}, effort {args.effort}), answer {number} of {ANSWERS}.",
               file=sys.stderr)
+        out = None
         try:
             out = ask_claude(args, prompt, schema, cwd)
-            answer, cost = read_envelope(out)
+            answer, cost, usage = read_envelope(out)
+            spent.append(cost)
             controls, reasons = check_answer(answer, bounds)
         except Failed as error:
-            raise Failed(f"{error} (answer {number} of {ANSWERS})")
-        answers.append({"controls": controls, "reasons": reasons, "cost_usd": cost})
+            if len(spent) < number:
+                # A call that failed before its answer was read may still have been billed.
+                spent.append(None if out is None else envelope_cost(out))
+            raise Failed(f"{error} (answer {number} of {ANSWERS}; {spent_text(spent)})")
+        answers.append(
+            {"controls": controls, "reasons": reasons, "cost_usd": cost, "usage": usage}
+        )
     return answers
+
+
+def spent_text(costs):
+    """What the calls of a failed run cost, as its message says it."""
+    if not costs:
+        return "no call was billed"
+    known = sum(cost for cost in costs if cost is not None)
+    unknown = sum(1 for cost in costs if cost is None)
+    calls = f"{len(costs)} call{'s' if len(costs) > 1 else ''}"
+    return f"spent USD {known:.4f} on {calls}" + (f", {unknown} of unknown cost" if unknown else "")
 
 
 def run(args):
@@ -900,6 +979,7 @@ def run(args):
         "shots": len(shots),
         "shots_shown": shown,
         "cost_usd": None if None in costs else sum(costs),
+        "usage": add_usage([answer["usage"] for answer in answers]),
         "reasons": reasons,
         "spread": spread,
         "answers": answers,

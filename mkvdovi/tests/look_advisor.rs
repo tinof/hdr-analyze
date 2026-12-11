@@ -222,10 +222,17 @@ fn answer_with(pointer: &str, value: Value) -> Value {
     answer
 }
 
-/// `claude -p --output-format json`'s result with `answer` as the structured output.
+/// `claude -p --output-format json`'s result with `answer` as the structured output, billed
+/// to two models as Claude Code reports it in `modelUsage`.
 fn envelope(answer: &Value) -> Value {
     json!({"type": "result", "subtype": "success", "is_error": false, "result": "",
-           "structured_output": answer, "total_cost_usd": 0.25})
+    "structured_output": answer, "total_cost_usd": 0.25,
+    "modelUsage": {
+        "claude-opus-5-5": {"inputTokens": 30, "outputTokens": 900,
+            "cacheReadInputTokens": 80000, "cacheCreationInputTokens": 7000,
+            "thinkingTokens": 600, "costUSD": 0.24, "contextWindow": 1000000},
+        "claude-haiku-5-5": {"inputTokens": 3000, "outputTokens": 20, "costUSD": 0.01}
+    }})
 }
 
 /// Every call replies `text` and exits with `status`; the call count starts again.
@@ -606,6 +613,33 @@ fn the_answer_becomes_a_look_file_and_a_note_and_claude_sees_only_the_sheets() {
     assert_eq!(note["spread"]["target_100"]["gamma"]["dark"], 0.0);
     assert_eq!(note["spread"]["dark_weight"]["none_at_nits"], 0.0);
     assert_eq!(note["cost_usd"], 0.75);
+    // Each answer keeps its usage per model, and the note sums the three.
+    assert_eq!(
+        note["answers"][0]["usage"]["claude-opus-5-5"]["output_tokens"],
+        900
+    );
+    assert_eq!(
+        note["answers"][0]["usage"]["claude-haiku-5-5"]["thinking_tokens"],
+        0
+    );
+    let opus = &note["usage"]["claude-opus-5-5"];
+    assert_eq!(
+        [
+            &opus["input_tokens"],
+            &opus["output_tokens"],
+            &opus["thinking_tokens"]
+        ],
+        [&json!(90), &json!(2700), &json!(1800)]
+    );
+    assert_eq!(
+        (
+            &opus["cache_read_input_tokens"],
+            &opus["cache_creation_input_tokens"]
+        ),
+        (&json!(240000), &json!(21000))
+    );
+    assert!((opus["cost_usd"].as_f64().unwrap() - 0.72).abs() < 1e-9);
+    assert_eq!(note["usage"]["claude-haiku-5-5"]["input_tokens"], 9000);
     for text in [note_text.as_str(), std::str::from_utf8(&bytes).unwrap()] {
         assert!(!text.contains("clip") && !text.contains(folder), "{text}");
     }
@@ -930,12 +964,14 @@ fn a_failed_second_call_or_a_refused_third_answer_writes_no_look_file() {
         (
             vec![(good.clone(), 0), ("boom".to_owned(), 1)],
             2,
-            "claude exited with status 1: boom (answer 2 of 3)",
+            "claude exited with status 1: boom (answer 2 of 3; spent USD 0.2500 on 2 calls, 1 of \
+             unknown cost)",
         ),
         (
             vec![(good.clone(), 0), (good.clone(), 0), (outside, 0)],
             3,
-            "the answer's target_100.gamma.dark = 0.41 is outside -0.15 to 0.4 (answer 3 of 3)",
+            "the answer's target_100.gamma.dark = 0.41 is outside -0.15 to 0.4 (answer 3 of 3; \
+             spent USD 0.7500 on 3 calls)",
         ),
     ];
     for (each, made, expected) in cases {
