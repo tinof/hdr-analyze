@@ -222,10 +222,17 @@ fn answer_with(pointer: &str, value: Value) -> Value {
     answer
 }
 
-/// `claude -p --output-format json`'s result with `answer` as the structured output.
+/// `claude -p --output-format json`'s result with `answer` as the structured output, billed
+/// to two models as Claude Code reports it in `modelUsage`.
 fn envelope(answer: &Value) -> Value {
     json!({"type": "result", "subtype": "success", "is_error": false, "result": "",
-           "structured_output": answer, "total_cost_usd": 0.25})
+    "structured_output": answer, "total_cost_usd": 0.25,
+    "modelUsage": {
+        "claude-opus-5-5": {"inputTokens": 30, "outputTokens": 900,
+            "cacheReadInputTokens": 80000, "cacheCreationInputTokens": 7000,
+            "thinkingTokens": 600, "costUSD": 0.24, "contextWindow": 1000000},
+        "claude-haiku-5-5": {"inputTokens": 3000, "outputTokens": 20, "costUSD": 0.01}
+    }})
 }
 
 /// Every call replies `text` and exits with `status`; the call count starts again.
@@ -606,6 +613,33 @@ fn the_answer_becomes_a_look_file_and_a_note_and_claude_sees_only_the_sheets() {
     assert_eq!(note["spread"]["target_100"]["gamma"]["dark"], 0.0);
     assert_eq!(note["spread"]["dark_weight"]["none_at_nits"], 0.0);
     assert_eq!(note["cost_usd"], 0.75);
+    // Each answer keeps its usage per model, and the note sums the three.
+    assert_eq!(
+        note["answers"][0]["usage"]["claude-opus-5-5"]["output_tokens"],
+        900
+    );
+    assert_eq!(
+        note["answers"][0]["usage"]["claude-haiku-5-5"]["thinking_tokens"],
+        0
+    );
+    let opus = &note["usage"]["claude-opus-5-5"];
+    assert_eq!(
+        [
+            &opus["input_tokens"],
+            &opus["output_tokens"],
+            &opus["thinking_tokens"]
+        ],
+        [&json!(90), &json!(2700), &json!(1800)]
+    );
+    assert_eq!(
+        (
+            &opus["cache_read_input_tokens"],
+            &opus["cache_creation_input_tokens"]
+        ),
+        (&json!(240000), &json!(21000))
+    );
+    assert!((opus["cost_usd"].as_f64().unwrap() - 0.72).abs() < 1e-9);
+    assert_eq!(note["usage"]["claude-haiku-5-5"]["input_tokens"], 9000);
     for text in [note_text.as_str(), std::str::from_utf8(&bytes).unwrap()] {
         assert!(!text.contains("clip") && !text.contains(folder), "{text}");
     }
@@ -926,16 +960,34 @@ fn a_failed_second_call_or_a_refused_third_answer_writes_no_look_file() {
     let path = one_shot_title(dir);
     let good = envelope(&answer()).to_string();
     let outside = envelope(&answer_with("/target_100/gamma/dark", json!(0.41))).to_string();
+    let mut budget = envelope(&answer());
+    budget["subtype"] = json!("error_max_budget_usd");
     let cases = [
+        // A run that ran out of budget is billed: its cost counts.
+        (
+            vec![(good.clone(), 0), (budget.to_string(), 0)],
+            2,
+            "claude's run ended as error_max_budget_usd (answer 2 of 3; spent USD 0.5000 on 2 \
+             calls)",
+        ),
+        // A reply that is not JSON has no cost to read.
+        (
+            vec![(good.clone(), 0), ("hello".to_owned(), 0)],
+            2,
+            "claude's output is not JSON (Expecting value: line 1 column 1 (char 0)) (answer 2 \
+             of 3; spent USD 0.2500 on 2 calls, 1 of unknown cost)",
+        ),
         (
             vec![(good.clone(), 0), ("boom".to_owned(), 1)],
             2,
-            "claude exited with status 1: boom (answer 2 of 3)",
+            "claude exited with status 1: boom (answer 2 of 3; spent USD 0.2500 on 2 calls, 1 of \
+             unknown cost)",
         ),
         (
             vec![(good.clone(), 0), (good.clone(), 0), (outside, 0)],
             3,
-            "the answer's target_100.gamma.dark = 0.41 is outside -0.15 to 0.4 (answer 3 of 3)",
+            "the answer's target_100.gamma.dark = 0.41 is outside -0.15 to 0.4 (answer 3 of 3; \
+             spent USD 0.7500 on 3 calls)",
         ),
     ];
     for (each, made, expected) in cases {
@@ -950,6 +1002,32 @@ fn a_failed_second_call_or_a_refused_third_answer_writes_no_look_file() {
         assert_eq!(calls(dir), made, "{expected}");
         assert_nothing_written(dir, expected);
     }
+}
+
+/// A call that exits non-zero after printing a billed result still counts its cost.
+#[test]
+fn a_billed_call_that_exits_non_zero_counts_its_cost() {
+    require_tools!();
+    let temp = tempfile::tempdir().unwrap();
+    let dir = temp.path();
+    let path = one_shot_title(dir);
+    let good = envelope(&answer()).to_string();
+    let mut budget = envelope(&answer());
+    budget["subtype"] = json!("error_max_budget_usd");
+    budget["is_error"] = json!(true);
+    replies(dir, &[(good, 0), (budget.to_string(), 1)]);
+    let output = advise(dir, &path, &[SOURCE, "--out", LOOK]);
+    let log = stderr_of(&output);
+    assert_eq!(status_of(&output), 1, "{log}");
+    assert!(
+        log.contains("No look file written: claude exited with status 1: "),
+        "{log}"
+    );
+    assert!(
+        log.contains("(answer 2 of 3; spent USD 0.5000 on 2 calls)."),
+        "{log}"
+    );
+    assert_nothing_written(dir, "a billed call that exits 1");
 }
 
 /// Each control at its bound is taken, and 0.01 past it is refused.

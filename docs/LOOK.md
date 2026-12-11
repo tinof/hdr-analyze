@@ -216,13 +216,19 @@ look-advisor.py INPUT.mkv --sheets-only --sheets-dir DIR
 - The script checks each answer against `scripts/look-advisor/bounds.json` and writes each
   control's median as the look file. Beside it goes `<out stem>.advice.json`: the model, the
   sheet count, `lifted_sheets`, the reasons of the answer closest to the medians, `spread` per
-  control, `answers` (each with its controls, reasons and `cost_usd`), and the look's name in the
-  record (`file:` and 12 hex digits of the file's SHA-256). Its `cost_usd` is the sum of the
-  three, or null when one is missing.
+  control, `answers` (each with its controls, reasons, `cost_usd` and `usage`), and the look's
+  name in the record (`file:` and 12 hex digits of the file's SHA-256). Its `cost_usd` is the sum
+  of the three, or null when one is missing. `usage` holds, per model a call billed (Claude Code
+  can bill a small model beside the one asked for), the call's `input_tokens`, `output_tokens`,
+  `cache_read_input_tokens`, `cache_creation_input_tokens`, `thinking_tokens` and `cost_usd`,
+  from the `modelUsage` of `claude -p`'s JSON result; the note's own `usage` sums the three, or is
+  null when a call reported none.
 - Neither file, the prompt nor the sheets name a file, title or path.
 - Exit status 0: the file is written. Exit 1: a sheet, a Claude call or an answer failed, or
-  `claude` is not on `PATH`, and no file is written. The message names the answer ("answer N of
-  3"). Exit 2: refused before any work (arguments, input,
+  `claude` is not on `PATH`, and no file is written. The message names the answer and what
+  the calls so far cost, since no note is written ("answer 2 of 3; spent USD 0.0712 on 2 calls,
+  1 of unknown cost"). A median `dark_weight` that is out of order, or a failed write, exits 1
+  too and also says the spend. Exit 2: refused before any work (arguments, input,
   sidecar, `ffmpeg` or `ffprobe`). Without a file,
   `mkvdovi` converts with `--look auto`; an unusable file warns and uses `auto` too.
 - The script keeps copies of `mkvdovi`'s sidecar version, look file version, `APL_FLOOR_NITS` and
