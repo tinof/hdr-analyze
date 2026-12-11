@@ -213,8 +213,8 @@ as P0/P1 and 2 as minor notes, Argon medium none, Argon high 2 minor in 10 cases
 2 minor in 10 cases, and Hydrogen xhigh 2 P0/P1 and 1 minor in 12 cases. Gemini
 stays parked; the owner decides when a new result justifies the default rows. While Codex is disabled, the
 plugin reads every `codex` cell as its review stand-in (`review-rules.md`, "Review stand-in"): the
-Greptile CLI at the Base tier (owner decision 2026-12-11). It replaced the CodeRabbit CLI, whose trial
-(2026-11-26 to about 2026-12-10) caught 6 of the 20 known defects on 10 of the 14 cases. While Codex is
+Greptile CLI at the Base tier (owner decision 2026-12-11). The previous stand-in's trial (2026-11-26 to
+about 2026-12-10) caught 6 of the 20 known defects on 10 of the 14 cases. While Codex is
 disabled, Tier 2 of a Claude-built change has one family left, the stand-in, and runs as one pass recorded
 as Tier 1 (`review-rules.md`, worked table); `review-surfaces` has no effect. When Codex is enabled again,
 Tier 2 of a Claude-built change has one family, Codex, on both surfaces (below): the round stays Tier 2 as
