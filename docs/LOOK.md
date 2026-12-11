@@ -227,7 +227,8 @@ look-advisor.py INPUT.mkv --sheets-only --sheets-dir DIR
 - Exit status 0: the file is written. Exit 1: a sheet, a Claude call or an answer failed, or
   `claude` is not on `PATH`, and no file is written. The message names the answer and what
   the calls so far cost, since no note is written ("answer 2 of 3; spent USD 0.0712 on 2 calls,
-  1 of unknown cost"). Exit 2: refused before any work (arguments, input,
+  1 of unknown cost"). A median `dark_weight` that is out of order, or a failed write, exits 1
+  too and also says the spend. Exit 2: refused before any work (arguments, input,
   sidecar, `ffmpeg` or `ffprobe`). Without a file,
   `mkvdovi` converts with `--look auto`; an unusable file warns and uses `auto` too.
 - The script keeps copies of `mkvdovi`'s sidecar version, look file version, `APL_FLOOR_NITS` and
