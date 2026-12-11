@@ -54,15 +54,12 @@ confirms the block instead of re-ranking unless something changed (its ready que
 Only IDs inside an owner-list entry's bold lead count as waiting for the owner.
 
 ### Next up (checked 2026-12-08 at main@0233705)
-<!-- roadmap-next: rev=7 scope=all config=926d049b55c4 probes=gpu:ok,corpus:ok,setsid:ok ready=a850242e4303 skip=P6.4,P12.2,WS1.6 -->
+<!-- roadmap-next: rev=7 scope=all config=926d049b55c4 probes=gpu:ok,corpus:ok,setsid:ok ready=a850242e4303 skip=P6.4,P12.2,WS1.6,WS4.6 -->
 
 Ranked on the WSL host (GPU and corpus present). Focus puts WS4 first; WS4 has no Priorities row,
 so the queue sorts it last and P6.4, P12.2 and WS1.6 are passed over.
 
-1. **WS4.6 Cut the CPU cost of the light level** (Focus, WS4). Gate: CPU fps within 5% of 0f170cc;
-   parity; WS4.3's APL check. Why: the 23% slowdown is in Unreleased and v0.10.0 waits for it.
-   Branch: `fix/ws4-6-light-cpu-cost`. Release: patch (ships in v0.10.0)
-2. **P10.5 Decide whether the measured L1 minimum reaches the RPU** (priority 3, Focus). Gate: the
+1. **P10.5 Decide whether the measured L1 minimum reaches the RPU** (priority 3, Focus). Gate: the
    blinded C9 A/B of four cuts. Why: next in Focus after WS4. Branch: `feat/p10-5-l1-min-ab`. Release: none
 
 **Reassess:** new-defect (WS4.3, PR #185): WS4.7 added; the default look re-analyses pre-v9
@@ -70,6 +67,7 @@ measurements, so WS4.6's CPU cost now hits every default conversion on a CPU-onl
 **Reassess:** owner-decision (WS4.8, PR #186): manifests now carry the look by default, so
 `mkvdovi manifest` also needs sidecar v9 light; the fork and add-on steps follow.
 **Reassess:** owner-decision (WS4.15, PR #192): gate not met, step kept open; WS4.16 waits.
+**Reassess:** owner-decision (2026-12-11): WS4.6 parked, CPU is not a priority; v0.10.0 no longer waits.
 
 ### Waiting for the owner
 
@@ -104,7 +102,7 @@ tagged `Release: minor` merges.
 | Release | Content | Trigger / gate |
 |---|---|---|
 | none | E13.6–E13.21, E14.3–E14.6 (tests and the pre-PR gate only; order in E14) | No user-visible change |
-| next minor (v0.10.0) | Merged since v0.9.0: E8.1 (L1 sidecar v8) and E9.1 (they move the default `.bin`), E7.4, P6.3, E12.3, E20.1, WS1.7 (opt-in `--peak-estimator`), WS4.2 (sidecar v9), WS4.3 (`--look`); WS4.6 before the cut | MINOR by rule 1 (changed sidecar contract); cut now, no rc (owner, 2026-12-03) |
+| next minor (v0.10.0) | Merged since v0.9.0: E8.1 (L1 sidecar v8) and E9.1 (they move the default `.bin`), E7.4, P6.3, E12.3, E20.1, WS1.7 (opt-in `--peak-estimator`), WS4.2 (sidecar v9), WS4.3 (`--look`) | MINOR by rule 1 (changed sidecar contract); cut now, no rc (owner, 2026-12-03) |
 | a later minor | WS1.6 (default estimator change; the opt-in WS1.5 shipped in v0.9.0) | MINOR |
 | 1.0.0 | P8 playback verified on the LG OLED C9 (met 2026-10-13) and the WS6 `code / 1023` question answered (met 2026-10-29, WS6.6); a second device is not required (owner, 2026-10-17); sidecar schema and CLI unchanged for one minor cycle (the semantics-only sidecars v7 and v8 do not restart it: owner, 2026-11-18 and 2026-11-27); no open priority-1 defect | Owner decision |
 
@@ -484,7 +482,8 @@ The detailed gap table and validation method live in
   `auto` when they agree. Gate: the owner's verdict, in the log.
 - [WS4.7][desk] Add `mkvdovi/src/look/**` to Tier 2 paths and `highRisk`. Gate: `panel-trigger`.
 - [WS4.6][gpu] Cut the CPU cost of the light level (WS4.2: analysis 23% slower). Gate: CPU
-  fps within 5% of 0f170cc; parity; WS4.3's APL check holds. Before the next release.
+  fps within 5% of 0f170cc; parity; WS4.3's APL check holds. Parked (owner, 2026-12-11): code and
+  unit tests on branch `fix/ws4-6-light-cpu-cost`, gates not run.
 - [WS4.10][desk] A failed look step stops and says why: `--look FILE` refuses an unusable file,
   the advisor retries, and one command runs analysis, advisor and conversion and asks on a
   failure. Gate: tests red on the parent.
