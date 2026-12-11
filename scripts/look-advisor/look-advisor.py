@@ -646,7 +646,10 @@ def ask_claude(args, prompt, schema, cwd):
         raise Failed(f"claude did not answer within {args.timeout:g} s")
     if child.returncode != 0:
         detail = last_line(err.decode("utf-8", "replace") or out.decode("utf-8", "replace"))
-        raise Failed(f"claude exited with status {child.returncode}: {detail}")
+        failed = Failed(f"claude exited with status {child.returncode}: {detail}")
+        # A run that ends as an error (its budget, its turns) still prints a billed result.
+        failed.out = out
+        raise failed
     return out
 
 
@@ -915,7 +918,8 @@ def ask_for_answers(args, prompt, schema, cwd, bounds):
         except Failed as error:
             if len(spent) < number:
                 # A call that failed before its answer was read may still have been billed.
-                spent.append(None if out is None else envelope_cost(out))
+                printed = out if out is not None else getattr(error, "out", None)
+                spent.append(None if printed is None else envelope_cost(printed))
             raise Failed(f"{error} (answer {number} of {ANSWERS}; {spent_text(spent)})")
         answers.append(
             {"controls": controls, "reasons": reasons, "cost_usd": cost, "usage": usage}
@@ -961,12 +965,15 @@ def run(args):
             return 0
         prompt = build_prompt(template, bounds, shots, sheets, args.max_sheets)
         answers = ask_for_answers(args, prompt, answer_schema(bounds), sheets_dir, bounds)
+    costs = [answer["cost_usd"] for answer in answers]
     controls, spread = median_look([answer["controls"] for answer in answers])
     weight = controls["dark_weight"]
     if not weight["full_at_nits"] < weight["none_at_nits"]:
-        raise Failed("the median dark_weight.full_at_nits is not below the median none_at_nits")
+        raise Failed(
+            "the median dark_weight.full_at_nits is not below the median none_at_nits "
+            f"({spent_text(costs)})"
+        )
     reasons = answers[closest_answer([a["controls"] for a in answers], controls, bounds)]["reasons"]
-    costs = [answer["cost_usd"] for answer in answers]
     look = {"version": LOOK_VERSION, **controls}
     look_bytes = (json.dumps(look, indent=2, allow_nan=False) + "\n").encode("utf-8")
     name = f"file:{hashlib.sha256(look_bytes).hexdigest()[:HASH_DIGITS]}"
@@ -985,7 +992,10 @@ def run(args):
         "answers": answers,
     }
     note_bytes = (json.dumps(note, indent=2, allow_nan=False) + "\n").encode("utf-8")
-    write_files([(note_path(args.out), note_bytes), (args.out, look_bytes)])
+    try:
+        write_files([(note_path(args.out), note_bytes), (args.out, look_bytes)])
+    except Failed as error:
+        raise Failed(f"{error} ({spent_text(costs)})")
     auto = bounds["auto"]
     print(f"Wrote {args.out} ({name}) and {note_path(args.out)}: the median of {ANSWERS} answers.")
     for path, _ in limits_of(bounds["bounds"]):

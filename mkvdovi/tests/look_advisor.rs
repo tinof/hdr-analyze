@@ -960,7 +960,23 @@ fn a_failed_second_call_or_a_refused_third_answer_writes_no_look_file() {
     let path = one_shot_title(dir);
     let good = envelope(&answer()).to_string();
     let outside = envelope(&answer_with("/target_100/gamma/dark", json!(0.41))).to_string();
+    let mut budget = envelope(&answer());
+    budget["subtype"] = json!("error_max_budget_usd");
     let cases = [
+        // A run that ran out of budget is billed: its cost counts.
+        (
+            vec![(good.clone(), 0), (budget.to_string(), 0)],
+            2,
+            "claude's run ended as error_max_budget_usd (answer 2 of 3; spent USD 0.5000 on 2 \
+             calls)",
+        ),
+        // A reply that is not JSON has no cost to read.
+        (
+            vec![(good.clone(), 0), ("hello".to_owned(), 0)],
+            2,
+            "claude's output is not JSON (Expecting value: line 1 column 1 (char 0)) (answer 2 \
+             of 3; spent USD 0.2500 on 2 calls, 1 of unknown cost)",
+        ),
         (
             vec![(good.clone(), 0), ("boom".to_owned(), 1)],
             2,
@@ -986,6 +1002,32 @@ fn a_failed_second_call_or_a_refused_third_answer_writes_no_look_file() {
         assert_eq!(calls(dir), made, "{expected}");
         assert_nothing_written(dir, expected);
     }
+}
+
+/// A call that exits non-zero after printing a billed result still counts its cost.
+#[test]
+fn a_billed_call_that_exits_non_zero_counts_its_cost() {
+    require_tools!();
+    let temp = tempfile::tempdir().unwrap();
+    let dir = temp.path();
+    let path = one_shot_title(dir);
+    let good = envelope(&answer()).to_string();
+    let mut budget = envelope(&answer());
+    budget["subtype"] = json!("error_max_budget_usd");
+    budget["is_error"] = json!(true);
+    replies(dir, &[(good, 0), (budget.to_string(), 1)]);
+    let output = advise(dir, &path, &[SOURCE, "--out", LOOK]);
+    let log = stderr_of(&output);
+    assert_eq!(status_of(&output), 1, "{log}");
+    assert!(
+        log.contains("No look file written: claude exited with status 1: "),
+        "{log}"
+    );
+    assert!(
+        log.contains("(answer 2 of 3; spent USD 0.5000 on 2 calls)."),
+        "{log}"
+    );
+    assert_nothing_written(dir, "a billed call that exits 1");
 }
 
 /// Each control at its bound is taken, and 0.01 past it is refused.
