@@ -40,6 +40,9 @@ const cases = [
   ['another script, hard: true (not high-risk)', ['scripts/rpu-baseline.sh'], true, false],
   ['mkvdovi injector, hard: true (high-risk)', ['mkvdovi/src/inject/interleave.rs'], true, true],
   ['mkvdovi injector as one file, hard: true (high-risk)', ['mkvdovi/src/inject.rs'], true, true],
+  ['nested look module, hard: true', ['mkvdovi/src/look/trims/level8.rs'], true, true],
+  ['similar directory outside look', ['mkvdovi/src/lookalike/mod.rs'], true, false],
+  ['single file outside look directory', ['mkvdovi/src/look.rs'], true, false],
   ['another mkvdovi module, hard: true (not high-risk)', ['mkvdovi/src/injector_notes.rs'], true, false],
 ]
 ;(async () => {
@@ -49,6 +52,9 @@ const cases = [
     const r = await run(args)
     check(`${name}: fable ${want}`, r && r.gatesOnly === true && r.fable === want)
   }
+  const look = await run({ base: 'origin/main', files: ['mkvdovi/src/look/mod.rs'], gatesOnly: true })
+  check('look code is high-risk', look.highRisk === true)
+  check('look alone does not trigger a hard review', look.hard === false && look.fable === false)
   const g = await run({ base: 'origin/main', files: ['.claude/hooks/rust-check.sh', '.claude/workflows/pre-pr-panel.js'], gatesOnly: true })
   check('gates: the hook path requires rust-check-hook', g.requiredGates.includes('rust-check-hook'))
   check('gates: the panel requires panel-trigger', g.requiredGates.includes('panel-trigger'))

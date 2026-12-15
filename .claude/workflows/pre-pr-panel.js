@@ -62,11 +62,11 @@ const requiredGates = [...gates]
 log('required gates: ' + (requiredGates.length ? requiredGates.join(', ') : 'none (no Rust, analysis, Gemini-pass, record-cleanup, reviewer-yield, hook or panel paths touched)'))
 
 // High-risk paths: the ones that require CUDA parity or the L1 regression gate, plus the
-// cross-binary contract modules named in CLAUDE.md, the in-process RPU injector (mkvdovi
+// cross-binary contract modules named in CLAUDE.md, the look directory, the in-process RPU injector (mkvdovi
 // inject/, which writes the delivered bitstream; owner decision 2026-11-27), the PQ histogram dump's reader
 // (tools/display_sim) and the libplacebo pin it measures with. A module counts as a file or as a
 // directory of submodules (metadata.rs or metadata/), so a split never drops the rule.
-const riskPaths = cuda || measurement ||
+const riskPaths = cuda || measurement || any(/^mkvdovi\/src\/look\//) ||
   any(/^hdr_analyzer_mvp\/src\/(l1_sidecar|pq_hist_dump)(\.rs$|\/)|^mkvdovi\/src\/(metadata|pipeline|external|resume|inject)(\.rs$|\/)|^dovi_rpu_builder\/src\/|^tools\/display_sim\/|^scripts\/build-libplacebo\.sh$/)
 // Hard diffs (owner decision 2026-11-10: Fable reviews when the difficulty warrants it). Two of
 // the repo's hard criteria (.claude/workflow.md "## Notes") show in the paths, so they never
