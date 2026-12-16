@@ -46,12 +46,17 @@ steps from before the step format are cited in the log as "<item> step <n>", not
 - Measurements go to the log or to the doc the item links, not into the item. An item with no
   steps left moves to the log.
 
-**Next up** records the queue. When a step ships, `/ship:land` promotes the rest or requests
-reassessment. `/ship:roadmap-next` checks the queue and revisits **Checked** findings when
-their cited files change. Only IDs in bold leads count as waiting for the owner.
+**Next up** is a checkpoint. When a step ships, `/ship:land` removes it from Next up and promotes the
+rest, or writes a **Reassess** line when what it learned changes the plan; `/ship:roadmap-next`
+confirms the block instead of re-ranking unless something changed (its ready queue,
+`~/.claude/skills/ship/scripts/roadmap-ready.sh`, decides). A **Checked** bullet (date, commit,
+`file:line`) on each examined item lets a later run re-check only what changed since that commit.
+Only IDs inside an owner-list entry's bold lead count as waiting for the owner.
 
-### Next up (checked 2026-12-15 at main@ed96616)
+### Next up (checked 2026-12-15 at main@bcc365a)
 <!-- roadmap-next: rev=7 scope=all config=4ee7f8cb3938 probes=gpu:fail,corpus:fail,setsid:ok ready=97d81e6764c6 -->
+
+Ranked without GPU or corpus, so P10.5 (`[corpus]`) was passed over.
 
 1. **WS4.10 Stop on look failures**. Explain why a requested look failed before conversion.
    Gate: tests red on the parent. Branch: `fix/ws4-10-look-failures`. Release: patch
@@ -60,8 +65,8 @@ their cited files change. Only IDs in bold leads count as waiting for the owner.
 
 ### Waiting for the owner
 
-Remove entries when settled. Other steps of the same item stay startable.
-[Earlier decisions](docs/ROADMAP_LOG.md).
+Steps that need a decision, material or a test only the owner can provide. Other steps of the
+same item stay startable. `/ship:roadmap-next` reads this list; remove an entry when it is settled.
 
 - **WS6.9: metered, on the "Metered tests (later)" list below** (owner, 2026-10-29).
 - **FEL:** offline work reopened (owner, 2026-11-12); no step or gate on `main` yet.
@@ -289,7 +294,7 @@ default peak estimator, whose plan states what HLG and downscaled runs get.
 - [P12.2][corpus][batch] Write a container-stated mastering minimum to L6 without the truncation loss.
   Gate: a unit test over every four-decimal minimum from 0 to 1 nit; every RPU baseline
   byte-identical (`sha256sum`).
-- **Checked 2026-12-15 @ed96616:** the container minimum goes from `read_static_metadata` to
+- **Checked 2026-12-15 @bcc365a:** the container minimum goes from `read_static_metadata` to
   `rpu_params` (`mkvdovi/src/metadata/rpu_config.rs:162`) and `Level6::from_nits`, which truncates
   (`dovi_rpu_builder/src/params.rs:139`); `min_dml_nits` (`pipeline/config.rs:202`) is the
   conversion P12.1 uses for the source L6.
@@ -464,7 +469,7 @@ The detailed gap table and validation method live in
 - **Status:** Open; Focus. WS4.1–WS4.4 and WS4.7–WS4.9 are in ([log](docs/ROADMAP_LOG.md));
   open: CPU cost, review, a failed look step, HLG, the colourist.
 - **Gate:** met for the default on one title and one display (owner); WS4.16 widens it.
-- **Checked 2026-12-15 @ed96616:** `mkvdovi/src/pipeline/config.rs:82` applies the look to shots.
+- **Checked 2026-12-15 @bcc365a:** `mkvdovi/src/pipeline/config.rs:82` applies the look to shots.
 - [WS4.5][owner][reassess] Weekly review of the conversion records and advised looks; refit
   `auto` when they agree. Gate: the owner's verdict, in the log.
 - [WS4.6][gpu] Cut the CPU cost of the light level (WS4.2: analysis 23% slower). Gate: CPU
