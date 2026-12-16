@@ -1,8 +1,9 @@
 # Display simulation for comparing looks
 
-Implementation handoff, 2026-12-16. PR 1 ships open mode (`--mode open`: sections 1, 2 and 4
-without the blind export; see [Usage](#usage)). The trim preview of section 3 has not shipped.
-Build a local comparison tool that lets a reviewer answer two questions about the same shot.
+Implementation handoff, 2026-12-16. PR 1 shipped open mode (`--mode open`: sections 1, 2 and 4
+without the blind export). PR 2 adds the experimental trim preview of section 3 (`--mode
+proxy|both`, formula `proxy-v1`) and the blind export (`--blind`); see [Usage](#usage) and
+[Limits](#limits). Build a local comparison tool that lets a reviewer answer two questions about the same shot.
 
 1. What do the open display curves predict from the L1 we actually write?
 2. Which shadows, colours and highlights deserve a closer look on a Dolby Vision display
@@ -30,8 +31,8 @@ already converted DV inputs, HLG, enhancement layers and target interpolation.
 ### Reproduce the first comparison
 
 Run from the repo root with the installed project tools. The commands through the loop use
-existing interfaces. The final command runs the open control; `--mode proxy|both` arrives with
-section 3 and stops with "not implemented yet" until then.
+existing interfaces. The final command renders the open control and the trim preview side by
+side; add `--blind --blind-seed <N>` for the blind viewer.
 
 ```sh
 set -eu
@@ -45,8 +46,15 @@ cargo run --locked --manifest-path tools/display_sim/Cargo.toml --bin display_pr
     --source "$work/base.mkv" --reference "$work/off.json" \
     --candidate "$work/l3.json" --candidate "$work/auto.json" \
     --expect-look l3 --expect-look auto \
-    --panels 100,600,1000 --frames 0-35 --mode open --out "$work/review"
+    --panels 100,600,1000 --frames 0-35 --mode both --out "$work/review"
 ```
+
+On this clip (mkvdovi 0.9.0) the open control renders off, l3 and auto identically. In the trim
+preview l3 equals off at every panel, because its L3 moves only L1 min (+678), which no curve
+reads. Auto differs from l3 only by its L8: at 100 nits the gamma lift and saturation (1853 /
+2171) raise the mean by about 2.2 nits; at 600 nits saturation alone (2048 / 2171) leaves
+luminance exactly unchanged and raises mean chroma by about 3.5 nits; at 1000 nits there is no
+matching L8 and nothing changes.
 
 Use inclusive presentation indices for `--frames`. Default to shot midpoints for sheets.
 Add a candidate by running the same manifest command with `--look /path/to/look.json` and a
@@ -81,6 +89,39 @@ luminance and out-of-domain counts). It also holds 16-bit PQ target frames under
 (format `hdr-analyze.display-preview-run`, version 1, with the hash of every other file). In
 open mode the looks share their written L1, so their pictures are byte-identical: L3, L8 and L2
 are reported, not applied.
+
+`--mode proxy` renders the experimental trim preview instead, and `--mode both` renders both
+models side by side: every model has its own `frames.csv` rows (`mode` open or proxy), and the
+trim preview's images go under `proxy/`. Its curve takes the written L1 plus the signed L3 max
+and avg. At 100 nits (L8 target index 1) and 600 nits (index 27) only, the L8 power then
+becomes a gamma on displayed luminance between panel black and peak, and the saturation gain
+scales each channel's distance from it. Every other panel is labelled "no matching L8"; L2 is
+never applied. The run refuses before decoding a selected shot whose L1 + L3 lies outside 0 to
+4095 or out of order, or whose applied L8 has a non-neutral slope, offset, chroma weight or ms
+weight. `frames.csv` adds the L3 effect (L3 stage minus open control, `l3_delta_*`), the extra
+L8 effect (trim preview minus L3 stage, `l8_delta_*`), mean chroma (max minus min channel in
+nits, which a saturation change moves when luminance stays put) and the boundary excursions
+counted before any clip. `shots.csv` adds the curve's input change. `proxy/l3/` and `proxy/l8/`
+hold the effect images, and `run.json` publishes the operation order with the formula version.
+
+`--blind` (proxy or both) adds `blind/viewer/`: the trim preview of every variant under a random
+letter, as sheets and 16-bit target frames, with an `index.html` that keeps the model and its
+limits in view, and a `responses.csv` template (preferred, ties, timestamp, region, observed
+difference, confidence) to fill before opening `blind/key.json`. The key, the package's own
+`index.html`, `run.json`, the CSV tables and the identified images stay outside the viewer
+folder. `--blind-seed` makes the letters repeatable; the key records the seed.
+
+### Limits
+
+- `proxy-v1` is our visualisation hypothesis, not Dolby behaviour. It is not fitted to any
+  licensed tool's output, and an SDR sheet of it cannot show what a TV does with L3 or L8. Every
+  proxy output says "Experimental trim preview" and "Dolby display response unknown".
+- It models L8 power and saturation gain at two exact targets only. It ignores L1 min, L3 min,
+  L2 and the L8 of any other target. The open control still ignores every trim.
+- Luminance statistics and difference images cannot show a saturation change, which keeps
+  luminance. Read the chroma columns and the sheets for it.
+- A near-black shot whose L1 + L3 average exceeds its maximum is refused when `--frames` selects
+  it. [LOOK.md](LOOK.md) "Limits and open questions" counts four such shots on the A/B title.
 
 ### Build decisions (2026-12-16)
 
