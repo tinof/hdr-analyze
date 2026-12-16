@@ -35,7 +35,9 @@ how an edit is made; the release workflow is in [RELEASING.md](RELEASING.md).
   `scripts/build-libplacebo.sh` (meson and ninja in the script's own venv, after
   `actions/setup-python`) and runs fmt, `clippy --locked` and `test --locked` for
   `tools/display_sim`. The installed library is cached by runner OS, architecture, image and the
-  script's hash, and saved outside PRs only.
+  script's hash, and saved outside PRs only. Its `display_preview` binary links the job's FFmpeg
+  dev libraries, and its tests run `ffmpeg` (libx265) and `ffprobe`, all from the job's
+  `setup-ffmpeg` step (`extra-packages: ffmpeg`).
 - **`gemini-harness`** is the fake-agy test of the Gemini pre-PR pass
   (`.claude/workflows/tests/pre-pr-gemini-test.sh`; no Rust).
 - **Security and dependencies:** `cargo audit`, and `cargo deny check` for `advisories` (allowed to

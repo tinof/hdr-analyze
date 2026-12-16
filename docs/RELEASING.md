@@ -97,8 +97,9 @@ plan current, so the decision is made per step, not afterwards.
    `dovi_rpu_builder` (with the `-rc.N` suffix for a candidate), then `cargo build` to update
    `Cargo.lock`. Also set "Current version" in `README.md` and `version` in `CITATION.cff`, and
    refresh the tool lockfiles that pin a shipped crate:
-   `cargo update -p dovi84_composer --offline --manifest-path tools/fit_hlg_composer/Cargo.toml` and
-   `cargo update -p dovi84_composer -p dovi_rpu_builder --offline --manifest-path tools/rpu_builder_check/Cargo.toml`.
+   `cargo update -p dovi84_composer --offline --manifest-path tools/fit_hlg_composer/Cargo.toml`,
+   `cargo update -p dovi84_composer -p dovi_rpu_builder --offline --manifest-path tools/rpu_builder_check/Cargo.toml` and
+   `cargo update -p dovi84_composer -p dovi_rpu_builder --offline --manifest-path tools/display_sim/Cargo.toml`.
    `scripts/ci/release-version-check.sh` fails on any of them left behind.
 3. **PR.** One commit `chore(release): vX.Y.Z`, a pull request, CI green, merge.
 4. **Dry run.** `gh workflow run release.yml --ref main`, then wait for it to pass

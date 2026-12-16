@@ -7,11 +7,11 @@ use std::ops::Range;
 use std::path::Path;
 
 use anyhow::{Context, Result};
+use display_sim::curves::{Curve, Display, Metadata};
+use display_sim::hist::{Header, PeakDomain};
+use display_sim::l1::{Coordinates, Stream};
+use display_sim::sim::{level_steps, FrameResult, Spread, Summary, LEVELS_NITS};
 
-use crate::curves::{Curve, Display, Metadata};
-use crate::hist::{Header, PeakDomain};
-use crate::l1::{Coordinates, Stream};
-use crate::sim::{level_steps, FrameResult, Summary, LEVELS_NITS};
 use crate::{Args, Lane};
 
 /// The limits stated with every result (ROADMAP WS7) and the pin.
@@ -190,7 +190,7 @@ pub struct ShotLine {
 
 impl ShotLine {
     pub fn new(frames: Range<usize>, shot: &Summary) -> Self {
-        let median = |spread: &crate::sim::Spread| spread.digest().map(|[_, median, _]| median);
+        let median = |spread: &Spread| spread.digest().map(|[_, median, _]| median);
         Self {
             frames,
             light: shot.light_change(),

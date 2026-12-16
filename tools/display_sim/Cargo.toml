@@ -3,14 +3,22 @@ name = "display_sim"
 version = "0.1.0"
 edition = "2021"
 license = "MIT"
-description = "Display-mapping simulator: per-frame PQ histograms and L1 streams through libplacebo 7.387.0's tone curves"
+description = "Display-mapping simulator: per-frame PQ histograms and L1 streams through libplacebo 7.387.0's tone curves, and the display_preview review package"
 publish = false
+default-run = "display_sim"
 
 # Outside the workspace: it links libplacebo (LGPL-2.1+) statically and is never distributed.
 # scripts/build-libplacebo.sh builds the pinned version; build.rs refuses any other.
+# display_preview links FFmpeg dynamically (ffmpeg-next, the workspace's binding and features)
+# and reads playback manifests through dovi_rpu_builder.
 [dependencies]
 anyhow = "1.0"
 clap = { version = "4.5", features = ["derive"] }
+dovi_rpu_builder = { path = "../../dovi_rpu_builder" }
+ffmpeg-next = { version = "9.1", default-features = false, features = ["codec", "format", "software-scaling"] }
+png = "0.18"
+serde_json = "1.0"
+sha2 = "0.11.1"
 
 [build-dependencies]
 cc = "1.2"

@@ -271,7 +271,10 @@ refresh, check that `ls -la ~/.local/bin | grep -E 'mkvdovi|hdr_analyzer|verifie
   `build.rs` looks; `LIBPLACEBO_PREFIX` moves it. It needs git, python3 with `venv` (or uv),
   pkg-config and a C/C++ compiler, and runs meson and ninja from its own venv. Tested on the WSL2
   host only; on the Oracle ARM host meson must use clang (`CC=clang CXX=clang++`, as for cargo
-  above). The analyzer and mkvdovi do not need it.
+  above). The analyzer and mkvdovi do not need it. Its second binary, `display_preview`, also
+  links FFmpeg through `ffmpeg-next`, so the crate now needs the same FFmpeg dev libraries,
+  libclang and `BINDGEN_EXTRA_CLANG_ARGS` as the workspace (above); its tests run the `ffmpeg`
+  CLI with libx265 and `ffprobe`.
 
 ## Checking the install
 
