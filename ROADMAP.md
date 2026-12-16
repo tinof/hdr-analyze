@@ -475,12 +475,11 @@ The detailed gap table and validation method live in
 
 ### WS4: generated L3 and trims (the look)
 
-- **Status:** Open; Focus. WS4.1–WS4.4, WS4.8 and WS4.9 are in ([log](docs/ROADMAP_LOG.md));
-  open: CPU cost, review, Tier 2, a failed look step, HLG, the colourist.
+- **Status:** Open; Focus. WS4.1–WS4.4 and WS4.7–WS4.9 are in ([log](docs/ROADMAP_LOG.md));
+  open: CPU cost, review, a failed look step, HLG, the colourist.
 - **Gate:** met for the default on one title and one display (owner); WS4.16 widens it.
 - [WS4.5][owner][reassess] Weekly review of the conversion records and advised looks; refit
   `auto` when they agree. Gate: the owner's verdict, in the log.
-- [WS4.7][desk] Add `mkvdovi/src/look/**` to Tier 2 paths and `highRisk`. Gate: `panel-trigger`.
 - [WS4.6][gpu] Cut the CPU cost of the light level (WS4.2: analysis 23% slower). Gate: CPU
   fps within 5% of 0f170cc; parity; WS4.3's APL check holds. Parked (owner, 2026-12-11): code and
   unit tests on branch `fix/ws4-6-light-cpu-cost`, gates not run.

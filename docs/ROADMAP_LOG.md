@@ -6,6 +6,23 @@ detail that used to sit inside the roadmap items. `ROADMAP.md` keeps the open wo
 
 ## Progress log
 
+### 2026-12-16: WS4.7 Review look changes at Tier 2 (PR #196)
+
+Step text:
+
+- [WS4.7][desk] Add `mkvdovi/src/look/**` to Tier 2 paths and `highRisk`. Gate: `panel-trigger`.
+
+Evidence:
+
+- `panel-trigger` (`.claude/workflows/tests/pre-pr-panel-trigger-test.sh`) passes with three new
+  boundary cases: a nested look module is high-risk; `mkvdovi/src/lookalike/` and
+  `mkvdovi/src/look.rs` are not. A look change alone does not make a diff hard.
+- `gemini-harness` (74 tests) and the workspace gate pass; CI on PR #196.
+
+Resolution: `.claude/workflow.md` "## Tier 2 paths" and the `riskPaths` of
+`.claude/workflows/pre-pr-panel.js` both list `mkvdovi/src/look/**`. Review P2 note: a future
+`look.rs` module root would not match; the case that asserts it is not high-risk would then change.
+
 ### 2026-12-10: WS4.15 the colourist advisor built, gate not met (no step closed)
 
 - **Built:** the colourist brief (`auto` shown as one dark episode's look, not a starting point),
