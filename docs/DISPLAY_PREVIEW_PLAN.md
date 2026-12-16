@@ -114,8 +114,10 @@ folder. `--blind-seed` makes the letters repeatable; the key records the seed.
 ### Limits
 
 - `proxy-v1` is our visualisation hypothesis, not Dolby behaviour. It is not fitted to any
-  licensed tool's output, and an SDR sheet of it cannot show what a TV does with L3 or L8. Every
-  proxy output says "Experimental trim preview" and "Dolby display response unknown".
+  licensed tool's output, and an SDR sheet of it cannot show what a TV does with L3 or L8. The
+  pages (`index.html` and the blind viewer), `run.json` and the console line say "Experimental
+  trim preview" and "Dolby display response unknown"; the CSV tables and the blind key mark the
+  model as mode `proxy` and formula `proxy-v1`.
 - It models L8 power and saturation gain at two exact targets only. It ignores L1 min, L3 min,
   L2 and the L8 of any other target. The open control still ignores every trim.
 - Luminance statistics and difference images cannot show a saturation change, which keeps
