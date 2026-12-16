@@ -26,6 +26,8 @@ pub mod html;
 pub mod identity;
 pub mod image;
 pub mod inputs;
+#[cfg(test)]
+mod manifest_fixtures;
 pub mod matching;
 pub mod open;
 pub mod output;
@@ -34,8 +36,6 @@ pub mod render;
 pub mod sdr;
 pub mod stats;
 pub mod tables;
-#[cfg(test)]
-mod manifest_fixtures;
 
 use std::path::Path;
 

@@ -35,7 +35,10 @@ impl Output {
         let mut partial_name = name.to_os_string();
         partial_name.push(format!(".partial-{}", std::process::id()));
         let partial = out.with_file_name(partial_name);
-        if let Some(parent) = partial.parent().filter(|parent| !parent.as_os_str().is_empty()) {
+        if let Some(parent) = partial
+            .parent()
+            .filter(|parent| !parent.as_os_str().is_empty())
+        {
             std::fs::create_dir_all(parent)
                 .with_context(|| format!("creating {}", parent.display()))?;
         }
@@ -148,7 +151,9 @@ mod tests {
         let stale = partial_of(&out);
         std::fs::create_dir(&stale).unwrap();
         std::fs::write(stale.join("frames.csv"), b"stale").unwrap();
-        let error = Output::create(&out).err().expect("a leftover partial must be refused");
+        let error = Output::create(&out)
+            .err()
+            .expect("a leftover partial must be refused");
         assert!(format!("{error:#}").contains("killed run"), "{error:#}");
         // The leftover stays untouched for the user to inspect.
         assert_eq!(std::fs::read(stale.join("frames.csv")).unwrap(), b"stale");
@@ -173,9 +178,17 @@ mod tests {
         output.write("run.json", b"{}").unwrap();
         // Another process creates --out while the run works.
         std::fs::create_dir(&out).unwrap();
-        let error = output.finish().err().expect("an --out that appeared must fail");
-        assert!(format!("{error:#}").contains("appeared during the run"), "{error:#}");
-        assert!(!partial_of(&out).exists(), "the partial directory stayed behind");
+        let error = output
+            .finish()
+            .expect_err("an --out that appeared must fail");
+        assert!(
+            format!("{error:#}").contains("appeared during the run"),
+            "{error:#}"
+        );
+        assert!(
+            !partial_of(&out).exists(),
+            "the partial directory stayed behind"
+        );
         assert!(std::fs::read_dir(&out).unwrap().next().is_none());
     }
 }
