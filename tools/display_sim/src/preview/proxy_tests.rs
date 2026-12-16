@@ -527,3 +527,44 @@ fn ignored_fields_are_listed() {
         ]
     );
 }
+
+/// The open curve's own black and peak come back through libplacebo's f32 PQ a hair off the
+/// panel limits (curves_tests row J: spline black 0.00499998825 for 0.005). That rounding is
+/// not an excursion: it lies within the `AT_LIMIT` band the statistics use (0.1% of the
+/// limit), and its x reads as 0 or 1. A value outside the band still counts, with its raw x.
+#[test]
+fn f32_rounding_at_the_panel_limits_is_not_an_excursion() {
+    let auto_100 = step(1, 1853, 2171);
+    let panel = display(100.0);
+    // f32 rounding size: one f32 ulp of 0.005 is 4.7e-10, of 100 is 7.6e-6.
+    let under_black = 0.004_999_988_25;
+    let over_peak = 100.000_007_6;
+    let curve_black = mapping(100.0, &written_metadata()).displayed_nits(0.0);
+    assert!((curve_black / 0.005 - 1.0).abs() < 1e-3, "{curve_black}");
+    let at_black = trim_pixel([under_black; 3], under_black, &panel, &auto_100);
+    assert_eq!(at_black.x, Some(0.0));
+    let at_peak = trim_pixel([over_peak; 3], over_peak, &panel, &auto_100);
+    assert_eq!(at_peak.x, Some(1.0));
+    let mut excursions = Excursions::default();
+    for trimmed in [
+        at_black,
+        at_peak,
+        trim_pixel([curve_black; 3], curve_black, &panel, &auto_100),
+    ] {
+        excursions.add(&trimmed, &auto_100);
+    }
+    assert_eq!(excursions.x_outside, 0);
+    assert_eq!(excursions.x_range, Some((0.0, 1.0)));
+    // Just past the band on either side: counted, x kept raw.
+    let below = 0.005 * (1.0 - 2e-3);
+    let above = 100.0 * (1.0 + 2e-3);
+    let mut real = Excursions::default();
+    for y in [below, above] {
+        real.add(&trim_pixel([y; 3], y, &panel, &auto_100), &auto_100);
+    }
+    assert_eq!(real.x_outside, 2);
+    assert_eq!(
+        real.x_range,
+        Some(((below - 0.005) / 99.995, (above - 0.005) / 99.995))
+    );
+}

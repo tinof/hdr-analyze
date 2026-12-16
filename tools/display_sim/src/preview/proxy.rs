@@ -30,6 +30,7 @@ use crate::curves::{Display, Mapping, Metadata};
 use crate::preview::convert::LinearFrame;
 use crate::preview::inputs::{Crop, L3Signed, Trims};
 use crate::preview::open::{displayed_rgb, MappedFrame};
+use crate::preview::stats::AT_LIMIT;
 
 pub const FORMULA: &str = "proxy-v1";
 pub const LABEL: &str = "Experimental trim preview";
@@ -284,7 +285,12 @@ pub fn trim_pixel(rgb: [f64; 3], y: f64, display: &Display, step: &TrimStep) -> 
     let (black, peak) = (display.panel_black_nits, display.panel_peak_nits);
     let mut out = Trimmed { rgb, y, x: None };
     if step.tones() {
-        let x = (y - black) / (peak - black);
+        let raw = (y - black) / (peak - black);
+        // The open curve's own black and peak come back through libplacebo's f32 PQ a hair off
+        // the panel limits. Within the band the statistics count as at black or at peak
+        // (`AT_LIMIT`), that rounding reads as x = 0 or 1, not as an excursion.
+        let at_limit = (black * (1.0 - AT_LIMIT)..=peak * (1.0 + AT_LIMIT)).contains(&y);
+        let x = if at_limit { raw.clamp(0.0, 1.0) } else { raw };
         let lifted = x.clamp(0.0, 1.0).powf(1.0 / (1.0 + step.gamma()));
         let toned = black + lifted * (peak - black);
         out.rgb = if y > 0.0 {
