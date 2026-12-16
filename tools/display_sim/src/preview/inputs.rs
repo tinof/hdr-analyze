@@ -182,8 +182,10 @@ pub struct Crop {
 }
 
 impl Crop {
+    /// Written without `x + width`, so a hand-built crop near `usize::MAX` cannot overflow.
     pub fn contains(&self, x: usize, y: usize) -> bool {
-        (self.x..self.x + self.width).contains(&x) && (self.y..self.y + self.height).contains(&y)
+        x.checked_sub(self.x).is_some_and(|dx| dx < self.width)
+            && y.checked_sub(self.y).is_some_and(|dy| dy < self.height)
     }
 
     pub fn pixels(&self) -> usize {
@@ -215,11 +217,13 @@ pub fn crop(manifest: &PlaybackManifest) -> Result<Crop> {
         manifest.track.width as usize,
         manifest.track.height as usize,
     );
+    // Checked sums: a corrupt manifest's offset near `usize::MAX` must fail here, not panic or
+    // wrap past the bounds check.
+    let inside = |start: usize, size: usize, limit: usize| {
+        size > 0 && start.checked_add(size).is_some_and(|end| end <= limit)
+    };
     ensure!(
-        crop.width > 0
-            && crop.height > 0
-            && crop.x + crop.width <= width
-            && crop.y + crop.height <= height,
+        inside(crop.x, crop.width, width) && inside(crop.y, crop.height, height),
         "analysis.crop {crop:?} does not lie inside the {width}x{height} track"
     );
     Ok(crop)

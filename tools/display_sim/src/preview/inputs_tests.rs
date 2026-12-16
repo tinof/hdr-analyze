@@ -216,3 +216,20 @@ fn the_crop_comes_from_the_analysis_and_lies_inside_the_track() {
     manifest.analysis.remove("crop");
     assert!(crop(&manifest).is_err());
 }
+
+/// A corrupt manifest whose crop offset plus size overflows is refused with an error, not a
+/// panic (debug) or a wrapped sum that passes the bounds check (release).
+#[test]
+fn a_crop_whose_end_overflows_is_refused() {
+    let mut manifest = two_shots();
+    for (x, y) in [(u64::MAX, 0), (0, u64::MAX), (u64::MAX - 1, u64::MAX - 1)] {
+        manifest.analysis["crop"] = serde_json::json!({"x": x, "y": y, "width": 2, "height": 2});
+        let outcome = std::panic::catch_unwind(|| crop(&manifest));
+        let refused = outcome.expect("crop() panicked on an overflowing crop");
+        let error = refused.expect_err("an overflowing crop must be refused");
+        assert!(
+            format!("{error:#}").contains("does not lie inside"),
+            "{error:#}"
+        );
+    }
+}
