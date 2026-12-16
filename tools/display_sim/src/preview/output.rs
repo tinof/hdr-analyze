@@ -35,8 +35,18 @@ impl Output {
         let mut partial_name = name.to_os_string();
         partial_name.push(format!(".partial-{}", std::process::id()));
         let partial = out.with_file_name(partial_name);
-        std::fs::create_dir_all(&partial)
-            .with_context(|| format!("creating {}", partial.display()))?;
+        if let Some(parent) = partial.parent().filter(|parent| !parent.as_os_str().is_empty()) {
+            std::fs::create_dir_all(parent)
+                .with_context(|| format!("creating {}", parent.display()))?;
+        }
+        // `create_dir`, not `create_dir_all`: a leftover directory of a killed run with the same
+        // pid would otherwise be reused, and its files would end up in the finished output.
+        std::fs::create_dir(&partial).with_context(|| {
+            format!(
+                "creating {} (remove it if a killed run left it behind)",
+                partial.display()
+            )
+        })?;
         Ok(Self {
             target: out.to_path_buf(),
             partial,
@@ -79,21 +89,30 @@ impl Output {
         Ok(&self.hashes)
     }
 
-    /// Moves the finished directory into place.
+    /// Moves the finished directory into place. On failure the partial directory is removed, so
+    /// no finished-looking report stays behind.
     pub fn finish(self) -> Result<PathBuf> {
-        ensure!(
-            !self.target.exists(),
-            "--out {} appeared during the run",
-            self.target.display()
-        );
-        std::fs::rename(&self.partial, &self.target).with_context(|| {
-            format!(
-                "moving {} to {}",
-                self.partial.display(),
+        let moved = if self.target.exists() {
+            Err(anyhow::anyhow!(
+                "--out {} appeared during the run",
                 self.target.display()
-            )
-        })?;
-        Ok(self.target)
+            ))
+        } else {
+            std::fs::rename(&self.partial, &self.target).with_context(|| {
+                format!(
+                    "moving {} to {}",
+                    self.partial.display(),
+                    self.target.display()
+                )
+            })
+        };
+        match moved {
+            Ok(()) => Ok(self.target),
+            Err(error) => {
+                self.abandon();
+                Err(error)
+            }
+        }
     }
 
     /// Removes the partial directory after a failure.
@@ -110,4 +129,53 @@ impl Output {
 /// Writes one CSV line, cells joined by commas.
 pub fn csv_line(out: &mut impl Write, cells: &[String]) -> Result<()> {
     writeln!(out, "{}", cells.join(",")).context("writing a CSV line")
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn partial_of(out: &Path) -> PathBuf {
+        let mut name = out.file_name().unwrap().to_os_string();
+        name.push(format!(".partial-{}", std::process::id()));
+        out.with_file_name(name)
+    }
+
+    #[test]
+    fn a_leftover_partial_directory_is_refused_not_reused() {
+        let dir = tempfile::tempdir().unwrap();
+        let out = dir.path().join("review");
+        let stale = partial_of(&out);
+        std::fs::create_dir(&stale).unwrap();
+        std::fs::write(stale.join("frames.csv"), b"stale").unwrap();
+        let error = Output::create(&out).err().expect("a leftover partial must be refused");
+        assert!(format!("{error:#}").contains("killed run"), "{error:#}");
+        // The leftover stays untouched for the user to inspect.
+        assert_eq!(std::fs::read(stale.join("frames.csv")).unwrap(), b"stale");
+    }
+
+    #[test]
+    fn a_fresh_partial_directory_is_created() {
+        let dir = tempfile::tempdir().unwrap();
+        let out = dir.path().join("nested").join("review");
+        let mut output = Output::create(&out).unwrap();
+        output.write("run.json", b"{}").unwrap();
+        assert_eq!(output.finish().unwrap(), out);
+        assert_eq!(std::fs::read(out.join("run.json")).unwrap(), b"{}");
+        assert!(!partial_of(&out).exists());
+    }
+
+    #[test]
+    fn a_failed_finish_removes_the_partial_directory() {
+        let dir = tempfile::tempdir().unwrap();
+        let out = dir.path().join("review");
+        let mut output = Output::create(&out).unwrap();
+        output.write("run.json", b"{}").unwrap();
+        // Another process creates --out while the run works.
+        std::fs::create_dir(&out).unwrap();
+        let error = output.finish().err().expect("an --out that appeared must fail");
+        assert!(format!("{error:#}").contains("appeared during the run"), "{error:#}");
+        assert!(!partial_of(&out).exists(), "the partial directory stayed behind");
+        assert!(std::fs::read_dir(&out).unwrap().next().is_none());
+    }
 }

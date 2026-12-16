@@ -5,7 +5,7 @@
 use dovi_rpu_builder::{CmMetadata, HlgComposer};
 
 use super::*;
-use crate::preview::test_manifest::{auto_look, l3_look, simple};
+use crate::preview::manifest_fixtures::{auto_look, l3_look, simple};
 
 const BRIGHT: L1 = L1 {
     min_pq: 690,

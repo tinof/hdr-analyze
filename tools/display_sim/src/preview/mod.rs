@@ -35,7 +35,7 @@ pub mod sdr;
 pub mod stats;
 pub mod tables;
 #[cfg(test)]
-mod test_manifest;
+mod manifest_fixtures;
 
 use std::path::Path;
 

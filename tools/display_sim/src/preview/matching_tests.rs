@@ -6,7 +6,7 @@ use dovi_rpu_builder::manifest::crc32;
 use dovi_rpu_builder::L1;
 
 use super::*;
-use crate::preview::test_manifest::{manifest, simple, Au};
+use crate::preview::manifest_fixtures::{manifest, simple, Au};
 
 const L1_A: L1 = L1 {
     min_pq: 10,
@@ -197,7 +197,7 @@ fn a_picture_without_manifest_l1_is_refused() {
     assert!(error.contains("without manifest L1"), "{error}");
 
     let aus = [au(0, b"i", true), au(42, b"", false), au(84, b"p", false)];
-    let manifest = crate::preview::test_manifest::manifest(&aus, &[1], 0, &[(0, L1_A)]);
+    let manifest = crate::preview::manifest_fixtures::manifest(&aus, &[1], 0, &[(0, L1_A)]);
     let map = PresentationMap::new(&manifest.aus.pts, &[1], 0, &[0]).unwrap();
     let mut check = PacketCheck::new(&manifest, &map).unwrap();
     assert_eq!(check.next(Some(0), 0, b"i").unwrap().picture.unwrap().0, 0);
