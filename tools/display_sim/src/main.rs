@@ -7,23 +7,19 @@
 //! pixels, and frame-to-frame steps; per run, per shot (`--per-shot`) and per frame
 //! (`--frames-csv`). Every output starts with the limits of the method and the linked version.
 
-mod curves;
-mod hist;
-mod l1;
-mod lp;
 mod report;
-mod sim;
 
 use std::ops::Range;
 use std::path::{Path, PathBuf};
 
 use anyhow::{ensure, Context, Result};
 use clap::Parser;
+use display_sim::curves::{Curve, Display, Metadata};
+use display_sim::hist::{Dump, BINS};
+use display_sim::sim::{compare_frame, FrameResult, Response, Summary};
+use display_sim::{l1, lp};
 
-use crate::curves::{Curve, Display, Metadata};
-use crate::hist::{Dump, BINS};
 use crate::report::{FramesCsv, ShotLine};
-use crate::sim::{compare_frame, FrameResult, Response, Summary};
 
 #[derive(Parser, Debug)]
 #[command(
