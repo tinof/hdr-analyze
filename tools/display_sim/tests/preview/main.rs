@@ -4,7 +4,8 @@
 //! in Matroska. The manifests are built in Rust with `PlaybackManifest` from ffprobe's packet
 //! list and stream description and from SHA-256 over the file, apart from the tool's own FFmpeg
 //! reading. No mkvdovi, no corpus, no media in the repo; a missing ffmpeg or ffprobe fails.
-//! The clip is described in `clip.rs`; the trim preview's checks are in `trims.rs`.
+//! The clip is described in `clip.rs`; the trim preview's and blind export's checks are in
+//! `trims.rs`.
 
 mod checks;
 mod clip;
@@ -16,7 +17,7 @@ use serde_json::Value;
 use crate::checks::{check_frames, check_images, check_record, check_tables, read_csv, succeed};
 use crate::clip::{identity, look, Clip, FRAMES, PANELS};
 use crate::trims::{
-    check_proxy_frames, check_proxy_images, check_proxy_record, check_proxy_tables,
+    check_blind, check_proxy_frames, check_proxy_images, check_proxy_record, check_proxy_tables,
 };
 
 const THREE_LOOKS: [&str; 14] = [
@@ -140,6 +141,17 @@ fn refuse(clip: &Clip, args: &[&str], expected: &str) {
 fn refusals_leave_no_report() {
     let clip = Clip::new();
     let frames = ["--frames", "0-15", "--out", "out"];
+    // A blind open comparison has nothing to rank; a seed needs --blind.
+    refuse(
+        &clip,
+        &args(&[&frames[..], &["--blind"]].concat()),
+        "--blind needs --mode proxy or both",
+    );
+    refuse(
+        &clip,
+        &args(&[&frames[..], &["--mode", "proxy", "--blind-seed", "3"]].concat()),
+        "--blind",
+    );
     // The look guard runs before the source is read: the source here does not exist.
     let mut swapped = args(&frames);
     swapped[1] = "missing.mkv";
@@ -273,11 +285,12 @@ fn both_mode_puts_the_trim_preview_beside_an_unchanged_open_control() {
     check_proxy_frames(&both, 2);
     check_proxy_tables(&both);
     check_proxy_images(&both);
-    check_proxy_record(
+    let record = check_proxy_record(
         &both,
         "both",
         "Open curve · L1 only; Experimental trim preview",
     );
+    assert!(record["blind"].is_null());
     let page = std::fs::read_to_string(both.join("index.html")).unwrap();
     for text in [
         "Open curve · L1 only",
@@ -293,6 +306,60 @@ fn both_mode_puts_the_trim_preview_beside_an_unchanged_open_control() {
         assert!(page.contains(text), "index.html lacks {text}");
     }
     assert!(!page.contains("<script") && !page.contains("http"));
+}
+
+#[test]
+fn proxy_mode_writes_a_repeatable_blind_viewer() {
+    let clip = Clip::new();
+    let blind = |out: &'static str| {
+        args(&[
+            "--frames",
+            "0-15",
+            "--mode",
+            "proxy",
+            "--blind",
+            "--blind-seed",
+            "7",
+            "--out",
+            out,
+        ])
+    };
+    let output = clip.run(&blind("out"));
+    succeed(&output);
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    assert!(stdout.contains("Experimental trim preview; Dolby display response unknown"));
+    assert!(stdout.contains("blind viewer"), "{stdout}");
+    let out = clip.path("out");
+    check_proxy_frames(&out, 1);
+    check_proxy_tables(&out);
+    check_proxy_images(&out);
+    let record = check_proxy_record(&out, "proxy", "Experimental trim preview");
+    assert_eq!(record["blind"]["seed"], 7);
+    assert_eq!(record["command"]["blind_seed"], 7);
+    // Proxy mode renders no open-control images.
+    for dir in ["sheets", "diffs", "frames/p100"] {
+        assert!(!out.join(dir).exists(), "{dir}");
+    }
+    let key = check_blind(&out, 7);
+    // The same seed repeats the key and every file of the viewer.
+    succeed(&clip.run(&blind("again")));
+    let again = clip.path("again");
+    let key_again: Value =
+        serde_json::from_slice(&std::fs::read(again.join("blind/key.json")).unwrap()).unwrap();
+    assert_eq!(key_again, key);
+    let outputs = record["outputs"].as_object().unwrap();
+    let viewer: Vec<&String> = outputs
+        .keys()
+        .filter(|file| file.starts_with("blind/viewer/"))
+        .collect();
+    assert!(viewer.len() > 20, "{viewer:?}");
+    for file in viewer {
+        assert_eq!(
+            std::fs::read(out.join(file)).unwrap(),
+            std::fs::read(again.join(file)).unwrap(),
+            "{file}"
+        );
+    }
 }
 
 #[test]

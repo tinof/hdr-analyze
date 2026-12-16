@@ -2,8 +2,8 @@
 //! frame, then per panel every variant through its curve settings (one thread per variant,
 //! `lanes`): the open control, the experimental trim preview or both, as `--mode` asks. Then
 //! the `frames.csv` rows (one per frame, variant, mode and panel) and, for a sample frame, each
-//! model's target frames, sheet and difference images. The open control's images keep their
-//! places; the trim preview's go under `proxy/`.
+//! model's target frames, sheet and difference images, and the blind viewer's sheet and target
+//! frames. The open control's images keep their places; the trim preview's go under `proxy/`.
 
 use std::fs::File;
 use std::io::BufWriter;
@@ -21,7 +21,7 @@ use crate::preview::matching::FrameRef;
 use crate::preview::output::{csv_line, Output};
 use crate::preview::proxy::{self, Excursions};
 use crate::preview::stats::{Deltas, Temporal};
-use crate::preview::{Plan, MODEL_LABEL};
+use crate::preview::{blind, Plan, MODEL_LABEL};
 
 pub const FRAMES_CSV_HEADER: [&str; 59] = [
     "frame",
@@ -492,7 +492,8 @@ impl<'a> Renderer<'a> {
         Ok(())
     }
 
-    /// One model's target frames, sheet and difference images of one sample on one panel.
+    /// One model's target frames, sheet and difference images of one sample on one panel,
+    /// and for the trim preview of a blind run the viewer's sheet and target frames.
     fn images(
         &mut self,
         frame: FrameRef,
@@ -516,6 +517,7 @@ impl<'a> Renderer<'a> {
             effects: (model == Model::Proxy).then(|| (path("l3"), path("l8"))),
             targets: Vec::new(),
         };
+        let blind = self.plan.blind.as_ref().filter(|_| model == Model::Proxy);
         let mut tiles = Vec::with_capacity(lanes.len());
         let mut ys = Vec::with_capacity(lanes.len());
         let mut proxies = Vec::with_capacity(lanes.len());
@@ -527,6 +529,10 @@ impl<'a> Renderer<'a> {
             );
             self.out.write(&target, &bytes)?;
             self.state.target_clipped += clipped;
+            if let Some(letters) = blind {
+                let copy = blind::target_path(peak, letters.of(variant), frame.stream);
+                self.out.write(&copy, &bytes)?;
+            }
             images.targets.push(target);
             tiles.push(lane.tile.context("a sample lane keeps its tile")?);
             ys.push(lane.y.context("a sample lane keeps its pixels")?);
@@ -537,6 +543,18 @@ impl<'a> Renderer<'a> {
             &images.sheet,
             &image::srgb_png(sheet_width, tile_height, &sheet)?,
         )?;
+        if let Some(letters) = blind {
+            let ordered: Vec<Vec<[u8; 3]>> = letters
+                .order
+                .iter()
+                .map(|&variant| tiles[variant].clone())
+                .collect();
+            let (viewer_width, viewer) = image::sheet(tile_width, tile_height, &ordered);
+            self.out.write(
+                &blind::sheet_path(peak, frame.stream),
+                &image::srgb_png(viewer_width, tile_height, &viewer)?,
+            )?;
+        }
         let crop = self.plan.crop;
         let pairs: Vec<(&[f64], &[f64])> = ys[1..]
             .iter()

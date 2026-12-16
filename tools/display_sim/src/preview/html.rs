@@ -1,7 +1,8 @@
 //! `index.html`: a static page (no script, no network) that shows the sheets and difference
 //! images with their captions. Each caption names the model ("Open curve · L1 only" or
 //! "Experimental trim preview"), the simulated panel and its SDR encoding apart, and "Dolby
-//! display response unknown"; the images themselves carry no text.
+//! display response unknown"; the images themselves carry no text. It names the looks: the
+//! blind viewer (`blind`) has its own page.
 
 use std::fmt::Write as _;
 
@@ -165,6 +166,12 @@ pub fn page(plan: &Plan, state: &RunState) -> String {
     intro(plan, &mut page);
     variants_table(plan, &mut page);
     legend(&mut page);
+    if plan.blind.is_some() {
+        page.push_str(
+            "<p>Blind viewer: blind/viewer/index.html. This page, run.json, the CSV tables and \
+             blind/key.json name the looks; fill blind/viewer/responses.csv before opening them.</p>",
+        );
+    }
     for sample in &state.samples {
         let frame = sample.frame;
         let _ = write!(

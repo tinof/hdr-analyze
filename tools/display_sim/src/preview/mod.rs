@@ -8,7 +8,8 @@
 //!   the curve from the written L1 plus L3, then a gamma and saturation proxy of the panel's L8.
 //!   It is our visualisation hypothesis, not Dolby behaviour.
 //!
-//! `both` renders the two side by side.
+//! `both` renders the two side by side, and `--blind` adds a viewer folder with the trim
+//! preview under random letters (`blind`).
 //!
 //! The run, in order:
 //!
@@ -24,9 +25,10 @@
 //!    (`matching::PresentationMap`), the selected frames converted (`convert`), mapped
 //!    (`lanes`: `open`, `proxy`), measured (`stats`) and written (`render`, `image`), up to the
 //!    last selected frame.
-//! 4. The source identity again, then `run.json` and `index.html` (`record`), and the partial
-//!    output directory renamed into place (`output`).
+//! 4. The source identity again, then the blind viewer and key (`blind`), `index.html` and
+//!    `run.json` (`record`), and the partial output directory renamed into place (`output`).
 
+pub mod blind;
 pub mod cli;
 pub mod convert;
 pub mod decode;
@@ -53,6 +55,7 @@ use anyhow::{bail, ensure, Context, Result};
 
 use crate::curves::{Curve, Display, Mapping, Metadata};
 use crate::lp;
+use crate::preview::blind::Letters;
 use crate::preview::cli::{Args, Mode, Selection};
 use crate::preview::decode::SourceFile;
 use crate::preview::identity::SourceIdentity;
@@ -80,6 +83,8 @@ pub struct Plan {
     pub warnings: Vec<String>,
     /// The trim preview's settings, per shot then per variant; empty in open mode.
     pub proxy: Vec<Vec<ProxyShot>>,
+    /// The blind letters (`--blind`).
+    pub blind: Option<Letters>,
 }
 
 impl Plan {
@@ -205,6 +210,11 @@ fn check_proxy(plan: &Plan) -> Result<()> {
 
 /// Every check that needs no decoding, in the order the plan gives them.
 pub fn prepare(args: &Args) -> Result<Plan> {
+    ensure!(
+        !args.blind || args.mode.proxy(),
+        "--blind needs --mode proxy or both: in open mode every look renders the same pictures, \
+         so a blind comparison has nothing to rank"
+    );
     let displays = displays(args)?;
     lp::check_version()?;
     let mut variants = vec![inputs::read_variant("reference", &args.reference)?];
@@ -245,6 +255,10 @@ pub fn prepare(args: &Args) -> Result<Plan> {
     } else {
         Vec::new()
     };
+    let blind = args
+        .blind
+        .then(|| Letters::new(args.blind_seed, variants.len()))
+        .transpose()?;
     let plan = Plan {
         mode: args.mode,
         variants,
@@ -257,6 +271,7 @@ pub fn prepare(args: &Args) -> Result<Plan> {
         crop,
         warnings,
         proxy,
+        blind,
     };
     // Every curve setting the run will use must exist before the first frame.
     for variant in 0..plan.variants.len() {
@@ -348,6 +363,9 @@ fn execute(plan: &Plan, args: &Args, command: &[String], out: &mut Output) -> Re
         "{} changed during the run",
         args.source.display()
     );
+    if let Some(letters) = &plan.blind {
+        blind::write(out, plan, &state, letters)?;
+    }
     record::write(out, plan, args, command, &identity, &state, decoded)
 }
 
@@ -364,6 +382,13 @@ pub fn run(args: &Args, command: &[String]) -> Result<()> {
                 path.join("index.html").display(),
                 plan.model_label()
             );
+            if plan.blind.is_some() {
+                println!(
+                    "display_preview: blind viewer {}; fill its responses.csv before opening {}",
+                    path.join(blind::VIEWER).join("index.html").display(),
+                    path.join(blind::KEY).display()
+                );
+            }
             Ok(())
         }
         Err(error) => {

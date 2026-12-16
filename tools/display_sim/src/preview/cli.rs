@@ -79,6 +79,14 @@ pub struct Args {
     /// side.
     #[arg(long, value_enum, default_value = "open")]
     pub mode: Mode,
+    /// Also write a blind viewer folder (`blind/viewer/`): the trim preview of each variant
+    /// under a random letter, the key and every identifying name outside it (proxy or both).
+    #[arg(long)]
+    pub blind: bool,
+    /// The seed of the blind letters, so a run is repeatable (default: a random seed); the key
+    /// records it.
+    #[arg(long, value_name = "SEED", requires = "blind")]
+    pub blind_seed: Option<u64>,
     /// The open curve (libplacebo 7.387.0).
     #[arg(long, value_enum, default_value = "spline")]
     pub curve: Curve,

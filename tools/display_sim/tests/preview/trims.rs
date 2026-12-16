@@ -1,4 +1,4 @@
-//! The checks of the experimental trim preview (`--mode proxy|both`). The
+//! The checks of the experimental trim preview (`--mode proxy|both`) and the blind export. The
 //! expected values are worked by hand from the clip (`clip.rs`): the L1 + L3 each look gives the
 //! curve, the L8 each panel takes, and the grey fade of shot 2 traced through the curve (the
 //! validated `curves::Mapping` of the hand-made L1 + L3) and proxy-v1's tone step written out
@@ -17,6 +17,7 @@ use crate::clip::{halves, FRAMES, HEIGHT, PANELS, SAMPLES, WIDTH, WRITTEN};
 /// Written L1 + L3 (min, avg, max) of the `l3` and `auto` looks, by shot.
 pub const PROXY_L1: [(i32, i32, i32); 3] = [(690, 2076, 3697), (0, 1145, 2021), (12, 1500, 3100)];
 pub const LOOKS: [&str; 3] = ["off", "l3", "auto"];
+pub const VARIANTS: [&str; 3] = ["reference", "candidate-1", "candidate-2"];
 const BLACK: f64 = 0.005;
 
 /// The curve's L1 (min, avg, max) of one look's shot in the trim preview.
@@ -279,4 +280,103 @@ pub fn check_proxy_record(out: &Path, mode: &str, model: &str) -> Value {
     }
     check_hashes(out, &record);
     record
+}
+
+/// The blind export: the key maps each letter to its variant, the viewer holds that variant's
+/// trim preview, and nothing in the viewer names a look.
+pub fn check_blind(out: &Path, seed: u64) -> Value {
+    let key: Value =
+        serde_json::from_slice(&std::fs::read(out.join("blind/key.json")).unwrap()).unwrap();
+    assert_eq!(key["format"], "hdr-analyze.display-preview-blind-key");
+    assert_eq!(
+        (key["version"].as_u64(), key["seed"].as_u64()),
+        (Some(1), Some(seed))
+    );
+    let letters = key["letters"].as_array().unwrap();
+    let mut variants: Vec<&str> = Vec::new();
+    for (k, entry) in letters.iter().enumerate() {
+        let letter = char::from(b'A' + k as u8).to_string();
+        assert_eq!(entry["letter"], letter.as_str());
+        let variant = entry["variant"].as_str().unwrap();
+        let index = VARIANTS.iter().position(|&name| name == variant).unwrap();
+        assert_eq!(entry["look"], LOOKS[index]);
+        variants.push(variant);
+    }
+    let mut sorted = variants.clone();
+    sorted.sort_unstable();
+    assert_eq!(sorted, ["candidate-1", "candidate-2", "reference"]);
+    let viewer = out.join("blind/viewer");
+    for sample in SAMPLES {
+        let name = format!("s{sample:06}.png");
+        for panel in PANELS {
+            let identified = read_png(&out.join(format!("proxy/sheets/p{panel}/{name}")));
+            let blind = read_png(&viewer.join(format!("sheets/p{panel}/{name}")));
+            assert!(blind.srgb && blind.depth == 8);
+            for (k, variant) in variants.iter().enumerate() {
+                let index = VARIANTS.iter().position(|name| name == variant).unwrap();
+                assert_eq!(tile(&blind, k), tile(&identified, index), "{name} {panel}");
+                let letter = char::from(b'A' + k as u8);
+                assert_eq!(
+                    std::fs::read(viewer.join(format!("frames/p{panel}/{letter}/{name}"))).unwrap(),
+                    std::fs::read(out.join(format!("proxy/frames/p{panel}/{variant}/{name}")))
+                        .unwrap()
+                );
+            }
+        }
+    }
+    // Nothing inside the viewer names a variant, a look or a manifest.
+    let mut pending = vec![viewer.clone()];
+    while let Some(dir) = pending.pop() {
+        for entry in std::fs::read_dir(dir).unwrap() {
+            let path = entry.unwrap().path();
+            let relative = path.strip_prefix(&viewer).unwrap().to_string_lossy();
+            for word in ["reference", "candidate", "auto", "off", "l3", ".json"] {
+                assert!(!relative.contains(word), "{relative}");
+            }
+            if path.is_dir() {
+                pending.push(path);
+            } else if path.extension().is_some_and(|ext| ext != "png") {
+                let text = std::fs::read_to_string(&path).unwrap();
+                for word in ["reference", "candidate", "auto", "off.json", "l3.json"] {
+                    assert!(!text.contains(word), "{relative} names '{word}'");
+                }
+            }
+        }
+    }
+    let page = std::fs::read_to_string(viewer.join("index.html")).unwrap();
+    for text in [
+        "Experimental trim preview",
+        "Dolby display response unknown",
+        "proxy-v1",
+        "not Dolby behaviour",
+        "no matching L8",
+        "responses.csv",
+        "../key.json",
+        "sheets/p100/s000002.png",
+        "frames/p1000/C/s000012.png",
+    ] {
+        assert!(page.contains(text), "the viewer lacks {text}");
+    }
+    assert!(!page.contains("<script") && !page.contains("http"));
+    let responses = read_csv(&viewer.join("responses.csv"));
+    assert_eq!(responses.len(), SAMPLES.len() * PANELS.len());
+    for (row, (sample, panel)) in responses.iter().zip(
+        SAMPLES
+            .iter()
+            .flat_map(|&sample| PANELS.map(|panel| (sample, panel))),
+    ) {
+        assert_eq!(row["stream_frame"], sample.to_string());
+        assert_eq!(row["panel_nits"], panel);
+        for column in [
+            "preferred",
+            "ties",
+            "timestamp",
+            "region",
+            "observed_difference",
+            "confidence",
+        ] {
+            assert_eq!(row[column], "", "{column}");
+        }
+    }
+    key
 }

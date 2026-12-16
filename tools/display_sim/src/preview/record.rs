@@ -21,7 +21,7 @@ use crate::preview::proxy::{self, Excursions, ProxyShot};
 use crate::preview::render::{DiffSummary, RunState};
 use crate::preview::stats::AT_LIMIT;
 use crate::preview::tables::trims_applied;
-use crate::preview::{decode, html, Plan, CAVEAT};
+use crate::preview::{blind, decode, html, Plan, CAVEAT};
 
 pub const RUN_FORMAT: &str = "hdr-analyze.display-preview-run";
 pub const RUN_VERSION: u64 = 1;
@@ -205,6 +205,8 @@ fn command(plan: &Plan, args: &Args, command: &[String]) -> Value {
         "source_black_nits": args.source_black,
         "panel_black_nits": args.panel_black,
         "expect_looks": args.expect_looks,
+        "blind": args.blind,
+        "blind_seed": plan.blind.as_ref().map(|letters| letters.seed),
     })
 }
 
@@ -426,6 +428,18 @@ fn unsupported(plan: &Plan) -> Vec<&'static str> {
     list
 }
 
+fn blind_record(plan: &Plan) -> Value {
+    plan.blind.as_ref().map_or(Value::Null, |letters| {
+        json!({
+            "viewer": format!("{}/index.html", blind::VIEWER),
+            "key": blind::KEY,
+            "responses": blind::RESPONSES,
+            "seed": letters.seed,
+            "content": "the trim preview of every variant under a random letter: sheets in letter order and 16-bit target frames; the key and every identifying name stay outside the viewer folder",
+        })
+    })
+}
+
 /// Writes the legend, `index.html` and `run.json`.
 pub fn write(
     out: &mut Output,
@@ -470,6 +484,7 @@ pub fn write(
         "decode": decoding(state),
         "curve": curve(plan),
         "proxy": if plan.mode.proxy() { proxy_model(plan, state) } else { Value::Null },
+        "blind": blind_record(plan),
         "panels": panels(plan),
         "source_range": source_range(plan),
         "shots": shots(plan)?,
