@@ -46,37 +46,22 @@ steps from before the step format are cited in the log as "<item> step <n>", not
 - Measurements go to the log or to the doc the item links, not into the item. An item with no
   steps left moves to the log.
 
-**Next up** is a checkpoint. When a step ships, `/ship:land` removes it from Next up and promotes the
-rest, or writes a **Reassess** line when what it learned changes the plan; `/ship:roadmap-next`
-confirms the block instead of re-ranking unless something changed (its ready queue,
-`~/.claude/skills/ship/scripts/roadmap-ready.sh`, decides). A **Checked** bullet (date, commit,
-`file:line`) on each examined item lets a later run re-check only what changed since that commit.
-Only IDs inside an owner-list entry's bold lead count as waiting for the owner.
+**Next up** records the queue. When a step ships, `/ship:land` promotes the rest or requests
+reassessment. `/ship:roadmap-next` checks the queue and revisits **Checked** findings when
+their cited files change. Only IDs in bold leads count as waiting for the owner.
 
-### Next up (checked 2026-12-08 at main@0233705)
-<!-- roadmap-next: rev=7 scope=all config=926d049b55c4 probes=gpu:ok,corpus:ok,setsid:ok ready=a850242e4303 skip=P6.4,P12.2,WS1.6,WS4.6 -->
+### Next up (checked 2026-12-15 at main@ed96616)
+<!-- roadmap-next: rev=7 scope=all config=4ee7f8cb3938 probes=gpu:fail,corpus:fail,setsid:ok ready=97d81e6764c6 -->
 
-Ranked on the WSL host (GPU and corpus present). Focus puts WS4 first; WS4 has no Priorities row,
-so the queue sorts it last and P6.4, P12.2 and WS1.6 are passed over.
-
-1. **P10.5 Decide whether the measured L1 minimum reaches the RPU** (priority 3, Focus). Gate: the
-   blinded C9 A/B of four cuts. Why: next in Focus after WS4. Branch: `feat/p10-5-l1-min-ab`. Release: none
-
-**Reassess:** new-defect (WS4.3, PR #185): WS4.7 added; the default look re-analyses pre-v9
-measurements, so WS4.6's CPU cost now hits every default conversion on a CPU-only host.
-**Reassess:** owner-decision (WS4.8, PR #186): manifests now carry the look by default, so
-`mkvdovi manifest` also needs sidecar v9 light; the fork and add-on steps follow.
-**Reassess:** owner-decision (WS4.15, PR #192): gate not met, step kept open; WS4.16 waits.
-**Reassess:** owner-decision (2026-12-11): WS4.6 parked, CPU is not a priority; v0.10.0 no longer waits.
+1. **WS4.10 Stop on look failures**. Explain why a requested look failed before conversion.
+   Gate: tests red on the parent. Branch: `fix/ws4-10-look-failures`. Release: patch
+2. **WS4.11 Test Profile 8.4 pulses**. Check C9 support before adding HLG trims.
+   Gate: the owner's viewing report. Branch: `test/ws4-11-hlg-pulses`. Release: none
 
 ### Waiting for the owner
 
-Steps that need a decision, material or a test only the owner can provide. Other steps of the
-same item stay startable. `/ship:roadmap-next` reads this list; remove an entry when it is settled.
-
-Earlier entries were settled on 2026-10-17 ([log](docs/ROADMAP_LOG.md)). What is left: the owner's
-eyes or hardware after a startable step has prepared it, a gate not stated, and steps timed to a
-release:
+Remove entries when settled. Other steps of the same item stay startable.
+[Earlier decisions](docs/ROADMAP_LOG.md).
 
 - **WS6.9: metered, on the "Metered tests (later)" list below** (owner, 2026-10-29).
 - **FEL:** offline work reopened (owner, 2026-11-12); no step or gate on `main` yet.
@@ -101,7 +86,8 @@ tagged `Release: minor` merges.
 
 | Release | Content | Trigger / gate |
 |---|---|---|
-| none | E13.6–E13.21, E14.3–E14.6 (tests and the pre-PR gate only; order in E14) | No user-visible change |
+| none | WS4.11, E13.6–E13.21, E14.3–E14.6 (tests and the pre-PR gate only; order in E14) | No user-visible change |
+| next patch | WS4.10 | Batch with other fixes |
 | next minor (v0.10.0) | Merged since v0.9.0: E8.1 (L1 sidecar v8) and E9.1 (they move the default `.bin`), E7.4, P6.3, E12.3, E20.1, WS1.7 (opt-in `--peak-estimator`), WS4.2 (sidecar v9), WS4.3 (`--look`) | MINOR by rule 1 (changed sidecar contract); cut now, no rc (owner, 2026-12-03) |
 | a later minor | WS1.6 (default estimator change; the opt-in WS1.5 shipped in v0.9.0) | MINOR |
 | 1.0.0 | P8 playback verified on the LG OLED C9 (met 2026-10-13) and the WS6 `code / 1023` question answered (met 2026-10-29, WS6.6); a second device is not required (owner, 2026-10-17); sidecar schema and CLI unchanged for one minor cycle (the semantics-only sidecars v7 and v8 do not restart it: owner, 2026-11-18 and 2026-11-27); no open priority-1 defect | Owner decision |
@@ -297,15 +283,15 @@ default peak estimator, whose plan states what HLG and downscaled runs get.
   ([log](docs/ROADMAP_LOG.md), PR #134). Open: P12.2, the container-side minimum truncation.
 - **Defect (found 2026-11-17, P12.1):** a container-stated mastering minimum loses 0.0001 nits for 573
   of the 10,001 four-decimal values: `Level6::from_nits` truncates `min_dml * 10000`
-  (`dovi_rpu_builder/src/params.rs:138`, called from `mkvdovi/src/metadata/rpu_config.rs:145`), so
+  (`dovi_rpu_builder/src/params.rs:139`, called from `mkvdovi/src/metadata/rpu_config.rs:162`), so
   0.0003 nits becomes raw 2. P12.1 converts the source RPU's minimum without the loss
   (`pipeline/config.rs` `min_dml_nits`); the container path does not. 0.0001 and 0.005 are exact.
 - [P12.2][corpus][batch] Write a container-stated mastering minimum to L6 without the truncation loss.
   Gate: a unit test over every four-decimal minimum from 0 to 1 nit; every RPU baseline
   byte-identical (`sha256sum`).
-- **Checked 2026-12-03 @c0902f8:** the container minimum goes from `read_static_metadata` to
-  `rpu_params` (`mkvdovi/src/metadata/rpu_config.rs:145`) and `Level6::from_nits`, which truncates
-  (`dovi_rpu_builder/src/params.rs:138`); `min_dml_nits` (`pipeline/config.rs:188`) is the
+- **Checked 2026-12-15 @ed96616:** the container minimum goes from `read_static_metadata` to
+  `rpu_params` (`mkvdovi/src/metadata/rpu_config.rs:162`) and `Level6::from_nits`, which truncates
+  (`dovi_rpu_builder/src/params.rs:139`); `min_dml_nits` (`pipeline/config.rs:202`) is the
   conversion P12.1 uses for the source L6.
 
 ### P14: per-shot dynamic contrast (opt-in)
@@ -478,6 +464,7 @@ The detailed gap table and validation method live in
 - **Status:** Open; Focus. WS4.1–WS4.4 and WS4.7–WS4.9 are in ([log](docs/ROADMAP_LOG.md));
   open: CPU cost, review, a failed look step, HLG, the colourist.
 - **Gate:** met for the default on one title and one display (owner); WS4.16 widens it.
+- **Checked 2026-12-15 @ed96616:** `mkvdovi/src/pipeline/config.rs:82` applies the look to shots.
 - [WS4.5][owner][reassess] Weekly review of the conversion records and advised looks; refit
   `auto` when they agree. Gate: the owner's verdict, in the log.
 - [WS4.6][gpu] Cut the CPU cost of the light level (WS4.2: analysis 23% slower). Gate: CPU
@@ -501,6 +488,10 @@ The detailed gap table and validation method live in
 - [WS4.17][desk] The owner's verdicts reach the advisor's prompt. Gate: tests red on the parent.
 - [WS4.18][desk] Look file version 2: a look per sequence of shots, in `mkvdovi` and the advisor.
   Gate: tests red on the parent; a version 1 file gives the same RPU. Needs: WS4.16.
+- [WS4.19][owner][reassess] C9 playback check on a `rtx-vsr-modal` TrueHDR 4K HDR10 episode
+  (`--peak-estimator percentile` with `--look auto` vs `off` and `l3`): confirm whether `auto`
+  holds on SDR-to-HDR upconversions or needs a TrueHDR note in `docs/LOOK.md`. Gate: owner's
+  verdict in the log.
 
 ### WS5: CM metadata XML export
 
@@ -904,6 +895,10 @@ The detailed gap table and validation method live in
 - [E19.4][owner] One paid T4 run (about $0.10, the owner's account) on an HLG file. Gate:
   `mkvdovi --require-measurements` converts without analysis and its RPU equals a local CPU
   run's; upload, T4 and total times in the log. Needs: E19.3.
+- [E19.5][owner] Decide the `rtx-vsr-modal` HDR10-to-DV handoff (`--peak-estimator percentile`,
+  `--look auto`, `--require-gpu`): run inside `rtx-vsr-modal`'s Modal GPU worker or locally after
+  download; document in `docs/INSTALLATION.md` once settled. Gate: decision recorded here and in
+  `rtx-vsr-modal` F8.1. Needs: E19.3.
 
 ### E20: delivery throughput
 
@@ -932,6 +927,8 @@ The detailed gap table and validation method live in
 - No `cm_analyze` parity claim without reproducible measurements.
 - No video encoding in `mkvdovi`. Every path copies the video stream bit-exactly; inputs that would
   need a re-encode (Profile 7 FEL today) are refused.
+- No SDR-to-HDR10 pixel expansion; SDR stays refused and belongs upstream (e.g. `rtx-vsr-modal`
+  TrueHDR or live playback expansion like `libreelec-CB1`, checked 2026-12-14).
 - No Dolby Vision 2 or HDR10+ Advanced output. Both ship on 2026 televisions (since 2026-08), but
   no bitstream or metadata specification is published (checked 2026-11-14). Revisit when one is.
 
