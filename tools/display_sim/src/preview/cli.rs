@@ -12,9 +12,10 @@ use crate::curves::Curve;
 pub enum Mode {
     /// The open-curve control: libplacebo's curve from the written L1 only.
     Open,
-    /// The experimental trim preview (not implemented yet).
+    /// The experimental trim preview (`proxy-v1`): the curve from L1 plus L3, then a gamma and
+    /// saturation proxy of the panel's L8.
     Proxy,
-    /// Both (not implemented yet).
+    /// The open control and the trim preview side by side.
     Both,
 }
 
@@ -26,6 +27,16 @@ impl Mode {
             Self::Both => "both",
         }
     }
+
+    /// Whether the run renders the open control.
+    pub fn open(self) -> bool {
+        matches!(self, Self::Open | Self::Both)
+    }
+
+    /// Whether the run renders the experimental trim preview.
+    pub fn proxy(self) -> bool {
+        matches!(self, Self::Proxy | Self::Both)
+    }
 }
 
 #[derive(Parser, Debug)]
@@ -33,8 +44,8 @@ impl Mode {
     name = "display_preview",
     version,
     about = "Review package for comparing looks: decoded pictures of one HDR10 MKV through the \
-             open display curves of its playback manifests (Open curve · L1 only; Dolby display \
-             response unknown)"
+             open display curves of its playback manifests (Open curve · L1 only) and an \
+             experimental trim preview (proxy-v1); Dolby display response unknown"
 )]
 pub struct Args {
     /// The HDR10 MKV the manifests describe (checked by size, head and tail digests, track and
@@ -63,7 +74,9 @@ pub struct Args {
     /// --frames). Default: the middle frame of each shot's part of --frames.
     #[arg(long, value_delimiter = ',', value_name = "FRAMES")]
     pub samples: Option<Vec<u64>>,
-    /// `open` is the only mode of this version.
+    /// `open`: the curve from the written L1 only. `proxy`: the experimental trim preview
+    /// (proxy-v1, our visualisation hypothesis, not Dolby behaviour). `both`: the two side by
+    /// side.
     #[arg(long, value_enum, default_value = "open")]
     pub mode: Mode,
     /// The open curve (libplacebo 7.387.0).

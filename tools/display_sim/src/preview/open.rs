@@ -43,9 +43,48 @@ pub struct MappedFrame {
     pub over_peak: u64,
     /// Active pixels the SDR sheet transform clips (a BT.709 channel outside 0..1).
     pub sdr_clipped: u64,
+    /// Sum over the active pixels of their chroma, max(R, G, B) - min(R, G, B) in nits.
+    pub chroma_sum: f64,
     /// Every pixel's displayed RGB and luminance, kept for target frames and sheets.
     pub rgb: Option<Vec<[f64; 3]>>,
     pub y: Option<Vec<f64>>,
+}
+
+impl MappedFrame {
+    /// Room for `active` active pixels and, when kept, `all` pixels' RGB or luminance.
+    pub fn with_capacity(active: usize, all: usize, keep_rgb: bool, keep_y: bool) -> Self {
+        Self {
+            active_y: Vec::with_capacity(active),
+            rgb: keep_rgb.then(|| Vec::with_capacity(all)),
+            y: keep_y.then(|| Vec::with_capacity(all)),
+            ..Self::default()
+        }
+    }
+
+    /// The next pixel in row-major order; `active`: inside the crop.
+    pub fn push(&mut self, active: bool, rgb: [f64; 3], y: f64, peak: f64) {
+        if active {
+            self.active_y.push(y);
+            let high = rgb[0].max(rgb[1]).max(rgb[2]);
+            let low = rgb[0].min(rgb[1]).min(rgb[2]);
+            self.chroma_sum += high - low;
+            if rgb
+                .iter()
+                .any(|&channel| channel > peak * (1.0 + sdr::CLIP_TOLERANCE))
+            {
+                self.over_peak += 1;
+            }
+            if sdr::to_sdr(rgb, peak).1 {
+                self.sdr_clipped += 1;
+            }
+        }
+        if let Some(all_rgb) = self.rgb.as_mut() {
+            all_rgb.push(rgb);
+        }
+        if let Some(all_y) = self.y.as_mut() {
+            all_y.push(y);
+        }
+    }
 }
 
 /// Maps a frame through one curve setting; `keep` keeps the full-frame pixels.
@@ -57,30 +96,11 @@ pub fn map_frame(
     keep: bool,
 ) -> MappedFrame {
     let peak = display.panel_peak_nits;
-    let mut mapped = MappedFrame {
-        active_y: Vec::with_capacity(crop.pixels()),
-        rgb: keep.then(|| Vec::with_capacity(frame.rgb.len())),
-        y: keep.then(|| Vec::with_capacity(frame.rgb.len())),
-        ..MappedFrame::default()
-    };
+    let mut mapped = MappedFrame::with_capacity(crop.pixels(), frame.rgb.len(), keep, keep);
     for (index, &source) in frame.rgb.iter().enumerate() {
         let (rgb, y) = displayed_rgb(mapping, source);
-        if crop.contains(index % frame.width, index / frame.width) {
-            mapped.active_y.push(y);
-            if rgb
-                .iter()
-                .any(|&channel| channel > peak * (1.0 + sdr::CLIP_TOLERANCE))
-            {
-                mapped.over_peak += 1;
-            }
-            if sdr::to_sdr(rgb, peak).1 {
-                mapped.sdr_clipped += 1;
-            }
-        }
-        if let (Some(all_rgb), Some(all_y)) = (mapped.rgb.as_mut(), mapped.y.as_mut()) {
-            all_rgb.push(rgb);
-            all_y.push(y);
-        }
+        let active = crop.contains(index % frame.width, index / frame.width);
+        mapped.push(active, rgb, y, peak);
     }
     mapped
 }

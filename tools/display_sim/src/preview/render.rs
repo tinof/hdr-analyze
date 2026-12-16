@@ -1,7 +1,9 @@
 //! The selected frames, one at a time with bounded memory: the conversion of the decoded
-//! frame, then per panel every variant through its curve setting (one thread per variant), the
-//! `frames.csv` rows (one per frame, variant, mode and panel) and, for a sample frame, its
-//! target frames, sheet and difference image.
+//! frame, then per panel every variant through its curve settings (one thread per variant,
+//! `lanes`): the open control, the experimental trim preview or both, as `--mode` asks. Then
+//! the `frames.csv` rows (one per frame, variant, mode and panel) and, for a sample frame, each
+//! model's target frames, sheet and difference images. The open control's images keep their
+//! places; the trim preview's go under `proxy/`.
 
 use std::fs::File;
 use std::io::BufWriter;
@@ -9,17 +11,19 @@ use std::io::BufWriter;
 use anyhow::{ensure, Context, Result};
 use ffmpeg_next::frame;
 
-use crate::curves::{Display, Mapping, Metadata};
+use crate::curves::Display;
 use crate::preview::convert::{luminance, to_linear, DomainCounts, LinearFrame, Planes};
 use crate::preview::decode::{packed_planes, ColourTags, TrackIdentity};
 use crate::preview::image::{self, delta_codes, DIFF_SCALE_CODES};
+use crate::preview::inputs::Crop;
+use crate::preview::lanes::{variant_lanes, Lane, ProxyLane, VariantLanes};
 use crate::preview::matching::FrameRef;
-use crate::preview::open::map_frame;
 use crate::preview::output::{csv_line, Output};
-use crate::preview::stats::{Deltas, FrameStats, Temporal};
-use crate::preview::Plan;
+use crate::preview::proxy::{self, Excursions};
+use crate::preview::stats::{Deltas, Temporal};
+use crate::preview::{Plan, MODEL_LABEL};
 
-pub const FRAMES_CSV_HEADER: [&str; 32] = [
+pub const FRAMES_CSV_HEADER: [&str; 59] = [
     "frame",
     "stream_frame",
     "pts",
@@ -52,14 +56,88 @@ pub const FRAMES_CSV_HEADER: [&str; 32] = [
     "source_luma_codes_outside",
     "source_chroma_codes_outside",
     "source_rgb_outside",
+    "chroma_mean_nits",
+    "delta_chroma_mean_nits",
+    "curve_l1_max",
+    "curve_l1_avg",
+    "l8_label",
+    "l8_index",
+    "l8_power",
+    "l8_saturation_gain",
+    "proxy_gamma",
+    "proxy_gain",
+    "l3_delta_mean_nits",
+    "l3_delta_p01_nits",
+    "l3_delta_p50_nits",
+    "l3_delta_p99_nits",
+    "l3_delta_peak_nits",
+    "l3_delta_chroma_mean_nits",
+    "l8_delta_mean_nits",
+    "l8_delta_p01_nits",
+    "l8_delta_p50_nits",
+    "l8_delta_p99_nits",
+    "l8_delta_peak_nits",
+    "l8_delta_chroma_mean_nits",
+    "proxy_x_outside_share",
+    "proxy_x_min",
+    "proxy_x_max",
+    "proxy_negative_share",
+    "proxy_channel_min_nits",
 ];
 
-/// The images of one sample frame on one panel, as paths in the output directory.
+/// The trim-preview columns at the end of a `frames.csv` row, from `l8_label` on; an open-control
+/// row leaves them empty.
+const PROXY_COLUMNS: usize = 23;
+
+/// What a row or an image shows: the open control or the experimental trim preview.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Model {
+    Open,
+    Proxy,
+}
+
+impl Model {
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::Open => "open",
+            Self::Proxy => "proxy",
+        }
+    }
+
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::Open => MODEL_LABEL,
+            Self::Proxy => proxy::LABEL,
+        }
+    }
+
+    /// The folder of its images: the open control's stay where they were before the trim
+    /// preview existed.
+    pub fn dir(self) -> &'static str {
+        match self {
+            Self::Open => "",
+            Self::Proxy => "proxy/",
+        }
+    }
+
+    fn index(self) -> usize {
+        match self {
+            Self::Open => 0,
+            Self::Proxy => 1,
+        }
+    }
+}
+
+/// The images of one sample frame on one panel under one model, as paths in the output
+/// directory.
 #[derive(Clone, Debug)]
 pub struct PanelImages {
+    pub model: Model,
     pub peak: f64,
     pub sheet: String,
     pub diff: String,
+    /// The trim preview's L3 effect and L8 effect, one tile per variant.
+    pub effects: Option<(String, String)>,
     /// Per variant.
     pub targets: Vec<String>,
 }
@@ -70,10 +148,11 @@ pub struct SampleRecord {
     pub source: String,
     /// The box-filter factor of its sheets.
     pub factor: usize,
+    /// Per panel, the open control first when the mode has it.
     pub panels: Vec<PanelImages>,
 }
 
-/// One candidate's difference on one panel over the sample frames' active pixels.
+/// One difference over the sample frames' active pixels.
 #[derive(Clone, Debug, Default)]
 pub struct DiffSummary {
     pub pixels: u64,
@@ -92,8 +171,16 @@ pub struct RunState {
     pub samples: Vec<SampleRecord>,
     /// Target-frame channels clipped at 10,000 nits.
     pub target_clipped: u64,
-    /// Per panel, then per candidate.
+    /// The open control: per panel, then per candidate.
     pub diffs: Vec<Vec<DiffSummary>>,
+    /// The trim preview: per panel, then per candidate.
+    pub proxy_diffs: Vec<Vec<DiffSummary>>,
+    /// The trim preview's L3 effect and L8 effect: per panel, then per variant.
+    pub l3_effects: Vec<Vec<DiffSummary>>,
+    pub l8_effects: Vec<Vec<DiffSummary>>,
+    /// The trim preview's boundary excursions over every rendered frame: per panel, then per
+    /// variant.
+    pub excursions: Vec<Vec<Excursions>>,
 }
 
 pub struct Renderer<'a> {
@@ -101,51 +188,10 @@ pub struct Renderer<'a> {
     track: TrackIdentity,
     out: &'a mut Output,
     csv: BufWriter<File>,
-    /// Per panel, then per variant.
-    temporal: Vec<Vec<Temporal>>,
+    /// Per model, per panel, then per variant.
+    temporal: [Vec<Vec<Temporal>>; 2],
     decoded: u64,
     state: RunState,
-}
-
-/// One variant's frame on one panel.
-struct Lane {
-    metadata: Metadata,
-    stats: FrameStats,
-    target: Option<(Vec<u8>, u64)>,
-    tile: Option<Vec<[u8; 3]>>,
-    y: Option<Vec<f64>>,
-}
-
-fn lane(
-    plan: &Plan,
-    frame: &LinearFrame,
-    metadata: Metadata,
-    display: &Display,
-    factor: Option<usize>,
-) -> Result<Lane> {
-    let mapping = Mapping::new(plan.curve, display, &metadata)?;
-    let mut mapped = map_frame(frame, &plan.crop, &mapping, display, factor.is_some());
-    let stats = FrameStats::of(&mut mapped, display);
-    let (target, tile) = match (factor, mapped.rgb.take()) {
-        (Some(factor), Some(rgb)) => (
-            Some(image::pq_png(frame.width, frame.height, &rgb)?),
-            Some(image::sdr_tile(
-                frame.width,
-                frame.height,
-                &rgb,
-                display.panel_peak_nits,
-                factor,
-            )),
-        ),
-        _ => (None, None),
-    };
-    Ok(Lane {
-        metadata,
-        stats,
-        target,
-        tile,
-        y: mapped.y,
-    })
 }
 
 /// A full-precision number (the shortest text that reads back to the same f64).
@@ -153,7 +199,7 @@ fn number(value: f64) -> String {
     format!("{value}")
 }
 
-fn stream_name(stream: u64) -> String {
+pub fn stream_name(stream: u64) -> String {
     format!("s{stream:06}")
 }
 
@@ -161,20 +207,91 @@ pub fn panel_name(peak: f64) -> String {
     format!("p{peak}")
 }
 
+/// The five luminance deltas (mean, p01, p50, p99, peak).
+fn delta_cells(deltas: &Deltas) -> [String; 5] {
+    [deltas.mean, deltas.p01, deltas.p50, deltas.p99, deltas.peak].map(number)
+}
+
+/// The proxy columns of one trim-preview row over `active` pixels.
+fn proxy_cells(proxy: &ProxyLane, active: f64) -> Vec<String> {
+    let step = proxy.step;
+    let code = |value: Option<u16>| value.map_or_else(String::new, |code| code.to_string());
+    let optional = |value: Option<f64>| value.map_or_else(String::new, number);
+    let excursions = &proxy.excursions;
+    let mut cells = vec![
+        step.map_or_else(|| proxy::NO_MATCHING_L8.to_owned(), |step| step.label()),
+        code(step.map(|step| u16::from(step.index))),
+        code(step.map(|step| step.power)),
+        code(step.map(|step| step.saturation_gain)),
+        optional(step.map(|step| step.gamma())),
+        optional(step.map(|step| step.gain())),
+    ];
+    cells.extend(delta_cells(&proxy.l3));
+    cells.push(number(proxy.l3.chroma));
+    cells.extend(delta_cells(&proxy.l8));
+    cells.push(number(proxy.l8.chroma));
+    cells.extend([
+        number(excursions.x_outside as f64 / active),
+        optional(excursions.x_range.map(|range| range.0)),
+        optional(excursions.x_range.map(|range| range.1)),
+        number(excursions.negative as f64 / active),
+        optional(excursions.channel_min),
+    ]);
+    cells
+}
+
+/// A difference image of each pair (minuend, subtrahend) as a tile on the common scale, left
+/// to right; every pair's active pixels are added to its summary.
+fn diff_image(
+    linear: &LinearFrame,
+    crop: &Crop,
+    factor: usize,
+    pairs: &[(&[f64], &[f64])],
+    summaries: &mut [DiffSummary],
+) -> Result<Vec<u8>> {
+    let (width, height) = (linear.width, linear.height);
+    let (tile_width, tile_height) = (width.div_ceil(factor), height.div_ceil(factor));
+    let mut tiles = Vec::with_capacity(pairs.len());
+    for (&(minuend, subtrahend), summary) in pairs.iter().zip(summaries) {
+        let deltas: Vec<f64> = minuend
+            .iter()
+            .zip(subtrahend)
+            .map(|(&a, &b)| delta_codes(a, b))
+            .collect();
+        for (index, &delta) in deltas.iter().enumerate() {
+            if crop.contains(index % width, index / width) {
+                summary.pixels += 1;
+                summary.saturated += u64::from(delta.abs() >= DIFF_SCALE_CODES);
+                summary.max_abs_codes = summary.max_abs_codes.max(delta.abs());
+            }
+        }
+        let (_, _, small) = image::downscale(width, height, &deltas, factor, image::mean);
+        tiles.push(small.into_iter().map(image::diff_colour).collect());
+    }
+    let (sheet_width, pixels) = image::sheet(tile_width, tile_height, &tiles);
+    image::srgb_png(sheet_width, tile_height, &pixels)
+}
+
 impl<'a> Renderer<'a> {
     pub fn new(plan: &'a Plan, track: TrackIdentity, out: &'a mut Output) -> Result<Self> {
         let mut csv = out.writer("frames.csv")?;
         csv_line(&mut csv, &FRAMES_CSV_HEADER.map(str::to_owned))?;
-        let variants = plan.variants.len();
+        let (variants, panels) = (plan.variants.len(), plan.displays.len());
+        let temporal = vec![vec![Temporal::default(); variants]; panels];
+        let summaries = |count: usize| vec![vec![DiffSummary::default(); count]; panels];
         Ok(Self {
             plan,
             track,
             out,
             csv,
-            temporal: vec![vec![Temporal::default(); variants]; plan.displays.len()],
+            temporal: [temporal.clone(), temporal],
             decoded: 0,
             state: RunState {
-                diffs: vec![vec![DiffSummary::default(); variants - 1]; plan.displays.len()],
+                diffs: summaries(variants - 1),
+                proxy_diffs: summaries(variants - 1),
+                l3_effects: summaries(variants),
+                l8_effects: summaries(variants),
+                excursions: vec![vec![Excursions::default(); variants]; panels],
                 ..RunState::default()
             },
         })
@@ -251,12 +368,22 @@ impl<'a> Renderer<'a> {
             self.state.target_clipped += clipped;
         }
         for panel in 0..self.plan.displays.len() {
-            let display = self.plan.displays[panel];
-            let lanes = self.lanes(frame, linear, &display, sample.then_some(factor))?;
-            self.rows(frame, panel, &lanes, &source)?;
-            if let Some(record) = record.as_mut() {
-                let images = self.images(frame, panel, linear, factor, lanes)?;
-                record.panels.push(images);
+            let lanes = self.lanes(frame, linear, panel, sample.then_some(factor))?;
+            let (open, proxy): (Vec<_>, Vec<_>) = lanes
+                .into_iter()
+                .map(|lanes| (lanes.open, lanes.proxy))
+                .unzip();
+            let models = [
+                (Model::Open, open.into_iter().collect::<Option<Vec<Lane>>>()),
+                (Model::Proxy, proxy.into_iter().collect()),
+            ];
+            for (model, lanes) in models {
+                let Some(lanes) = lanes else { continue };
+                self.rows(frame, panel, model, &lanes, &source)?;
+                if let Some(record) = record.as_mut() {
+                    let images = self.images(frame, panel, model, linear, factor, lanes)?;
+                    record.panels.push(images);
+                }
             }
         }
         self.state.samples.extend(record);
@@ -268,15 +395,14 @@ impl<'a> Renderer<'a> {
         &self,
         frame: FrameRef,
         linear: &LinearFrame,
-        display: &Display,
+        panel: usize,
         factor: Option<usize>,
-    ) -> Result<Vec<Lane>> {
+    ) -> Result<Vec<VariantLanes>> {
         let plan = self.plan;
         std::thread::scope(|scope| {
             let handles: Vec<_> = (0..plan.variants.len())
                 .map(|variant| {
-                    let metadata = plan.variant_metadata(variant, frame.shot);
-                    scope.spawn(move || lane(plan, linear, metadata, display, factor))
+                    scope.spawn(move || variant_lanes(plan, frame, linear, variant, panel, factor))
                 })
                 .collect();
             handles
@@ -290,28 +416,35 @@ impl<'a> Renderer<'a> {
         &mut self,
         frame: FrameRef,
         panel: usize,
+        model: Model,
         lanes: &[Lane],
         source: &[String; 5],
     ) -> Result<()> {
-        let display = self.plan.displays[panel];
+        let display: Display = self.plan.displays[panel];
         let reference = lanes[0].stats;
+        let active = self.plan.crop.pixels() as f64;
         for (variant, lane) in lanes.iter().enumerate() {
             let stats = lane.stats;
-            let (deltas, boundary, step) = if variant == 0 {
-                (vec![String::new(); 5], String::new(), String::new())
+            let (deltas, boundary, step, chroma) = if variant == 0 {
+                (
+                    vec![String::new(); 5],
+                    String::new(),
+                    String::new(),
+                    String::new(),
+                )
             } else {
                 let deltas = Deltas::between(&stats, &reference);
-                let (boundary, step) =
-                    self.temporal[panel][variant].step(frame.stream, frame.shot, deltas.mean);
+                let temporal = &mut self.temporal[model.index()][panel][variant];
+                let (boundary, step) = temporal.step(frame.stream, frame.shot, deltas.mean);
                 (
-                    [deltas.mean, deltas.p01, deltas.p50, deltas.p99, deltas.peak]
-                        .map(number)
-                        .to_vec(),
+                    delta_cells(&deltas).to_vec(),
                     boundary.name().to_owned(),
                     step.map_or_else(String::new, number),
+                    number(deltas.chroma),
                 )
             };
             let entry = &self.plan.variants[variant];
+            let written = self.plan.variant_metadata(variant, frame.shot);
             let mut cells = vec![
                 frame.decoded.to_string(),
                 frame.stream.to_string(),
@@ -319,11 +452,11 @@ impl<'a> Renderer<'a> {
                 frame.shot.to_string(),
                 entry.label.clone(),
                 entry.look().to_owned(),
-                "open".to_owned(),
+                model.name().to_owned(),
                 number(display.panel_peak_nits),
                 self.plan.curve.name().to_owned(),
-                number(lane.metadata.max_code),
-                number(lane.metadata.avg_code),
+                number(written.max_code),
+                number(written.avg_code),
             ];
             cells.extend(
                 [
@@ -343,16 +476,28 @@ impl<'a> Renderer<'a> {
             cells.push(boundary);
             cells.push(step);
             cells.extend(source.iter().cloned());
+            cells.push(number(stats.chroma));
+            cells.push(chroma);
+            cells.push(number(lane.metadata.max_code));
+            cells.push(number(lane.metadata.avg_code));
+            match &lane.proxy {
+                Some(proxy) => {
+                    cells.extend(proxy_cells(proxy, active));
+                    self.state.excursions[panel][variant].merge(&proxy.excursions);
+                }
+                None => cells.extend(vec![String::new(); PROXY_COLUMNS]),
+            }
             csv_line(&mut self.csv, &cells)?;
         }
         Ok(())
     }
 
-    /// The target frames, the sheet and the difference image of one sample on one panel.
+    /// One model's target frames, sheet and difference images of one sample on one panel.
     fn images(
         &mut self,
         frame: FrameRef,
         panel: usize,
+        model: Model,
         linear: &LinearFrame,
         factor: usize,
         lanes: Vec<Lane>,
@@ -360,57 +505,97 @@ impl<'a> Renderer<'a> {
         let peak = self.plan.displays[panel].panel_peak_nits;
         let (width, height) = (linear.width, linear.height);
         let (tile_width, tile_height) = (width.div_ceil(factor), height.div_ceil(factor));
+        let (dir, panel_dir) = (model.dir(), panel_name(peak));
         let name = stream_name(frame.stream);
+        let path = |kind: &str| format!("{dir}{kind}/{panel_dir}/{name}.png");
         let mut images = PanelImages {
+            model,
             peak,
-            sheet: format!("sheets/{}/{name}.png", panel_name(peak)),
-            diff: format!("diffs/{}/{name}.png", panel_name(peak)),
+            sheet: path("sheets"),
+            diff: path("diffs"),
+            effects: (model == Model::Proxy).then(|| (path("l3"), path("l8"))),
             targets: Vec::new(),
         };
         let mut tiles = Vec::with_capacity(lanes.len());
         let mut ys = Vec::with_capacity(lanes.len());
+        let mut proxies = Vec::with_capacity(lanes.len());
         for (variant, lane) in lanes.into_iter().enumerate() {
             let (bytes, clipped) = lane.target.context("a sample lane keeps its target")?;
-            let path = format!(
-                "frames/{}/{}/{name}.png",
-                panel_name(peak),
+            let target = format!(
+                "{dir}frames/{panel_dir}/{}/{name}.png",
                 self.plan.variants[variant].label
             );
-            self.out.write(&path, &bytes)?;
+            self.out.write(&target, &bytes)?;
             self.state.target_clipped += clipped;
-            images.targets.push(path);
+            images.targets.push(target);
             tiles.push(lane.tile.context("a sample lane keeps its tile")?);
             ys.push(lane.y.context("a sample lane keeps its pixels")?);
+            proxies.extend(lane.proxy);
         }
         let (sheet_width, sheet) = image::sheet(tile_width, tile_height, &tiles);
         self.out.write(
             &images.sheet,
             &image::srgb_png(sheet_width, tile_height, &sheet)?,
         )?;
-        let mut diff_tiles = Vec::with_capacity(ys.len() - 1);
-        for (candidate, y) in ys[1..].iter().enumerate() {
-            let deltas: Vec<f64> = y
-                .iter()
-                .zip(&ys[0])
-                .map(|(&c, &r)| delta_codes(c, r))
-                .collect();
-            let summary = &mut self.state.diffs[panel][candidate];
-            for (index, &delta) in deltas.iter().enumerate() {
-                if self.plan.crop.contains(index % width, index / width) {
-                    summary.pixels += 1;
-                    summary.saturated += u64::from(delta.abs() >= DIFF_SCALE_CODES);
-                    summary.max_abs_codes = summary.max_abs_codes.max(delta.abs());
-                }
-            }
-            let (_, _, small) = image::downscale(width, height, &deltas, factor, image::mean);
-            diff_tiles.push(small.into_iter().map(image::diff_colour).collect());
+        let crop = self.plan.crop;
+        let pairs: Vec<(&[f64], &[f64])> = ys[1..]
+            .iter()
+            .map(|y| (y.as_slice(), ys[0].as_slice()))
+            .collect();
+        let summaries = match model {
+            Model::Open => &mut self.state.diffs[panel],
+            Model::Proxy => &mut self.state.proxy_diffs[panel],
+        };
+        let diff = diff_image(linear, &crop, factor, &pairs, summaries)?;
+        self.out.write(&images.diff, &diff)?;
+        if let Some((l3_path, l8_path)) = &images.effects {
+            self.effects(linear, factor, panel, (l3_path, l8_path), &ys, &proxies)?;
         }
-        let (diff_width, diff) = image::sheet(tile_width, tile_height, &diff_tiles);
-        self.out.write(
-            &images.diff,
-            &image::srgb_png(diff_width, tile_height, &diff)?,
-        )?;
         Ok(images)
+    }
+
+    /// The trim preview's L3 effect (L3 stage minus open control) and L8 effect (trim preview
+    /// minus L3 stage), one tile per variant.
+    fn effects(
+        &mut self,
+        linear: &LinearFrame,
+        factor: usize,
+        panel: usize,
+        (l3_path, l8_path): (&str, &str),
+        ys: &[Vec<f64>],
+        proxies: &[ProxyLane],
+    ) -> Result<()> {
+        let crop = self.plan.crop;
+        let mut l3_pairs = Vec::with_capacity(proxies.len());
+        let mut l8_pairs = Vec::with_capacity(proxies.len());
+        for (proxy, y) in proxies.iter().zip(ys) {
+            let open = proxy
+                .open_y
+                .as_deref()
+                .context("a sample keeps its open stage")?;
+            let l3 = proxy
+                .l3_y
+                .as_deref()
+                .context("a sample keeps its L3 stage")?;
+            l3_pairs.push((l3, open));
+            l8_pairs.push((y.as_slice(), l3));
+        }
+        let l3 = diff_image(
+            linear,
+            &crop,
+            factor,
+            &l3_pairs,
+            &mut self.state.l3_effects[panel],
+        )?;
+        self.out.write(l3_path, &l3)?;
+        let l8 = diff_image(
+            linear,
+            &crop,
+            factor,
+            &l8_pairs,
+            &mut self.state.l8_effects[panel],
+        )?;
+        self.out.write(l8_path, &l8)
     }
 
     pub fn finish(self) -> Result<RunState> {

@@ -9,8 +9,11 @@
 //! - Shot 2, frames 10-15: a fade, the whole active area grey at Y 400 + 40 per frame. Measured
 //!   62/1500/2800, written 12/1500/2800 (534 nits).
 //!
-//! The looks: `off` (none), `l3` (L3 +678/0/0, -30/+45/-60, 0/0/0 by shot) and `auto` (the same L3
-//! plus L8 at targets 1 and 27 and L2 at 2081 and 2851).
+//! The looks: `off` (none), `l3` (L3 +678/0/0, -5/+45/-60, 0/0/+300 by shot) and `auto` (the same
+//! L3 plus L8 at targets 1 and 27 and L2 at 2081 and 2851). The trim preview's L1 + L3
+//! (written plus L3) is then 690/2076/3697, 0/1145/2021 and 12/1500/3100: shot 0 moves L1 min
+//! only, which no curve reads; shot 1 drops max below 100 nits (2021, 86 nits); shot 2 lifts
+//! max from 534 to 1049 nits (3100), above the 600- and 1000-nit peaks.
 
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
@@ -38,7 +41,7 @@ pub const SHOTS: [(u64, (u16, u16, u16)); 3] = [
 ];
 /// Written L1 (min, avg, max): `L1::clamped` by hand, min <= 12, max >= 2081, V29 avg >= 819.
 pub const WRITTEN: [(u16, u16, u16); 3] = [(12, 2076, 3697), (5, 1100, 2081), (12, 1500, 2800)];
-pub const L3: [(i16, i16, i16); 3] = [(678, 0, 0), (-30, 45, -60), (0, 0, 0)];
+pub const L3: [(i16, i16, i16); 3] = [(678, 0, 0), (-5, 45, -60), (0, 0, 300)];
 /// The default samples: the middle frame of each shot (index (n - 1) / 2 of its frames).
 pub const SAMPLES: [u64; 3] = [2, 7, 12];
 pub const PANELS: [&str; 3] = ["100", "600", "1000"];

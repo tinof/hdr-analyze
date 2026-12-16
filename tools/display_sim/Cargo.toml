@@ -25,4 +25,7 @@ cc = "1.2"
 pkg-config = "0.3"
 
 [dev-dependencies]
+# For the L8 target nits of proxy-v1's tests (`trim_target_nits`); no features, as in
+# dovi_rpu_builder.
+dolby_vision = "3.4"
 tempfile = "3"

@@ -40,12 +40,12 @@ pub fn read_csv(path: &Path) -> Vec<HashMap<String, String>> {
 
 /// A decoded PNG: width, height, samples, bit depth, cICP and whether it has an sRGB chunk.
 pub struct Png {
-    width: usize,
-    height: usize,
-    samples: Vec<u16>,
-    depth: u8,
-    cicp: Option<[u8; 4]>,
-    srgb: bool,
+    pub width: usize,
+    pub height: usize,
+    pub samples: Vec<u16>,
+    pub depth: u8,
+    pub cicp: Option<[u8; 4]>,
+    pub srgb: bool,
 }
 
 pub fn read_png(path: &Path) -> Png {
@@ -87,7 +87,7 @@ pub fn read_png(path: &Path) -> Png {
 }
 
 impl Png {
-    fn pixel(&self, x: usize, y: usize) -> [u16; 3] {
+    pub fn pixel(&self, x: usize, y: usize) -> [u16; 3] {
         let at = 3 * (y * self.width + x);
         [self.samples[at], self.samples[at + 1], self.samples[at + 2]]
     }
@@ -464,6 +464,22 @@ pub fn check_record(out: &Path, clip: &Clip) {
             );
         }
     }
+    check_hashes(out, &record);
+    let page = std::fs::read_to_string(out.join("index.html")).unwrap();
+    for text in [
+        "Open curve · L1 only",
+        "Dolby display response unknown",
+        "sheets/p600/s000007.png",
+        "diffs/p1000/s000012.png",
+        "legend.png",
+    ] {
+        assert!(page.contains(text), "index.html lacks {text}");
+    }
+    assert!(!page.contains("<script") && !page.contains("http"));
+}
+
+/// run.json hashes every other file of the package, and only those.
+pub fn check_hashes(out: &Path, record: &Value) {
     let outputs = record["outputs"].as_object().unwrap();
     let mut files = Vec::new();
     let mut pending = vec![out.to_path_buf()];
@@ -492,15 +508,4 @@ pub fn check_record(out: &Path, clip: &Clip) {
             "{file}"
         );
     }
-    let page = std::fs::read_to_string(out.join("index.html")).unwrap();
-    for text in [
-        "Open curve · L1 only",
-        "Dolby display response unknown",
-        "sheets/p600/s000007.png",
-        "diffs/p1000/s000012.png",
-        "legend.png",
-    ] {
-        assert!(page.contains(text), "index.html lacks {text}");
-    }
-    assert!(!page.contains("<script") && !page.contains("http"));
 }

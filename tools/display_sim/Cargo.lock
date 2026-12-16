@@ -283,6 +283,7 @@ dependencies = [
  "anyhow",
  "cc",
  "clap",
+ "dolby_vision",
  "dovi_rpu_builder",
  "ffmpeg-next",
  "pkg-config",

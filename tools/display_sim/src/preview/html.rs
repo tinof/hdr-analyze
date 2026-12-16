@@ -1,12 +1,13 @@
 //! `index.html`: a static page (no script, no network) that shows the sheets and difference
-//! images with their captions. Each caption names the model ("Open curve · L1 only"), the
-//! simulated panel and its SDR encoding apart, and "Dolby display response unknown"; the images
-//! themselves carry no text.
+//! images with their captions. Each caption names the model ("Open curve · L1 only" or
+//! "Experimental trim preview"), the simulated panel and its SDR encoding apart, and "Dolby
+//! display response unknown"; the images themselves carry no text.
 
 use std::fmt::Write as _;
 
 use crate::preview::image::DIFF_SCALE_CODES;
-use crate::preview::render::RunState;
+use crate::preview::proxy;
+use crate::preview::render::{Model, PanelImages, RunState};
 use crate::preview::{Plan, CAVEAT, MODEL_LABEL};
 
 /// Text for HTML content and attribute values.
@@ -28,13 +29,28 @@ img{display:block;max-width:100%;height:auto}figure{margin:1em 0 2em}figcaption{
 table{border-collapse:collapse}td,th{padding:0.2em 0.6em;text-align:left}a{color:#9cf}\
 .legend{display:flex;justify-content:space-between;width:256px;font-size:0.8em}";
 
-fn caption(plan: &Plan, peak: f64) -> String {
+fn caption(plan: &Plan, model: Model, peak: f64) -> String {
     let black = plan.displays[0].panel_black_nits;
+    let curve = plan.curve.name();
+    let setup = match model {
+        Model::Open => {
+            format!("the {curve} curve of libplacebo 7.387.0 from the written L1 max and avg")
+        }
+        Model::Proxy => {
+            let l8 = proxy::l8_index(peak).map_or_else(
+                || format!("{}: L1 + L3 only", proxy::NO_MATCHING_L8),
+                |index| format!("then the gamma and saturation proxy of the L8 of target index {index} where a look carries one"),
+            );
+            format!(
+                "the {curve} curve of libplacebo 7.387.0 from the written L1 + L3 max and avg, {l8} ({})",
+                proxy::FORMULA
+            )
+        }
+    };
     format!(
-        "{MODEL_LABEL}. Simulated display: {peak} nits peak, {black} nits black, the {} curve of \
-         libplacebo 7.387.0 from the written L1 max and avg. SDR encoding: displayed nits / {peak}, \
-         BT.2020 to BT.709, clipped to 0..1, sRGB, 8-bit. {CAVEAT}.",
-        plan.curve.name()
+        "{}. Simulated display: {peak} nits peak, {black} nits black, {setup}. SDR encoding: \
+         displayed nits / {peak}, BT.2020 to BT.709, clipped to 0..1, sRGB, 8-bit. {CAVEAT}.",
+        model.label()
     )
 }
 
@@ -64,20 +80,89 @@ fn legend(page: &mut String) {
     );
 }
 
+fn intro(plan: &Plan, page: &mut String) {
+    let curve = escape(plan.curve.name());
+    if plan.mode.open() {
+        let _ = write!(
+            page,
+            "<p><strong>{MODEL_LABEL}.</strong> These pictures show what libplacebo's open {curve} \
+             curve predicts from the L1 a conversion writes, on simulated displays. L3, L8 and L2 \
+             are listed in run.json and shots.csv but not applied, so manifests that differ only \
+             in their look show the same pictures here.</p>"
+        );
+    }
+    if plan.mode.proxy() {
+        let _ = write!(
+            page,
+            "<p><strong>{}.</strong> {}. The same {curve} curve is set up from the written L1 \
+             plus L3 max and avg (L3 min is reported, not applied); then, at 100 nits (L8 target \
+             index 1) and 600 nits (index 27) only, the L8 power becomes a gamma on the displayed \
+             luminance between panel black and peak, and the L8 saturation gain scales each \
+             channel's difference from it. Other panels show {}; L2 is never applied. run.json \
+             publishes the operation order ({}). The L3 effect (L3 stage minus open control) and \
+             the L8 effect (trim preview minus L3 stage) are shown apart.</p>",
+            proxy::LABEL,
+            proxy::HYPOTHESIS,
+            proxy::NO_MATCHING_L8,
+            proxy::FORMULA
+        );
+    }
+    let _ = write!(
+        page,
+        "<p><strong>{CAVEAT}.</strong> These simulated displays illustrate; only a playback test \
+         can establish what a particular TV does.</p>"
+    );
+}
+
+fn figures(plan: &Plan, panel: &PanelImages, page: &mut String) {
+    let caption = escape(&caption(plan, panel.model, panel.peak));
+    let (count, peak, name) = (plan.variants.len(), panel.peak, panel.model.name());
+    let _ = write!(
+        page,
+        "<figure><img src=\"{}\" alt=\"{name} sheet, {peak} nits\"><figcaption>Tiles 1 to {count}, \
+         as in the table above. {caption}</figcaption></figure>\
+         <figure><img src=\"{}\" alt=\"{name} difference, {peak} nits\"><figcaption>Candidates \
+         minus the reference, tiles 2 to {count} in order, on the legend's scale. {caption}\
+         </figcaption></figure>",
+        escape(&panel.sheet),
+        escape(&panel.diff),
+    );
+    if let Some((l3, l8)) = &panel.effects {
+        let _ = write!(
+            page,
+            "<figure><img src=\"{}\" alt=\"L3 effect, {peak} nits\"><figcaption>L3 effect: the L3 \
+             stage minus the open control, tiles 1 to {count}, on the legend's scale. {caption}\
+             </figcaption></figure>\
+             <figure><img src=\"{}\" alt=\"L8 effect, {peak} nits\"><figcaption>L8 effect: the trim \
+             preview minus the L3 stage, tiles 1 to {count}, on the legend's scale. {caption}\
+             </figcaption></figure>",
+            escape(l3),
+            escape(l8),
+        );
+    }
+    page.push_str("<p>Target frames (16-bit PQ BT.2020 PNG, displayed nits):");
+    for (variant, target) in plan.variants.iter().zip(&panel.targets) {
+        let _ = write!(
+            page,
+            " <a href=\"{}\">{}</a>",
+            escape(target),
+            escape(&variant.label)
+        );
+    }
+    page.push_str("</p>");
+}
+
 /// The whole page.
 pub fn page(plan: &Plan, state: &RunState) -> String {
+    let label = escape(&plan.model_label());
     let mut page = String::new();
     let _ = write!(
         page,
         "<!doctype html>\n<html lang=\"en\"><head><meta charset=\"utf-8\">\
-         <title>display_preview: {MODEL_LABEL}</title><style>{STYLE}</style></head><body>\
-         <h1>{MODEL_LABEL}</h1><p><strong>{CAVEAT}.</strong> These pictures show what libplacebo's \
-         open {} curve predicts from the L1 a conversion writes, on simulated displays. They \
-         illustrate; only a playback test can establish what a particular TV does. L3, L8 and L2 \
-         are listed in run.json and shots.csv but not applied, so manifests that differ only in \
-         their look show the same pictures here.</p>",
-        escape(plan.curve.name())
+         <title>display_preview: {label}</title><style>{STYLE}</style></head><body>\
+         <h1>{label}</h1>"
     );
+    intro(plan, &mut page);
     variants_table(plan, &mut page);
     legend(&mut page);
     for sample in &state.samples {
@@ -88,30 +173,7 @@ pub fn page(plan: &Plan, state: &RunState) -> String {
             frame.stream, frame.decoded, frame.pts, frame.shot
         );
         for panel in &sample.panels {
-            let caption = escape(&caption(plan, panel.peak));
-            let _ = write!(
-                page,
-                "<figure><img src=\"{}\" alt=\"sheet, {} nits\"><figcaption>Tiles 1 to {}, as in the \
-                 table above. {caption}</figcaption></figure>\
-                 <figure><img src=\"{}\" alt=\"difference, {} nits\"><figcaption>Candidates minus the \
-                 reference, tiles 2 to {} in order, on the legend's scale. {caption}</figcaption></figure>",
-                escape(&panel.sheet),
-                panel.peak,
-                plan.variants.len(),
-                escape(&panel.diff),
-                panel.peak,
-                plan.variants.len()
-            );
-            page.push_str("<p>Target frames (16-bit PQ BT.2020 PNG, displayed nits):");
-            for (variant, target) in plan.variants.iter().zip(&panel.targets) {
-                let _ = write!(
-                    page,
-                    " <a href=\"{}\">{}</a>",
-                    escape(target),
-                    escape(&variant.label)
-                );
-            }
-            page.push_str("</p>");
+            figures(plan, panel, &mut page);
         }
         let _ = write!(
             page,
