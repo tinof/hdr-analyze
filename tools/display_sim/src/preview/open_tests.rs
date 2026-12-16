@@ -42,9 +42,9 @@ fn a_neutral_ramp_matches_the_simulator_at_every_bin() {
                 let metadata = Metadata { max_code, avg_code };
                 let response = Response::new(curve, &display(panel), &metadata).unwrap();
                 let mapping = Mapping::new(curve, &display(panel), &metadata).unwrap();
-                for bin in 0..BINS {
+                assert_eq!(response.bins.len(), BINS);
+                for (bin, &want) in response.bins.iter().enumerate() {
                     let nits = pq_eotf(bin as f64 / 4095.0);
-                    let want = response.bins[bin];
                     let got = displayed_luminance(&mapping, nits);
                     let (rgb, y) = displayed_rgb(&mapping, [nits; 3]);
                     for value in [got, y, rgb[0], rgb[1], rgb[2]] {

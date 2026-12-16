@@ -281,8 +281,10 @@ fn plane(frame: &frame::Video, index: usize, width: usize, height: usize) -> Vec
     for row in 0..height {
         let line = &data[row * stride..row * stride + 2 * width];
         out.extend(
-            line.chunks_exact(2)
-                .map(|pair| u16::from_le_bytes([pair[0], pair[1]])),
+            line.as_chunks::<2>()
+                .0
+                .iter()
+                .map(|&pair| u16::from_le_bytes(pair)),
         );
     }
     out
