@@ -10,6 +10,8 @@
 #                        The file-size note comes from the global ship hook (size-check.sh), which
 #                        reads .claude/workflow.md "## Size limits"; this hook does not give it.
 #
+#   rust-check.sh stop-check   Read-only source checks with locked, offline Cargo for Codex.
+#
 # State: ${TMPDIR:-/tmp}/claude-rust-check/<session_id>/{files,blocks}
 # No touched files -> the Stop hook exits immediately without starting cargo.
 #
@@ -84,7 +86,7 @@ mark)
     echo 0 >"$state/blocks"
     exit 0
     ;;
-stop) ;;
+stop | stop-check) ;;
 *) exit 0 ;;
 esac
 
@@ -107,9 +109,15 @@ owners=()
 for ((i = 0; i < ${#touched[@]}; i++)); do
     f="${touched[i]}"
     owners[i]=""
-    dir="$(dirname -- "$f")"
-    [ -d "$dir" ] || continue
-    root="$(git -C "$dir" rev-parse --show-toplevel 2>/dev/null)" || continue
+    if [ "$mode" = stop-check ]; then
+        # The Codex adapter supplies one checkout, including deleted paths.
+        root="$(git rev-parse --show-toplevel 2>/dev/null)" || continue
+        case "$f" in "$root"/*) ;; *) continue ;; esac
+    else
+        dir="$(dirname -- "$f")"
+        [ -d "$dir" ] || continue
+        root="$(git -C "$dir" rev-parse --show-toplevel 2>/dev/null)" || continue
+    fi
     [ -f "$root/Cargo.toml" ] || continue
     owners[i]="$root"
     contains "$root" ${roots[@]+"${roots[@]}"} || roots+=("$root")
@@ -177,7 +185,13 @@ for root in "${roots[@]}"; do
     for r in ${rel[@]+"${rel[@]}"}; do
         [[ "$r" == *.rs && -f "$root/$r" ]] && fmt+=("$root/$r")
     done
+    if [ "$mode" = stop-check ]; then
+        if [ "${#fmt[@]}" -gt 0 ] && ! rustfmt --edition 2021 --check --quiet -- "${fmt[@]}" >/dev/null 2>&1; then
+            report+=("Check formatting of the touched Rust files with the project cargo fmt commands.")
+        fi
+    else
     [ "${#fmt[@]}" -gt 0 ] && rustfmt --quiet -- "${fmt[@]}" >/dev/null 2>&1
+    fi
 
     # 2. Clippy: the workspace, plus any excluded tools/<crate> that was touched.
     #    Each entry is "<path prefix to prepend>|<manifest path or empty>".
@@ -193,6 +207,7 @@ for root in "${roots[@]}"; do
         prefix="${run%%|*}"
         manifest="${run#*|}"
         args=(clippy --all-targets --message-format=short --color=never)
+        [ "$mode" = stop-check ] && args+=(--locked --offline)
         if [ -n "$manifest" ]; then args+=(--manifest-path "$manifest"); else args+=(--workspace); fi
 
         out="$(cd "$root" && with_timeout "$CLIPPY_TIMEOUT" cargo "${args[@]}" 2>&1)"
@@ -241,7 +256,14 @@ for root in "${roots[@]}"; do
     fi
 
     # 4. CUDA kernels: compile each touched .cu file to PTX and discard the output.
-    [ -n "$nvcc" ] || continue
+    if [ -z "$nvcc" ]; then
+        if [ "$mode" = stop-check ]; then
+            for r in ${rel[@]+"${rel[@]}"}; do
+                [[ "$r" == *.cu ]] && report+=("nvcc unavailable for $r.")
+            done
+        fi
+        continue
+    fi
     for r in ${rel[@]+"${rel[@]}"}; do
         [[ "$r" == *.cu && -f "$root/$r" ]] || continue
         out="$(cd "$root" && with_timeout "$NVCC_TIMEOUT" "$nvcc" -ptx -o /dev/null "$r" 2>&1)"
@@ -259,6 +281,15 @@ for root in "${roots[@]}"; do
     done
 done
 
+
+if [ "$mode" = stop-check ]; then
+    [ -n "$infra_error" ] && report+=("$infra_error")
+    if [ "${#report[@]}" -gt 0 ]; then
+        emit_system_message "$(printf '%s\n' "${report[@]:0:$MAX_LINES}")"
+    fi
+    finish_state
+    exit 0
+fi
 
 if [ "${#report[@]}" -eq 0 ]; then
     if [ -n "$infra_error" ]; then

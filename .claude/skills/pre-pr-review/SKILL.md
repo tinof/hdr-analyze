@@ -247,7 +247,7 @@ that list and step 3's list. Do the same after every later fix round, and run th
 | `gemini-harness` | `.claude/workflows/tests/pre-pr-gemini-test.sh` (fake agy; about 1 minute). Only where `command -v setsid && test -d /proc/self` passes (Linux); on macOS it cannot run, CI runs it: report it as "left to CI", not as a blocker |
 | `pre-pr-record` | `.claude/skills/pre-pr-review/tests/clear-record-test.sh` (a throwaway repo; seconds) |
 | `reviewer-yield` | `.claude/skills/pre-pr-review/tests/reviewer-yield-test.sh` (hand-made records; seconds) |
-| `rust-check-hook` | `.claude/hooks/tests/rust-check-hold-test.sh` (a throwaway repo and worktrees, stub cargo and rustfmt; seconds) |
+| `rust-check-hook` | `.claude/hooks/tests/rust-check-hold-test.sh && python3 .codex/hooks/test_rust_feedback.py` (a throwaway repo and worktrees, stub cargo and rustfmt; seconds) |
 | `panel-trigger` | `.claude/workflows/tests/pre-pr-panel-trigger-test.sh` (the panel's `gatesOnly` mode under node; seconds) |
 
 The `test` gate is `scripts/ci/test-gate.sh`, the same script the `gate` of `.claude/workflow.md`

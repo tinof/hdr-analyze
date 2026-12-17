@@ -44,7 +44,7 @@ review-surfaces: exec github
 - `gemini-harness`: `.claude/workflows/tests/pre-pr-gemini-test.sh`; paths `'.claude/workflows/pre-pr-gemini.*'` `'.claude/workflows/tests/'` `'.agents/agents/pre-pr-reviewer.md'`; where `probe:setsid or ci`.
 - `pre-pr-record`: `.claude/skills/pre-pr-review/tests/clear-record-test.sh`; paths `'.claude/skills/pre-pr-review/clear-record.sh'` `'.claude/skills/pre-pr-review/tests/'`; where `local`.
 - `reviewer-yield`: `.claude/skills/pre-pr-review/tests/reviewer-yield-test.sh`; paths `'.claude/skills/pre-pr-review/reviewer-yield.sh'` `'.claude/skills/pre-pr-review/tests/'`; where `local`.
-- `rust-check-hook`: `.claude/hooks/tests/rust-check-hold-test.sh`; paths `'.claude/hooks/'`; where `local`.
+- `rust-check-hook`: `.claude/hooks/tests/rust-check-hold-test.sh && python3 .codex/hooks/test_rust_feedback.py`; paths `'.claude/hooks/' '.codex/hooks/' '.codex/hooks.json'`; where `local`.
 - `panel-trigger`: `.claude/workflows/tests/pre-pr-panel-trigger-test.sh`; paths `'.claude/workflows/pre-pr-panel.js'` `'.claude/workflows/tests/pre-pr-panel-trigger-test.sh'`; where `local`.
 
 ## Tier 2 paths
