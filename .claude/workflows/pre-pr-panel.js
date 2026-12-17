@@ -55,7 +55,7 @@ if (any(/^\.claude\/skills\/pre-pr-review\/(clear-record\.sh$|tests\/)/)) gates.
 // The reviewer-yield observer of /pre-pr-review step 7 and its test.
 if (any(/^\.claude\/skills\/pre-pr-review\/(reviewer-yield\.sh$|tests\/)/)) gates.add('reviewer-yield')
 // The end-of-turn Rust check hook and its builder-hold test.
-if (any(/^\.claude\/hooks\//)) gates.add('rust-check-hook')
+if (any(/^\.claude\/hooks\/|^\.codex\/(?:hooks\/|hooks\.json$)/)) gates.add('rust-check-hook')
 // This script's reviewer decision and gate list, and their test.
 if (any(/^\.claude\/workflows\/(pre-pr-panel\.js$|tests\/pre-pr-panel-trigger-test\.sh$)/)) gates.add('panel-trigger')
 const requiredGates = [...gates]

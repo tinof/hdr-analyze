@@ -57,6 +57,10 @@ const cases = [
   check('look alone does not trigger a hard review', look.hard === false && look.fable === false)
   const g = await run({ base: 'origin/main', files: ['.claude/hooks/rust-check.sh', '.claude/workflows/pre-pr-panel.js'], gatesOnly: true })
   check('gates: the hook path requires rust-check-hook', g.requiredGates.includes('rust-check-hook'))
+  for (const file of ['.codex/hooks.json', '.codex/hooks/rust-feedback.py']) {
+    const codex = await run({ base: 'origin/main', files: [file], gatesOnly: true })
+    check('gates: ' + file + ' requires rust-check-hook', codex.requiredGates.includes('rust-check-hook'))
+  }
   check('gates: the panel requires panel-trigger', g.requiredGates.includes('panel-trigger'))
   for (const f of ['tools/display_sim/src/tm_shim.c', 'scripts/build-libplacebo.sh', 'tools/display_sim/build.rs', 'tools/display_sim/Cargo.lock']) {
     const t = await run({ base: 'origin/main', files: [f], gatesOnly: true })

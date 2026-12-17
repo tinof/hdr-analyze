@@ -70,7 +70,12 @@ AGENTS.md
 !.claude/workflows/
 !.claude/workflow.md
 !.claude/review-eval/
-.codex/
+/.codex/*
+!/.codex/hooks.json
+!/.codex/hooks/
+/.codex/hooks/*
+!/.codex/hooks/rust-feedback.py
+!/.codex/hooks/test_rust_feedback.py
 
 # Local scratch/checkouts
 /ffpb-rs-main/

@@ -1,10 +1,23 @@
 # AGENTS.md
 
-AI-agent guidance for this repo lives in **[CLAUDE.md](./CLAUDE.md)** — the single source of truth.
-This file is intentionally a pointer to avoid the two drifting apart. The one exception is the
-section below, for the Codex reviewers: Codex's GitHub review reads it natively, Codex `exec` runs
-load this file on their own, and the `/pre-pr-review` Codex pass also gets the base branch's copy
-in its prompt. CLAUDE.md does not repeat it.
+Shared project guidance lives in [CLAUDE.md](./CLAUDE.md). This file records Codex
+entry points and review rules. Codex GitHub review reads the review rules directly,
+and the pre-PR check uses the base branch's copy.
+
+## Codex workflows
+
+Use the global `$roadmap` skills with the shared [workflow contract](.claude/workflow.md).
+The native [pre-PR check](.agents/skills/pre-pr-review/SKILL.md) supplies builder feedback.
+The contract still selects the independent reviewer and keeps the existing Claude batch policy.
+
+For local build, commit readiness and release checks, use the repository skills under
+[.agents/skills](.agents/skills). Install the NVIDIA Compute Sanitizer and Nsight Systems skills
+locally when working on a CUDA host that needs them.
+
+Review and trust the repository's hooks in Codex `/hooks` to enable Rust and CUDA feedback.
+The hook checks files changed during the turn, reports diagnostics and leaves source files alone.
+It uses offline Cargo and can report missing dependencies or CUDA tools. Run the workflow gates
+for release or acceptance evidence.
 
 ## Code Review Rules
 
