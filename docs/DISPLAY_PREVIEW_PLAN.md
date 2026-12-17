@@ -131,6 +131,8 @@ The tool writes blind target frames in letter order so timestamps hide the origi
   luminance. Read the chroma columns and the sheets for it.
 - A near-black shot whose L1 + L3 average exceeds its maximum is refused when `--frames` selects
   it. [LOOK.md](LOOK.md) "Limits and open questions" counts four such shots on the A/B title.
+  Decided 2026-12-17 (owner): keep the refusal. A clamped variant would be a separately
+  labelled experiment that keeps the original values.
 
 ### Build decisions (2026-12-16)
 

@@ -230,6 +230,15 @@ fn refusals_leave_no_report() {
     truncated[2..8].copy_from_slice(&longer);
     refuse(&clip, &truncated, "the file is truncated");
 
+    // Dolby Vision RPUs (HEVC type 62) without a configuration record: the manifests
+    // describe the file, but it is not plain HDR10. The check runs on the first packet.
+    let dv = Clip::with_type_62_units();
+    refuse(
+        &dv,
+        &args(&["--frames", "0", "--mode", "both", "--out", "out"]),
+        "HEVC type 62 (possible Dolby Vision RPU): use the original HDR10 source",
+    );
+
     // An existing --out stays as it was.
     std::fs::create_dir(clip.path("out")).unwrap();
     std::fs::write(clip.path("out/keep"), "owner's").unwrap();

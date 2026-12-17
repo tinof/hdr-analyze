@@ -428,11 +428,6 @@ mod tests {
             assert!(tags.check().is_err(), "{tags:?}");
         }
     }
-}
-
-#[cfg(test)]
-mod hdr10_tests {
-    use super::*;
 
     #[test]
     fn reject_unlabelled_rpus_and_truncated_lengths() {

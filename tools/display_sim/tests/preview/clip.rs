@@ -235,39 +235,83 @@ pub fn look(name: &str, auto: bool) -> ManifestLook {
     }
 }
 
+/// Appends an unspecified NAL unit of type 62, where Profile 8 carries its Dolby Vision RPU,
+/// after every slice of an Annex B stream. No Dolby Vision configuration record labels it.
+fn add_type_62_units(annex_b: &[u8]) -> Vec<u8> {
+    let starts: Vec<usize> = (0..annex_b.len().saturating_sub(3))
+        .filter(|&i| annex_b[i..i + 3] == [0, 0, 1])
+        .collect();
+    let mut out = Vec::with_capacity(annex_b.len() + 8 * starts.len());
+    for (n, &start) in starts.iter().enumerate() {
+        let end = starts.get(n + 1).copied().unwrap_or(annex_b.len());
+        out.extend_from_slice(&annex_b[start..end]);
+        // Types 0-21 are slices (VCL); one slice per picture here.
+        if (annex_b[start + 3] >> 1) & 63 <= 21 {
+            out.extend_from_slice(&[0, 0, 1, 62 << 1, 1, 0x19, 0x08]);
+        }
+    }
+    out
+}
+
 impl Clip {
     pub fn new() -> Self {
+        Self::encode(false)
+    }
+
+    /// The same pictures without B-frames, with a type 62 unit after every slice: an
+    /// unlabelled Dolby Vision stream. (A raw stream remuxes with timestamps only when
+    /// decode order is display order.)
+    pub fn with_type_62_units() -> Self {
+        Self::encode(true)
+    }
+
+    fn encode(type_62: bool) -> Self {
         let dir = tempfile::tempdir().unwrap();
         let raw: Vec<u8> = (0..FRAMES).flat_map(frame_bytes).collect();
         std::fs::write(dir.path().join("frames.yuv"), raw).unwrap();
+        let size = format!("{WIDTH}x{HEIGHT}");
+        let (params, format, encoded) = if type_62 {
+            (
+                "lossless=1:bframes=0:keyint=8:min-keyint=8:scenecut=0:open-gop=0:",
+                "hevc",
+                "clip.hevc",
+            )
+        } else {
+            (
+                "lossless=1:bframes=3:b-adapt=0:keyint=8:min-keyint=8:scenecut=0:open-gop=0:",
+                "matroska",
+                "clip.mkv",
+            )
+        };
+        let params = format!(
+            "{params}log-level=error:colorprim=bt2020:transfer=smpte2084:colormatrix=bt2020nc:\
+             range=limited:chromaloc=0"
+        );
+        #[rustfmt::skip]
         tool(
             "ffmpeg",
             &[
-                "-hide_banner",
-                "-loglevel",
-                "error",
-                "-f",
-                "rawvideo",
-                "-pix_fmt",
-                "yuv420p10le",
-                "-s",
-                &format!("{WIDTH}x{HEIGHT}"),
-                "-r",
-                "24",
-                "-i",
-                "frames.yuv",
-                "-c:v",
-                "libx265",
-                "-x265-params",
-                "lossless=1:bframes=3:b-adapt=0:keyint=8:min-keyint=8:scenecut=0:open-gop=0:\
-                 log-level=error:colorprim=bt2020:transfer=smpte2084:colormatrix=bt2020nc:\
-                 range=limited:chromaloc=0",
-                "-f",
-                "matroska",
-                "clip.mkv",
+                "-hide_banner", "-loglevel", "error",
+                "-f", "rawvideo", "-pix_fmt", "yuv420p10le", "-s", &size, "-r", "24",
+                "-i", "frames.yuv",
+                "-c:v", "libx265", "-x265-params", &params,
+                "-f", format, encoded,
             ],
             dir.path(),
         );
+        if type_62 {
+            let annex_b = std::fs::read(dir.path().join("clip.hevc")).unwrap();
+            std::fs::write(dir.path().join("rpu.hevc"), add_type_62_units(&annex_b)).unwrap();
+            #[rustfmt::skip]
+            tool(
+                "ffmpeg",
+                &[
+                    "-hide_banner", "-loglevel", "error",
+                    "-r", "24", "-i", "rpu.hevc", "-c", "copy", "-f", "matroska", "clip.mkv",
+                ],
+                dir.path(),
+            );
+        }
         let probe = probe(dir.path(), "clip.mkv");
         assert_eq!(probe.packets.len(), FRAMES);
         let clip = Self { dir, probe };
