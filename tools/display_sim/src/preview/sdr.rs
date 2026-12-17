@@ -52,8 +52,13 @@ fn rgb_to_xyz(primaries: &Primaries) -> Matrix {
 pub static BT2020_TO_BT709: LazyLock<Matrix> =
     LazyLock::new(|| multiply(&invert(&rgb_to_xyz(&BT709)), &rgb_to_xyz(&BT2020)));
 
-/// How far outside 0..1 a channel may land through rounding alone before it counts as clipped.
+/// Matrix roundoff at zero. Keep the lower bound tight for real negative channels.
 pub const CLIP_TOLERANCE: f64 = 1e-9;
+
+/// Relative margin for f32 PQ curve roundoff at white (the 600-nit oracle reaches
+/// 600.008728). Use the same peak band as the proxy and luminance statistics.
+/// This affects counts only. The encoder still clips at exactly 1.
+pub const PEAK_TOLERANCE: f64 = super::stats::AT_LIMIT;
 
 /// Displayed BT.2020 nits to relative linear BT.709 in 0..1, and whether a channel was clipped.
 pub fn to_sdr(rgb_nits: [f64; 3], peak_nits: f64) -> ([f64; 3], bool) {
@@ -62,7 +67,7 @@ pub fn to_sdr(rgb_nits: [f64; 3], peak_nits: f64) -> ([f64; 3], bool) {
     // The matrix's rows sum to 1 only within rounding, so grey at the peak must not count.
     let clipped = bt709
         .iter()
-        .any(|&channel| !(-CLIP_TOLERANCE..=1.0 + CLIP_TOLERANCE).contains(&channel));
+        .any(|&channel| !(-CLIP_TOLERANCE..=1.0 + PEAK_TOLERANCE).contains(&channel));
     (bt709.map(|channel| channel.clamp(0.0, 1.0)), clipped)
 }
 

@@ -7,13 +7,18 @@
 //! - `shots.csv`: one row per shot and variant with named codes: the measured L1, the written
 //!   L1 (`L1::clamped`), the signed L3 offsets (empty when the look writes no L3 block, unlike a
 //!   neutral 0), the L8 target display indices and the L2 targets. Field order is min, avg,
-//!   max throughout, as the look record names them (WS7's L1 CSV orders min, max, avg).
+//!   max throughout, as the look record names them (WS7's L1 CSV orders min, max, avg). With
+//!   the trim preview it adds the curve's input change: the proxy L1 (written L1 + L3; min
+//!   reported, not applied), the L8 each panel applies or "no matching L8", and whether
+//!   proxy-v1 can render the shot. The pixel change is in `frames.csv`.
 
 use anyhow::{Context, Result};
 use dovi_rpu_builder::manifest::QualityClass;
 
+use crate::preview::cli::Mode;
 use crate::preview::matching::PacketRow;
 use crate::preview::output::{csv_line, Output};
+use crate::preview::proxy::{self, ProxyShot};
 use crate::preview::Plan;
 
 pub const FRAME_MAP_HEADER: [&str; 10] = [
@@ -29,7 +34,7 @@ pub const FRAME_MAP_HEADER: [&str; 10] = [
     "sample",
 ];
 
-pub const SHOTS_HEADER: [&str; 17] = [
+pub const SHOTS_HEADER: [&str; 22] = [
     "shot",
     "start",
     "end",
@@ -47,7 +52,66 @@ pub const SHOTS_HEADER: [&str; 17] = [
     "l8_targets",
     "l2_targets",
     "trims_applied",
+    "proxy_l1_min",
+    "proxy_l1_avg",
+    "proxy_l1_max",
+    "proxy_l8",
+    "proxy_status",
 ];
+
+/// What the run applies of a variant's trims.
+pub fn trims_applied(mode: Mode) -> &'static str {
+    match mode {
+        Mode::Open => "none (open mode)",
+        Mode::Proxy => "proxy-v1: L3 avg and max; L8 power and saturation_gain of the panel's exact target",
+        Mode::Both => "open: none; proxy-v1: L3 avg and max; L8 power and saturation_gain of the panel's exact target",
+    }
+}
+
+/// The applied L8 per panel, `100: L8 index 1 power 1853 saturation_gain 2171; 1000: no
+/// matching L8` style.
+fn proxy_l8(plan: &Plan, setting: &ProxyShot) -> String {
+    plan.displays
+        .iter()
+        .zip(&setting.steps)
+        .map(|(display, step)| {
+            let applied = step.map_or_else(
+                || proxy::NO_MATCHING_L8.to_owned(),
+                |step| {
+                    format!(
+                        "{} power {} saturation_gain {}",
+                        step.label(),
+                        step.power,
+                        step.saturation_gain
+                    )
+                },
+            );
+            format!("{}: {applied}", display.panel_peak_nits)
+        })
+        .collect::<Vec<_>>()
+        .join("; ")
+}
+
+/// The proxy columns of one shot and variant: empty in open mode.
+fn proxy_cells(plan: &Plan, shot: usize, variant: usize) -> Vec<String> {
+    if !plan.mode.proxy() {
+        return vec![String::new(); 5];
+    }
+    let setting = plan.proxy_setting(variant, shot);
+    let status = match &setting.problem {
+        None => "ok".to_owned(),
+        // A selected shot with a problem stops the run in `prepare`.
+        Some(problem) => format!("not renderable (not selected): {problem}"),
+    };
+    let l1 = setting.l1;
+    vec![
+        l1.min.to_string(),
+        l1.avg.to_string(),
+        l1.max.to_string(),
+        proxy_l8(plan, setting),
+        status.replace(',', ";"),
+    ]
+}
 
 fn class_name(class: QualityClass) -> &'static str {
     match class {
@@ -109,7 +173,7 @@ pub fn write_shots(out: &mut Output, plan: &Plan) -> Result<()> {
     let mut csv = out.writer("shots.csv")?;
     csv_line(&mut csv, &SHOTS_HEADER.map(str::to_owned))?;
     for (index, shot) in plan.shots.iter().enumerate() {
-        for (variant, trims) in plan.variants.iter().zip(&shot.trims) {
+        for (number, (variant, trims)) in plan.variants.iter().zip(&shot.trims).enumerate() {
             let l3 = trims.l3.map_or_else(
                 || [String::new(), String::new(), String::new()],
                 |l3| [l3.min, l3.avg, l3.max].map(|value| value.to_string()),
@@ -134,7 +198,8 @@ pub fn write_shots(out: &mut Output, plan: &Plan) -> Result<()> {
             cells.push(targets(
                 trims.l2.iter().map(|trim| trim.target_max_pq.to_string()),
             ));
-            cells.push("none (open mode)".to_owned());
+            cells.push(trims_applied(plan.mode).to_owned());
+            cells.extend(proxy_cells(plan, index, number));
             csv_line(&mut csv, &cells)?;
         }
     }

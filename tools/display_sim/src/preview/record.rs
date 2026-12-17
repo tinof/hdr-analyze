@@ -1,7 +1,7 @@
 //! `run.json` (format `hdr-analyze.display-preview-run`, version 1): input hashes, the command,
 //! versions, the decode and display assumptions, the inputs the curve consumes and those it
-//! ignores, warnings, per-shot codes, what the images hold and the SHA-256 of every other output
-//! file. It records no time and no host, so two runs on the same inputs differ only in the paths
+//! ignores, the trim preview's formula version and operation order, warnings, per-shot codes,
+//! what the images hold and the SHA-256 of every other output file. It records no time and no host, so two runs on the same inputs differ only in the paths
 //! they were given. `index.html` (`html`) is written first so `run.json` can hash it.
 
 use anyhow::{Context, Result};
@@ -17,9 +17,11 @@ use crate::preview::image::{
 };
 use crate::preview::inputs::Trims;
 use crate::preview::output::Output;
-use crate::preview::render::RunState;
+use crate::preview::proxy::{self, Excursions, ProxyShot};
+use crate::preview::render::{DiffSummary, RunState};
 use crate::preview::stats::AT_LIMIT;
-use crate::preview::{decode, html, Plan, CAVEAT, MODEL_LABEL};
+use crate::preview::tables::trims_applied;
+use crate::preview::{blind, decode, html, Plan, CAVEAT};
 
 pub const RUN_FORMAT: &str = "hdr-analyze.display-preview-run";
 pub const RUN_VERSION: u64 = 1;
@@ -52,13 +54,64 @@ fn l2(trim: &L2Trim) -> Value {
     })
 }
 
-fn trims(trims: &Trims) -> Value {
+fn trims(plan: &Plan, trims: &Trims) -> Value {
     json!({
         "l3": trims.l3.map(|l3| json!({"min": l3.min, "avg": l3.avg, "max": l3.max})),
         "l8": trims.l8.iter().map(l8).collect::<Vec<_>>(),
         "l2": trims.l2.iter().map(l2).collect::<Vec<_>>(),
-        "applied": "none (open mode)",
+        "applied": trims_applied(plan.mode),
     })
+}
+
+/// One variant's trim-preview inputs on one shot: the input change; `frames.csv` has the pixel
+/// change.
+fn proxy_shot(plan: &Plan, written: L1, setting: &ProxyShot, shot: usize) -> Result<Value> {
+    let l1 = setting.l1;
+    let mut noop = Vec::new();
+    if setting.l1.problem().is_none() {
+        for display in &plan.displays {
+            if Mapping::new(plan.curve, display, &l1.metadata())?.is_noop() {
+                noop.push(display.panel_peak_nits);
+            }
+        }
+    }
+    let panels: Vec<Value> = plan
+        .displays
+        .iter()
+        .zip(&setting.steps)
+        .map(|(display, step)| {
+            json!({
+                "peak_nits": display.panel_peak_nits,
+                "label": step.map_or_else(|| proxy::NO_MATCHING_L8.to_owned(), |step| step.label()),
+                "l8": step.map(|step| json!({
+                    "target_display_index": step.index,
+                    "power": step.power,
+                    "saturation_gain": step.saturation_gain,
+                    "gamma": step.gamma(),
+                    "gain": step.gain(),
+                    "tone_step": step.tones(),
+                    "saturation_step": step.saturates(),
+                })),
+            })
+        })
+        .collect();
+    Ok(json!({
+        "proxy_l1": {"min": l1.min, "avg": l1.avg, "max": l1.max},
+        "l1_min_reported_not_applied": l1.min,
+        "input_change": {
+            "l1_avg_codes": l1.avg - i32::from(written.avg_pq),
+            "l1_max_codes": l1.max - i32::from(written.max_pq),
+        },
+        "curve_inputs": {
+            "l1_max_code": f64::from(l1.max),
+            "l1_avg_code": f64::from(l1.avg),
+            "noop_on_panels_nits": noop,
+        },
+        "panels": panels,
+        "ignored": setting.ignored,
+        "rendered": plan.selects_shot(shot),
+        "problem": setting.problem,
+    }))
 }
 
 fn shots(plan: &Plan) -> Result<Value> {
@@ -73,16 +126,21 @@ fn shots(plan: &Plan) -> Result<Value> {
                     noop.push(display.panel_peak_nits);
                 }
             }
-            variants.push(json!({
+            let mut entry = json!({
                 "variant": variant.label,
                 "look": variant.look(),
-                "trims": trims(&shot.trims[number]),
+                "trims": trims(plan, &shot.trims[number]),
                 "curve_inputs": {
                     "l1_max_code": metadata.max_code,
                     "l1_avg_code": metadata.avg_code,
                     "noop_on_panels_nits": noop,
                 },
-            }));
+            });
+            if plan.mode.proxy() {
+                let setting = plan.proxy_setting(number, index);
+                entry["proxy"] = proxy_shot(plan, shot.written, setting, index)?;
+            }
+            variants.push(entry);
         }
         shots.push(json!({
             "index": index,
@@ -138,7 +196,7 @@ fn inputs(plan: &Plan, args: &Args, identity: &SourceIdentity) -> Value {
 fn command(plan: &Plan, args: &Args, command: &[String]) -> Value {
     json!({
         "argv": command,
-        "mode": "open",
+        "mode": plan.mode.name(),
         "panels_nits": args.panels,
         "frames": plan.selection.describe(),
         "samples": plan.samples,
@@ -147,7 +205,75 @@ fn command(plan: &Plan, args: &Args, command: &[String]) -> Value {
         "source_black_nits": args.source_black,
         "panel_black_nits": args.panel_black,
         "expect_looks": args.expect_looks,
+        "blind": args.blind,
+        "blind_seed": plan.blind.as_ref().map(|letters| letters.seed),
     })
+}
+
+fn excursions(plan: &Plan, state: &RunState) -> Value {
+    let rows: Vec<Value> = plan
+        .displays
+        .iter()
+        .zip(&state.excursions)
+        .flat_map(|(display, variants)| {
+            plan.variants
+                .iter()
+                .zip(variants)
+                .map(move |(variant, total): (_, &Excursions)| {
+                    json!({
+                        "panel_nits": display.panel_peak_nits,
+                        "variant": variant.label,
+                        "x_outside_pixels": total.x_outside,
+                        "x_min": total.x_range.map(|range| range.0),
+                        "x_max": total.x_range.map(|range| range.1),
+                        "negative_channel_pixels": total.negative,
+                        "channel_min_nits": total.channel_min,
+                    })
+                })
+        })
+        .collect();
+    json!({
+        "counted": "active pixels of every rendered frame, before any clip; frames.csv has them per frame",
+        "totals": rows,
+    })
+}
+
+/// The trim preview's model: formula version, operation order and limits.
+fn proxy_model(plan: &Plan, state: &RunState) -> Value {
+    let targets: Vec<Value> = proxy::L8_TARGETS
+        .iter()
+        .map(|&(index, nits)| json!({"target_display_index": index, "panel_nits": nits}))
+        .collect();
+    json!({
+        "label": proxy::LABEL,
+        "formula": proxy::FORMULA,
+        "status": format!("{}; {CAVEAT}; never fitted to licensed tool output", proxy::HYPOTHESIS),
+        "operation_order": proxy::OPERATION_ORDER,
+        "l8_targets": targets,
+        "l8_targets_source": "dolby_vision 3.4.0 ExtMetadataBlockLevel8::trim_target_nits",
+        "consumes": ["written L1 max + L3 max", "written L1 avg + L3 avg", "the L8 power and saturation_gain of the panel's exact target index", "source black", "panel black", "panel peak"],
+        "ignores": ["L1 min", "L3 min (reported)", "L2 (every field; never stacked on L8)", "L8 of any other target index (never borrowed)", "L8 slope, offset, chroma_weight and ms_weight (refused when not neutral in an applied L8)", "L5", "L6", "L9", "L11", "the RPU's source range"],
+        "excursions": excursions(plan, state),
+        "effects": "frames.csv l3_delta_* (L3 stage minus open control) and l8_delta_* (trim preview minus L3 stage); proxy/l3 and proxy/l8 hold the sample frames' per-pixel images",
+    })
+}
+
+fn summaries(plan: &Plan, per_panel: &[Vec<DiffSummary>], names: &[String]) -> Vec<Value> {
+    plan.displays
+        .iter()
+        .zip(per_panel)
+        .flat_map(|(display, summaries)| {
+            summaries.iter().zip(names).map(move |(diff, name)| {
+                json!({
+                    "panel_nits": display.panel_peak_nits,
+                    "variant": name,
+                    "active_pixels": diff.pixels,
+                    "at_or_beyond_scale": diff.saturated,
+                    "max_abs_codes": diff.max_abs_codes,
+                })
+            })
+        })
+        .collect()
 }
 
 fn decoding(state: &RunState) -> Value {
@@ -206,7 +332,7 @@ fn panels(plan: &Plan) -> Value {
                 "black_nits": display.panel_black_nits,
                 "source_black_nits": display.source_black_nits,
                 "sdr_encoding": format!(
-                    "displayed nits / {}, BT.2020 to BT.709 (3x3 matrix of the primaries, D65), channels outside 0..1 counted and clipped, sRGB OETF, 8-bit PNG with an sRGB chunk; no highlight compression, no per-image normalization",
+                    "displayed nits / {}, BT.2020 to BT.709 (3x3 matrix of the primaries, D65), channels clipped to 0..1, sRGB OETF, 8-bit PNG with an sRGB chunk; no highlight compression, no per-image normalization",
                     display.panel_peak_nits
                 ),
             })
@@ -230,22 +356,12 @@ fn source_range(plan: &Plan) -> Value {
 }
 
 fn images(plan: &Plan, state: &RunState) -> Value {
-    let diffs: Vec<Value> = plan
-        .displays
+    let labels: Vec<String> = plan
+        .variants
         .iter()
-        .zip(&state.diffs)
-        .flat_map(|(display, candidates)| {
-            candidates.iter().enumerate().map(move |(index, diff)| {
-                json!({
-                    "panel_nits": display.panel_peak_nits,
-                    "variant": format!("candidate-{}", index + 1),
-                    "active_pixels": diff.pixels,
-                    "at_or_beyond_scale": diff.saturated,
-                    "max_abs_codes": diff.max_abs_codes,
-                })
-            })
-        })
+        .map(|variant| variant.label.clone())
         .collect();
+    let candidates = &labels[1..];
     let samples: Vec<Value> = state
         .samples
         .iter()
@@ -258,28 +374,69 @@ fn images(plan: &Plan, state: &RunState) -> Value {
                 "source": sample.source,
                 "sheet_box_factor": sample.factor,
                 "panels": sample.panels.iter().map(|panel| json!({
+                    "mode": panel.model.name(),
+                    "model": panel.model.label(),
                     "peak_nits": panel.peak,
                     "sheet": panel.sheet,
                     "diff": panel.diff,
+                    "l3_effect": panel.effects.as_ref().map(|effects| &effects.0),
+                    "l8_effect": panel.effects.as_ref().map(|effects| &effects.1),
                     "targets": panel.targets,
                 })).collect::<Vec<_>>(),
             })
         })
         .collect();
+    let mut diffs = json!({
+        "quantity": "candidate minus reference displayed luminance in 12-bit PQ codes, per pixel, before resizing",
+        "scale_codes": DIFF_SCALE_CODES,
+        "colours": {"zero": DIFF_ZERO, "darker_at_scale": DIFF_DARKER, "brighter_at_scale": DIFF_BRIGHTER},
+        "layout": "candidates left to right, aligned with their tiles in the sheet",
+        "legend": "legend.png, from -scale (left) to +scale (right)",
+    });
+    if plan.mode.open() {
+        diffs["summary"] = json!(summaries(plan, &state.diffs, candidates));
+    }
+    if plan.mode.proxy() {
+        diffs["proxy_summary"] = json!(summaries(plan, &state.proxy_diffs, candidates));
+        diffs["effects"] = json!({
+            "l3": "proxy/l3: the L3 stage minus the open control of the same variant, one tile per variant in variant order, on the same scale",
+            "l8": "proxy/l8: the trim preview minus the L3 stage of the same variant, one tile per variant in variant order, on the same scale",
+            "l3_summary": summaries(plan, &state.l3_effects, &labels),
+            "l8_summary": summaries(plan, &state.l8_effects, &labels),
+        });
+    }
     json!({
-        "targets": "16-bit PNG, PQ over BT.2020 (cICP 9, 16, 0, 1): code = round(65535 x PQ(nits)), clipped to 0..10000 nits; exact values are in frames.csv, counted before any clip",
+        "targets": "16-bit PNG, PQ over BT.2020 (cICP 9, 16, 0, 1): code = round(65535 x PQ(nits)), clipped to 0..10000 nits (a negative trim-preview channel writes 0); exact values are in frames.csv, counted before any clip",
         "target_channels_clipped_at_10000_nits": state.target_clipped,
+        "layout": "the open control's images under frames/, sheets/ and diffs/; the trim preview's under proxy/",
         "sheets": format!("variants left to right in variant order, {} px gaps of sRGB grey {}, a whole-factor box filter over linear light to at most {SHEET_MAX} px on the long edge; no text in pixels", image::GAP, image::GAP_CODE),
-        "diffs": {
-            "quantity": "candidate minus reference displayed luminance in 12-bit PQ codes, per pixel, before resizing",
-            "scale_codes": DIFF_SCALE_CODES,
-            "colours": {"zero": DIFF_ZERO, "darker_at_scale": DIFF_DARKER, "brighter_at_scale": DIFF_BRIGHTER},
-            "layout": "candidates left to right, aligned with their tiles in the sheet",
-            "legend": "legend.png, from -scale (left) to +scale (right)",
-            "summary": diffs,
-        },
-        "statistics": format!("active area (analysis.crop) only, before SDR encoding; percentiles by nearest rank; at black within {}% of the panel black, at peak within {}% of the panel peak", AT_LIMIT * 100.0, AT_LIMIT * 100.0),
+        "diffs": diffs,
+        "statistics": format!("active area (analysis.crop) only, before SDR encoding; percentiles by nearest rank; at black within {}% of the panel black, at peak within {}% of the panel peak; over_peak_share and sdr_clip_share ignore overshoots up to {}% of the panel peak; chroma is max(R, G, B) - min(R, G, B) of the displayed channels in nits, which a saturation change moves while luminance stays", AT_LIMIT * 100.0, AT_LIMIT * 100.0, super::sdr::PEAK_TOLERANCE * 100.0),
         "samples": samples,
+    })
+}
+
+fn unsupported(plan: &Plan) -> Vec<&'static str> {
+    let mut list = Vec::new();
+    if plan.mode.open() {
+        list.push("open control: L3, L8 and L2 are read and reported per shot but not applied; the curve takes the written L1 only");
+    }
+    if plan.mode.proxy() {
+        list.push("trim preview: L1 min, L3 min, L2, L8 slope, offset, chroma_weight and ms_weight, and the L8 of any target other than index 1 at 100 nits and 27 at 600 nits are not applied; it is a visualisation hypothesis, not Dolby behaviour");
+    }
+    list.push("L5, L6, L9 and L11 do not reach any curve");
+    list
+}
+
+fn blind_record(plan: &Plan) -> Value {
+    plan.blind.as_ref().map_or(Value::Null, |letters| {
+        json!({
+            "viewer": format!("{}/index.html", blind::VIEWER),
+            "key": blind::KEY,
+            "responses": blind::RESPONSES,
+            "seed": letters.seed,
+            "content": "the trim preview of every variant under a random letter: sheets in letter order and 16-bit target frames; the key and every identifying name stay outside the viewer folder",
+        })
     })
 }
 
@@ -301,8 +458,8 @@ pub fn write(
     let mut record = json!({
         "format": RUN_FORMAT,
         "version": RUN_VERSION,
-        "mode": "open",
-        "model": MODEL_LABEL,
+        "mode": plan.mode.name(),
+        "model": plan.model_label(),
         "caveat": CAVEAT,
         "tools": {
             "display_preview": env!("CARGO_PKG_VERSION"),
@@ -326,14 +483,12 @@ pub fn write(
         },
         "decode": decoding(state),
         "curve": curve(plan),
+        "proxy": if plan.mode.proxy() { proxy_model(plan, state) } else { Value::Null },
+        "blind": blind_record(plan),
         "panels": panels(plan),
         "source_range": source_range(plan),
         "shots": shots(plan)?,
-        "unsupported": [
-            "L3, L8 and L2 are read and reported per shot but not applied: open mode drives the curve with the written L1 only",
-            "L1 min, L5, L6, L9 and L11 do not reach the curve",
-            "the experimental trim preview (--mode proxy) and the blind export are not part of this version",
-        ],
+        "unsupported": unsupported(plan),
         "warnings": warnings,
         "images": images(plan, state),
     });

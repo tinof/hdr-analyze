@@ -4,7 +4,9 @@
 //!
 //! Percentiles use the nearest rank: the `p`-th is the `ceil(p n)`-th smallest of `n` values.
 //! A pixel is at black when its displayed luminance lies within 0.1 % of the panel black or
-//! below, and at peak when within 0.1 % of the panel peak or above.
+//! below, and at peak when within 0.1 % of the panel peak or above. Chroma is
+//! max(R, G, B) - min(R, G, B) of the displayed linear BT.2020 channels in nits, 0 for a grey:
+//! a saturation change keeps luminance and shows there.
 
 use crate::curves::Display;
 use crate::preview::open::MappedFrame;
@@ -26,6 +28,8 @@ pub struct FrameStats {
     pub over_peak_share: f64,
     /// Share of active pixels the SDR transform clips.
     pub sdr_clip_share: f64,
+    /// Mean chroma of the active pixels, nits.
+    pub chroma: f64,
 }
 
 /// The `p`-th nearest-rank percentile (`0 < p <= 1`); reorders `values`.
@@ -57,6 +61,7 @@ impl FrameStats {
             peak_share: share(at_peak),
             over_peak_share: mapped.over_peak as f64 / n,
             sdr_clip_share: mapped.sdr_clipped as f64 / n,
+            chroma: mapped.chroma_sum / n,
         }
     }
 }
@@ -69,6 +74,7 @@ pub struct Deltas {
     pub p50: f64,
     pub p99: f64,
     pub peak: f64,
+    pub chroma: f64,
 }
 
 impl Deltas {
@@ -79,6 +85,7 @@ impl Deltas {
             p50: candidate.p50 - reference.p50,
             p99: candidate.p99 - reference.p99,
             peak: candidate.peak - reference.peak,
+            chroma: candidate.chroma - reference.chroma,
         }
     }
 }
@@ -164,9 +171,11 @@ mod tests {
             active_y: vec![0.005, 0.005_004, 50.0, 99.95],
             over_peak: 1,
             sdr_clipped: 2,
+            chroma_sum: 6.0,
             ..MappedFrame::default()
         };
         let stats = FrameStats::of(&mut mapped, &display());
+        assert_eq!(stats.chroma, 1.5);
         assert_eq!(stats.mean, (0.005 + 0.005_004 + 50.0 + 99.95) / 4.0);
         assert_eq!((stats.p01, stats.p50, stats.p99), (0.005, 0.005_004, 99.95));
         assert_eq!(stats.peak, 99.95);
