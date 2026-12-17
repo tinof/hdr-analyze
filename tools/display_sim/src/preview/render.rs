@@ -518,6 +518,15 @@ impl<'a> Renderer<'a> {
             targets: Vec::new(),
         };
         let blind = self.plan.blind.as_ref().filter(|_| model == Model::Proxy);
+        if let Some(letters) = blind {
+            letters.write_targets(peak, frame.stream, |path, variant| {
+                let (bytes, _) = lanes[variant]
+                    .target
+                    .as_ref()
+                    .context("a sample lane keeps its target")?;
+                self.out.write(&path, bytes)
+            })?;
+        }
         let mut tiles = Vec::with_capacity(lanes.len());
         let mut ys = Vec::with_capacity(lanes.len());
         let mut proxies = Vec::with_capacity(lanes.len());
@@ -529,10 +538,6 @@ impl<'a> Renderer<'a> {
             );
             self.out.write(&target, &bytes)?;
             self.state.target_clipped += clipped;
-            if let Some(letters) = blind {
-                let copy = blind::target_path(peak, letters.of(variant), frame.stream);
-                self.out.write(&copy, &bytes)?;
-            }
             images.targets.push(target);
             tiles.push(lane.tile.context("a sample lane keeps its tile")?);
             ys.push(lane.y.context("a sample lane keeps its pixels")?);

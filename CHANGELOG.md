@@ -64,6 +64,10 @@ This document provides a historical record of completed milestones, feature impl
 
 ### Developer and internal
 
+- **Blind preview timestamps no longer reveal the input order.** `display_preview` writes frames
+  in letter order. Its clipping counts allow for rounding at peak white. It refuses tracks with
+  a Dolby Vision configuration record or possible Dolby Vision metadata in HEVC type 62 units.
+
 - **Suggest a title's look file from contact sheets (`scripts/look-advisor/look-advisor.py`).** The script renders each shot's middle frame into sheets, asks three headless `claude -p` calls for the title's own look, and writes each control's median as a version 1 look file only when every answer is within the bounds of `scripts/look-advisor/bounds.json`. Dark sheets also get a lifted twin that shows the shadows. Any failure writes no file, so `mkvdovi` uses `--look auto`. No model runs inside `mkvdovi`. Usage and bounds: `docs/LOOK.md`.
 - **The look advisor records what each Claude call used and says what a failed run cost.** Its `.advice.json` note gains `usage`: per billed model, the token counts and cost from `claude -p`'s `modelUsage`, per answer and summed. A run that fails writes no note, so its message names the spend so far, including a call that exited non-zero after being billed.
 - **`dovi_rpu_builder` manifests carry per-shot trims.** `PlaybackManifest` gains `look: Option<ManifestLook>` and `shot_trims(shot)`, which a player passes to `RpuBuilder::shot_with_trims`; empty trims give exactly `RpuBuilder::shot`. Code that builds a `PlaybackManifest` by struct literal sets `look: None`. The parser refuses unknown keys inside `look`, columns without one entry per shot, a look under `rpu-bin` or CM v2.9, shots with different blocks, and trims the builder cannot write.

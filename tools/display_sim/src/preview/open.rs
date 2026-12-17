@@ -70,7 +70,7 @@ impl MappedFrame {
             self.chroma_sum += high - low;
             if rgb
                 .iter()
-                .any(|&channel| channel > peak * (1.0 + sdr::CLIP_TOLERANCE))
+                .any(|&channel| channel > peak * (1.0 + sdr::PEAK_TOLERANCE))
             {
                 self.over_peak += 1;
             }

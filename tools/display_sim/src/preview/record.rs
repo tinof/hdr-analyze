@@ -332,7 +332,7 @@ fn panels(plan: &Plan) -> Value {
                 "black_nits": display.panel_black_nits,
                 "source_black_nits": display.source_black_nits,
                 "sdr_encoding": format!(
-                    "displayed nits / {}, BT.2020 to BT.709 (3x3 matrix of the primaries, D65), channels outside 0..1 counted and clipped, sRGB OETF, 8-bit PNG with an sRGB chunk; no highlight compression, no per-image normalization",
+                    "displayed nits / {}, BT.2020 to BT.709 (3x3 matrix of the primaries, D65), channels clipped to 0..1, sRGB OETF, 8-bit PNG with an sRGB chunk; no highlight compression, no per-image normalization",
                     display.panel_peak_nits
                 ),
             })
@@ -411,7 +411,7 @@ fn images(plan: &Plan, state: &RunState) -> Value {
         "layout": "the open control's images under frames/, sheets/ and diffs/; the trim preview's under proxy/",
         "sheets": format!("variants left to right in variant order, {} px gaps of sRGB grey {}, a whole-factor box filter over linear light to at most {SHEET_MAX} px on the long edge; no text in pixels", image::GAP, image::GAP_CODE),
         "diffs": diffs,
-        "statistics": format!("active area (analysis.crop) only, before SDR encoding; percentiles by nearest rank; at black within {}% of the panel black, at peak within {}% of the panel peak; chroma is max(R, G, B) - min(R, G, B) of the displayed channels in nits, which a saturation change moves while luminance stays", AT_LIMIT * 100.0, AT_LIMIT * 100.0),
+        "statistics": format!("active area (analysis.crop) only, before SDR encoding; percentiles by nearest rank; at black within {}% of the panel black, at peak within {}% of the panel peak; over_peak_share and sdr_clip_share ignore overshoots up to {}% of the panel peak; chroma is max(R, G, B) - min(R, G, B) of the displayed channels in nits, which a saturation change moves while luminance stays", AT_LIMIT * 100.0, AT_LIMIT * 100.0, super::sdr::PEAK_TOLERANCE * 100.0),
         "samples": samples,
     })
 }

@@ -107,6 +107,19 @@ impl Letters {
         char::from(b'A' + k as u8)
     }
 
+    /// Write in viewer order so file and directory timestamps cannot disclose input order.
+    pub(super) fn write_targets(
+        &self,
+        peak: f64,
+        stream: u64,
+        mut write: impl FnMut(String, usize) -> Result<()>,
+    ) -> Result<()> {
+        for (index, &variant) in self.order.iter().enumerate() {
+            write(target_path(peak, Self::letter(index), stream), variant)?;
+        }
+        Ok(())
+    }
+
     /// The letter of variant `variant`.
     pub fn of(&self, variant: usize) -> char {
         let k = self
@@ -328,5 +341,24 @@ mod tests {
         assert_eq!(Letters::new(Some(9), 3).unwrap().seed, 9);
         assert!(Letters::new(Some(9), 27).is_err());
         Letters::new(Some(9), 26).unwrap();
+    }
+
+    #[test]
+    fn blind_writes_follow_letters_even_when_the_key_changes() {
+        for order in [vec![2, 1, 0], vec![1, 0, 2]] {
+            let letters = Letters { seed: 0, order };
+            let mut writes = Vec::new();
+            letters
+                .write_targets(100.0, 17, |path, variant| {
+                    writes.push((path, variant));
+                    Ok(())
+                })
+                .unwrap();
+            for (i, (path, variant)) in writes.iter().enumerate() {
+                assert_eq!(path, &target_path(100.0, Letters::letter(i), 17));
+                assert_eq!(*variant, letters.order[i]);
+            }
+            assert_eq!(writes.len(), 3);
+        }
     }
 }

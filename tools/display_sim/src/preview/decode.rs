@@ -63,6 +63,39 @@ fn extradata(parameters: &codec::Parameters) -> Vec<u8> {
     }
 }
 
+/// Inspect NAL headers only. Type 62 (UNSPEC62) carries Dolby Vision RPUs.
+/// Refuse ambiguous type 62 data rather than presenting it as plain HDR10.
+fn check_hdr10_packet(mut data: &[u8], prefix: usize) -> Result<()> {
+    let check = |header: u8| {
+        ensure!(
+            (header >> 1) & 63 != 62,
+            "HEVC type 62 (possible Dolby Vision RPU): use the original HDR10 source"
+        );
+        Ok(())
+    };
+    if prefix == 0 {
+        for window in data.windows(4) {
+            if window[..3] == [0, 0, 1] {
+                check(window[3])?;
+            }
+        }
+        return Ok(());
+    }
+    while !data.is_empty() {
+        let (size, payload) = data
+            .split_at_checked(prefix)
+            .context("truncated HEVC NAL length")?;
+        let len = size.iter().fold(0usize, |n, &b| (n << 8) | usize::from(b));
+        ensure!(
+            len >= 2 && len <= payload.len(),
+            "invalid HEVC NAL length {len}"
+        );
+        check(payload[0])?;
+        data = &payload[len..];
+    }
+    Ok(())
+}
+
 impl SourceFile {
     /// Opens the file and refuses anything but one HEVC video track in Matroska.
     pub fn open(path: &Path) -> Result<Self> {
@@ -92,6 +125,12 @@ impl SourceFile {
             );
         };
         let video = input.stream(stream).context("the video stream")?;
+        ensure!(
+            !video
+                .side_data()
+                .any(|data| data.kind() == codec::packet::side_data::Type::DOVI_CONF),
+            "Dolby Vision configuration on the video track: use the original HDR10 source"
+        );
         let parameters = video.parameters();
         ensure!(
             parameters.id() == codec::Id::HEVC,
@@ -137,12 +176,19 @@ impl SourceFile {
         &mut self,
         mut each: impl FnMut(Option<i64>, i64, &[u8]) -> Result<()>,
     ) -> Result<()> {
+        // Match the analyzer's leading_pictures::hevc_framing. A missing DV
+        // configuration record does not exclude RPUs later in the stream.
+        let config = extradata(&self.parameters);
+        let prefix = if config.len() >= 23 && config[0] == 1 {
+            usize::from(config[21] & 3) + 1
+        } else {
+            0 // Annex B
+        };
         while let Some(packet) = self.next_packet()? {
-            each(
-                packet.pts(),
-                packet.position() as i64,
-                packet.data().unwrap_or_default(),
-            )?;
+            let data = packet.data().unwrap_or_default();
+            check_hdr10_packet(data, prefix)
+                .with_context(|| format!("video packet at byte {}", packet.position()))?;
+            each(packet.pts(), packet.position() as i64, data)?;
         }
         Ok(())
     }
@@ -381,5 +427,22 @@ mod tests {
         for tags in refused {
             assert!(tags.check().is_err(), "{tags:?}");
         }
+    }
+}
+
+#[cfg(test)]
+mod hdr10_tests {
+    use super::*;
+
+    #[test]
+    fn reject_unlabelled_rpus_and_truncated_lengths() {
+        check_hdr10_packet(&[0, 0, 1, 2, 1, 0x7c], 0).unwrap();
+        assert!(check_hdr10_packet(&[0, 0, 0, 1, 0x7c, 1, 0x19], 0).is_err());
+        let slice = [0, 3, 2, 1, 0x7c];
+        check_hdr10_packet(&slice, 2).unwrap();
+        assert!(check_hdr10_packet(&[&slice[..], &[0, 3, 0x7c, 1, 0x19]].concat(), 2).is_err());
+        assert!(check_hdr10_packet(&[0, 0, 0, 3, 0x7c, 1, 0x19], 4).is_err());
+        assert!(check_hdr10_packet(&[0, 5, 2, 1], 2).is_err());
+        assert!(check_hdr10_packet(&[0], 2).is_err());
     }
 }

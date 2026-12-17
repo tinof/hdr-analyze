@@ -199,3 +199,17 @@ fn the_crop_masks_the_statistics_and_clips_are_counted() {
     // Pure BT.2020 green lies outside BT.709 (negative red and blue): clipped in SDR.
     assert_eq!(mapped.sdr_clipped, 1);
 }
+
+#[test]
+fn pq_rounding_at_white_does_not_count_as_clipping() {
+    let mut frame = MappedFrame::default();
+    // Neutral white at a 600-nit target, from the f32 curve oracle and the CLI.
+    for y in [600.007385, 600.001708984375] {
+        frame.push(true, [y; 3], y, 600.0);
+    }
+    assert_eq!((frame.over_peak, frame.sdr_clipped), (0, 0));
+    assert_eq!(frame.active_y[0], 600.007385);
+    frame.push(true, [601.0, 600.0, 600.0], 600.2627, 600.0);
+    assert_eq!((frame.over_peak, frame.sdr_clipped), (1, 1));
+    assert!(sdr::to_sdr([0.0, 1.0, 0.0], 600.0).1);
+}

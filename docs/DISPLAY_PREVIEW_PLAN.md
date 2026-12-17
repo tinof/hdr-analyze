@@ -76,7 +76,9 @@ and renames that only when every check has passed, so a failed run leaves no rep
 Before decoding, the run checks the mode, the manifests (one source and one set of
 measurements, measured Profile 8.1 CM v4.0 PQ, L1 for every picture, a crop) and the look
 guard. It then checks the file's size, head and tail digests, the track and every packet
-through the AU matcher. Next it
+through the AU matcher. Use the original HDR10 source. The tool refuses tracks with a Dolby
+Vision configuration record or HEVC type 62 units, which may carry Dolby Vision metadata
+even in an unlabelled file. Next it
 writes `frame_map.csv` (each picture's pts, decode index, decoded index, shot and coverage) and
 `shots.csv` (measured and written L1, signed L3, L8 and L2 targets per shot and look). The decode
 pass checks each frame's pts against that table and stops after the last selected frame.
@@ -89,6 +91,10 @@ luminance and out-of-domain counts). It also holds 16-bit PQ target frames under
 (format `hdr-analyze.display-preview-run`, version 1, with the hash of every other file). In
 open mode the looks share their written L1, so their pictures are byte-identical: L3, L8 and L2
 are reported, not applied.
+
+In `frames.csv`, `over_peak_share` and `sdr_clip_share` ignore overshoots up to 0.1% of panel
+peak so rounding at white does not inflate the counts. Measured luminance stays unchanged.
+The SDR encoder still clips at 0 and 1.
 
 `--mode proxy` renders the experimental trim preview instead, and `--mode both` renders both
 models side by side: every model has its own `frames.csv` rows (`mode` open or proxy), and the
@@ -110,6 +116,7 @@ limits in view, and a `responses.csv` template (preferred, ties, timestamp, regi
 difference, confidence) to fill before opening `blind/key.json`. The key, the package's own
 `index.html`, `run.json`, the CSV tables and the identified images stay outside the viewer
 folder. `--blind-seed` makes the letters repeatable; the key records the seed.
+The tool writes blind target frames in letter order so timestamps hide the original input order.
 
 ### Limits
 
@@ -152,7 +159,7 @@ plan left open.
   that depth and readable by an HDR viewer. Exact values stay in `frames.csv`, counted before
   any clip.
 - **SDR sheets.** The fixed transform per panel divides displayed nits by the panel peak,
-  converts BT.2020 to BT.709 with a 3×3 matrix, counts and clips outside 0..1, applies the sRGB
+  converts BT.2020 to BT.709 with a 3×3 matrix, clips outside 0..1, applies the sRGB
   OETF and writes 8-bit PNG with an `sRGB` chunk. There is no highlight compression, because the
   curve has already mapped into the panel. No text is drawn into pixels. Each output folder gets
   a static `index.html` (no script, no network) whose captions carry the model label, the panel
