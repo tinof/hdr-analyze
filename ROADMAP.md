@@ -103,7 +103,7 @@ improvements with measured evidence; then research. Items 1 to 5 are about what 
 and 7 about how it is judged. The evidence for each priority is in its items and in
 [`docs/ROADMAP_LOG.md`](docs/ROADMAP_LOG.md#priority-table).
 
-**Focus (set 2026-12-19):** E19.7, WS4.11, WS4.10; move GPU work to Modal, then which 8.4 trims reach the C9, and failed look requests. Keep the v0.10.0 release decision.
+**Focus (set 2026-12-19):** WS4.11, WS4.10; which 8.4 trims reach the C9, and failed look requests. Keep the v0.10.0 release decision.
 
 1. **HLG → Profile 8.4 composer and grading** (P8, WS6.9, WS4.11, WS4.12, WS4.20, WS4.13, WS4.21, WS4.14, WS4.22, WS4.23). `--hlg-composer bt2100` is the default (owner);
    `preset` is the fallback.
@@ -861,8 +861,8 @@ The detailed gap table and validation method live in
 
 ### E19: remote GPU measurement (Modal)
 
-- **Status:** Partial. The parity gate (E19.6) and one-command conversions (E19.1–E19.4) run on
-  Modal ([log](docs/ROADMAP_LOG.md) 2026-12-19). Open: the user docs, the corpus.
+- **Status:** Partial. The parity gate, one-command conversions and their docs are done (E19.1–E19.4,
+  E19.6, E19.7; [log](docs/ROADMAP_LOG.md) 2026-12-19). Open: E19.5, and E19.8 (the corpus).
 - **Scope (owner, 2026-11-25):** a script outside the shipped binaries and the flags that make it
   safe (a third, `--measure-only`, 2026-12-19). No Modal or Python call inside `mkvdovi` or the
   analyzer; no shared endpoint.
@@ -872,8 +872,6 @@ The detailed gap table and validation method live in
   `--look auto`, `--require-gpu`): run inside `rtx-vsr-modal`'s Modal GPU worker or locally after
   download; document in `docs/INSTALLATION.md` once settled. Gate: decision recorded here and in
   `rtx-vsr-modal` F8.1. Needs: E19.3.
-- [E19.7][desk] User docs lead with Modal: `README.md`, `docs/MODAL.md`, installation and CLI docs.
-  Gate: every command runs as written; the owner approves the README. Needs: E19.4.
 - [E19.8][owner] Put `corpus/dev`, `corpus/qual` and `rpu-baseline` on Google Drive
   (`mkvdovi-corpus/`) and link them on the Oracle host. Gate: probe `corpus` passes, and one
   development cut reproduces its accepted baseline.
