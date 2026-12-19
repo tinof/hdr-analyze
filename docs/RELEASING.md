@@ -111,7 +111,10 @@ plan current, so the decision is made per step, not afterwards.
    `scripts/rpu-baseline.sh compare`.
 6. **Tag.** `git tag -a vX.Y.Z -m "vX.Y.Z" && git push origin vX.Y.Z`.
 7. **Watch** the Release run. The release appears only after every job passed. Then open the page,
-   try `install.sh` on Linux and the Windows zip.
+   try `install.sh` on Linux and the Windows zip. Then test `mkvdovi_modal.py` from this
+   release's page, with `mkvdovi` from this release's archive first on `PATH` (`install.sh` never installs
+   a candidate). Use a folder outside the checkout and a short clip without measurement files, and check
+   that the log says `Measured on`: with measurements present the script skips the GPU.
 8. **Baselines.** Capture the RPU baselines for the new version
    (`~/mkvdovi-work/rpu-baseline/<version>/`).
 

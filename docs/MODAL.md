@@ -6,7 +6,7 @@ for that part only, in your own account at [Modal](https://modal.com), a cloud s
 second.
 
 ```bash
-uv run tools/modal_gpu/mkvdovi_modal.py movie.mkv --keep-source
+uv run mkvdovi_modal.py movie.mkv --keep-source
 ```
 
 The script checks the file on your computer, uploads it, measures it on the GPU, fetches two small
@@ -16,18 +16,23 @@ conversion on the CPU, checked on one HLG and one HDR10 clip.
 
 ## What you need
 
-- A working `mkvdovi` with its [runtime tools](INSTALLATION.md#runtime-tools). It must be newer than
-  0.9.0: the script stops when `mkvdovi --help` has no `--measure-only` and `--require-measurements`.
+- A working `mkvdovi` with its [runtime tools](INSTALLATION.md#runtime-tools). It must be 0.10.0
+  or newer: the script stops when `mkvdovi --help` has no `--measure-only` and `--require-measurements`.
 - [uv](https://docs.astral.sh/uv/getting-started/installation/), which installs the Modal package for
   the script.
 - A Modal account.
 
 The script has been tested on Linux only. It is written for macOS and Windows too.
 
-Until 0.10.0 is released, [build from source](INSTALLATION.md#build-from-source), put
-`target/release` on your `PATH` and run the script from that checkout. From 0.10.0 on, the script is
-also a download on the [releases page](https://github.com/tinof/hdr-analyze/releases), and it works
-from any folder: `uv run mkvdovi_modal.py movie.mkv`.
+Download the script from the [latest release](https://github.com/tinof/hdr-analyze/releases/latest). It
+works from any folder:
+
+```bash
+curl -fsSLO https://github.com/tinof/hdr-analyze/releases/latest/download/mkvdovi_modal.py
+```
+
+In a source checkout the script is `tools/modal_gpu/mkvdovi_modal.py`. There the GPU side builds and runs
+the checkout's own code, so keep your `mkvdovi` built from the same checkout.
 
 ## Set up Modal once
 

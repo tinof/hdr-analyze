@@ -80,8 +80,8 @@ under "Waiting for the owner", which is the list `/ship:roadmap-next` reads.
 ### Release plan (2026-11-04)
 
 Which steps ship in which release. Rules for the bump and the timing: [`docs/RELEASING.md`](docs/RELEASING.md).
-`/ship:roadmap-next` keeps this table current. Latest release: v0.9.0 (2026-11-26; P15, E15.1, E15.2, E12.2
-and the batched fixes); v0.8.0 (2026-11-04) shipped P1.1, P9.2, P9.3 and E12.1.
+`/ship:roadmap-next` keeps this table current. Latest release: v0.10.0 (2026-12-19; E8.1, E9.1, E7.4, P6.3,
+E12.3, E20.1, WS1.7, WS4.2, WS4.3, E19.1–E19.4); v0.9.0 (2026-11-26) shipped P15, E15.1, E15.2 and E12.2.
 
 **Next release point:** a batched patch when fixes have collected (rule 2), or a minor when a step
 tagged `Release: minor` merges.
@@ -89,9 +89,8 @@ tagged `Release: minor` merges.
 | Release | Content | Trigger / gate |
 |---|---|---|
 | none | WS4.11, E13.6–E13.21, E14.3–E14.6 (tests and the pre-PR gate only; order in E14) | No user-visible change |
-| next patch | WS4.10 | Batch with other fixes |
-| next minor (v0.10.0) | Merged since v0.9.0: E8.1 (L1 sidecar v8) and E9.1 (they move the default `.bin`), E7.4, P6.3, E12.3, E20.1, WS1.7 (opt-in `--peak-estimator`), WS4.2 (sidecar v9), WS4.3 (`--look`) | MINOR by rule 1 (changed sidecar contract); cut now, no rc (owner, 2026-12-03) |
-| a later minor | WS4.12, WS4.20, WS4.13, WS4.14 (HLG sidecar and opt-in looks) | Keep separate from the pending v0.10.0 cut |
+| next patch | WS4.10, E7.6 | Batch with other fixes |
+| a later minor | WS4.12, WS4.20, WS4.13, WS4.14 (HLG sidecar and opt-in looks) | MINOR |
 | a later minor | WS1.6 (default estimator change; the opt-in WS1.5 shipped in v0.9.0) | MINOR |
 | 1.0.0 | P8 playback verified on the LG OLED C9 (met 2026-10-13) and the WS6 `code / 1023` question answered (met 2026-10-29, WS6.6); a second device is not required (owner, 2026-10-17); sidecar schema and CLI unchanged for one minor cycle (the semantics-only sidecars v7 and v8 do not restart it: owner, 2026-11-18 and 2026-11-27); no open priority-1 defect | Owner decision |
 
@@ -103,7 +102,7 @@ improvements with measured evidence; then research. Items 1 to 5 are about what 
 and 7 about how it is judged. The evidence for each priority is in its items and in
 [`docs/ROADMAP_LOG.md`](docs/ROADMAP_LOG.md#priority-table).
 
-**Focus (set 2026-12-19):** WS4.11, WS4.10; which 8.4 trims reach the C9, and failed look requests. Keep the v0.10.0 release decision.
+**Focus (set 2026-12-19):** WS4.11, WS4.10; which 8.4 trims reach the C9, and failed look requests.
 
 1. **HLG → Profile 8.4 composer and grading** (P8, WS6.9, WS4.11, WS4.12, WS4.20, WS4.13, WS4.21, WS4.14, WS4.22, WS4.23). `--hlg-composer bt2100` is the default (owner);
    `preset` is the fallback.
@@ -702,7 +701,7 @@ The detailed gap table and validation method live in
 
 ### E7: completeness
 
-- **Status:** Done, no step open: every conversion checks the output's RPU count, video timing
+- **Status:** Core complete, open: E7.6. Every conversion checks the output's RPU count, video timing
   and direct-MKV frame count, and muxes once at the source's rate (E7.1–E7.4;
   [log](docs/ROADMAP_LOG.md)). Kept because `mkvdovi/src/pipeline/mod.rs` and Priorities 4 cite
   the E7 gate.
@@ -711,6 +710,10 @@ The detailed gap table and validation method live in
   muxed video on every run (full `--verify` stays opt-in), tested on both sides, with the added time
   per file measured and reported. (3) (owner, 2026-11-07) a failed check of (2) or of E7.3 fails
   the run and keeps the source, tested.
+- [E7.6][desk] A run stopped in the final mux leaves a partial output. When its temp dir is discarded
+  (another version or settings), `settle_leftover_temp_dir` drops the missing `mux.done` with it and the
+  next run skips the file as converted (`pipeline/mod.rs`, found 2026-12-19). Treat such an output as
+  unfinished. Gate: a test red on the parent; a finished output without a temp dir is still skipped.
 
 ### E8: histogram percentile reader
 
