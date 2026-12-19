@@ -15,8 +15,8 @@ Your video stream is copied bit for bit. `hdr_analyzer_mvp` measures brightness 
 
 - **Lossless video copy:** Never re-encodes. Your HEVC video stream stays bit-identical, with Dolby Vision Profile 8.1 (HDR10, HDR10+) or Profile 8.4 (HLG) metadata added.
 - **No huge intermediate files:** Measures decoded frames straight from the compressed MKV. No ProRes or raw video export needed.
-- **Fast NVIDIA GPU analysis:** Runs at 325 to 570 fps on 4K video with an RTX 4070. Linux x64 and Windows x64 release builds include GPU support and need only an NVIDIA driver (R560 or newer).
-- **Works everywhere on CPU:** Runs on Linux, macOS (Intel Macs build it from source), and Windows with no GPU required, and falls back to CPU automatically.
+- **GPU speed with your own card or a rented one:** Runs at 325 to 570 fps on 4K video with an RTX 4070. Without an NVIDIA GPU, you can [rent one](#without-an-nvidia-gpu), billed by the second. One 4K episode ran at 314 fps on a rented A10. With your own card, the Linux x64 and Windows x64 release builds include GPU support and need only an NVIDIA driver (R560 or newer).
+- **Works everywhere on CPU:** Runs on Linux, macOS (Intel Macs build it from source), and Windows with no GPU required, and falls back to CPU automatically. Measuring a 4K movie on a CPU can take hours.
 - **Reuses existing HDR10+ metadata:** Combines HDR10+ scene cuts and peaks with pixel analysis, or converts from HDR10+ metadata alone (`--hdr10plus-l1 hdr10plus`).
 - **Inspect and repair existing Dolby Vision:** Audit RPUs with `mkvdovi inspect`, convert Profile 7 MEL to Profile 8.1, or rebuild metadata with `--mdfix`.
 - **Playback manifests without remuxing:** Export a `.dvmanifest.json` sidecar with `mkvdovi manifest` for compatible players without rewriting the MKV.
@@ -38,6 +38,8 @@ Convert a movie and keep the original file:
 ```bash
 mkvdovi movie.mkv --keep-source
 ```
+
+The Linux x64 and Windows x64 release builds find and use your NVIDIA GPU automatically. If you have none, [rent one for the slow part](#without-an-nvidia-gpu).
 
 Other common commands:
 
@@ -77,6 +79,38 @@ To build from source, run `cargo build --release --workspace`. For NVIDIA GPU su
 
 </details>
 
+### Without an NVIDIA GPU
+
+Most of a conversion is spent measuring the brightness of every frame. The script `mkvdovi_modal.py` does that part on a rented NVIDIA GPU at [Modal](https://modal.com), a cloud service billed by the second. It uploads the movie to your own Modal account, fetches two small result files and deletes the upload. The conversion then runs on your computer.
+
+**This needs a `mkvdovi` newer than the latest release, 0.9.0.** Until 0.10.0 is released, use a source checkout: install the [build requirements](docs/INSTALLATION.md#build-from-source), [uv](https://docs.astral.sh/uv/) and the tools listed above. From 0.10.0 on, the script is also a download on the [releases page](https://github.com/tinof/hdr-analyze/releases).
+
+[Sign up at Modal](https://modal.com/signup), then set up once in the checkout:
+
+```bash
+# Build mkvdovi, then put target/release on your PATH
+cargo build --release --workspace
+
+# Connect this computer to your Modal account (opens the browser)
+uvx modal token new
+```
+
+Convert a movie, with `mkvdovi` options after the file name:
+
+```bash
+uv run tools/modal_gpu/mkvdovi_modal.py movie.mkv --keep-source
+```
+
+Without `--keep-source`, a successful conversion deletes the source file here too.
+
+A 57-minute 4K HDR10 episode of 9.4 GB took 11 minutes from starting the script to the result files. That includes 3 minutes of upload and a one-time setup of 90 seconds. It cost $0.10 on an A10 GPU. The conversion then took 18 minutes with `--verify` on an ARM server. Measuring the episode on that server's CPU would take about five and a half hours, estimated from 4 fps on a shorter clip.
+
+A slow connection changes this. At 20 Mbit/s the upload alone would take about an hour, so renting saves little over a fast desktop CPU.
+
+Modal's Starter plan includes [$30 of credit each month](https://modal.com/pricing) (read on 2026-12-19), which covers close to 300 such episodes. Set a [spend limit](https://modal.com/docs/guide/budgets) on Modal's Usage & Billing page to cap what you pay after the credit.
+
+Setup steps, time estimates and error messages are in [docs/MODAL.md](docs/MODAL.md).
+
 ## Supported formats
 
 | Input | Output | Re-encoded | Notes |
@@ -92,12 +126,12 @@ Flag details and input rules are in [docs/FORMAT_COMPATIBILITY.md](docs/FORMAT_C
 
 ## How it works
 
-`mkvdovi` copies your compressed HEVC video stream with `ffmpeg` while `hdr_analyzer_mvp` measures frame brightness and scene cuts. `dovi_tool` builds the dynamic metadata (RPU), `mkvdovi` injects it into the copied stream in process, and `mkvmerge` packages the final MKV.
+`mkvdovi` copies your compressed HEVC video stream with `ffmpeg` while `hdr_analyzer_mvp` measures frame brightness and scene cuts. `dovi_tool` builds the dynamic metadata (RPU), `mkvdovi` injects it into the copied stream in process, and `mkvmerge` packages the final MKV. With Modal, only the measuring step leaves your computer.
 
 ```mermaid
 flowchart LR
     SRC["Input MKV (HDR10, HDR10+, HLG)"]:::source
-    ANA["Analyze brightness & scenes (CPU or NVIDIA CUDA)"]:::meta
+    ANA["Analyze brightness & scenes (CPU, NVIDIA CUDA or rented GPU)"]:::meta
     META["Build & inject Dolby Vision metadata"]:::pack
     OUT["Dolby Vision MKV (video untouched)"]:::result
 
@@ -158,18 +192,20 @@ For full details, see [docs/LOOK.md](docs/LOOK.md), [docs/PLAYBACK_MANIFEST.md](
 |---|---|---|
 | 4K HDR10 GPU analysis | 325 to 570 fps (RTX 4070) | Full wall-clock run ([docs/PERFORMANCE.md](docs/PERFORMANCE.md)) |
 | 4K HLG GPU analysis | About 490 fps (RTX 4070) | Full wall-clock run ([docs/PERFORMANCE.md](docs/PERFORMANCE.md)) |
+| 4K HDR10 analysis on a rented GPU | 314 fps (A10 at Modal) | GPU run of one 57-minute episode, without the upload ([docs/PERFORMANCE.md](docs/PERFORMANCE.md)) |
 | Synthetic peak accuracy | Within 0.25 of one 12-bit PQ code | Known-peak lossless clips ([docs/VALIDATION.md](docs/VALIDATION.md)) |
 | Reference metadata (max-RGB peaks) | 12.8 codes high on average | Compared with Dolby reference metadata ([docs/VALIDATION.md](docs/VALIDATION.md)) |
 | HDR10+ metadata alone (`--hdr10plus-l1 hdr10plus`) | 1-code median error (max 17) | Compared with Dolby v4 analyzer ([docs/VALIDATION.md](docs/VALIDATION.md)) |
 | Scene detection | 13 of 14 cuts on Title A (24 emitted); 1 of 34 on near-static asset | ±1 frame on Title A ([docs/VALIDATION.md](docs/VALIDATION.md)) |
 
-CPU and CUDA analysis produce bit-identical L1 metadata ([docs/CUDA_PIPELINE.md](docs/CUDA_PIPELINE.md)). That agreement confirms the two paths match, not that the measurements are exact. On two grainy real-content test clips, the default `max` peak estimator reads +74 and +93 PQ codes high against reference metadata. An opt-in estimator (`--peak-estimator`, see [docs/CLI_REFERENCE.md](docs/CLI_REFERENCE.md)) narrows that gap while work continues. Full reference comparisons and remaining gaps live in [docs/VALIDATION.md](docs/VALIDATION.md) and [docs/CM_ANALYZE_PARITY.md](docs/CM_ANALYZE_PARITY.md).
+CPU and CUDA analysis produce bit-identical L1 metadata ([docs/CUDA_PIPELINE.md](docs/CUDA_PIPELINE.md)). That agreement confirms the two paths match, not that the measurements are exact. Conversions through Modal gave byte-identical Dolby Vision metadata to CPU-only ones on one HLG and one HDR10 clip. On two grainy real-content test clips, the default `max` peak estimator reads +74 and +93 PQ codes high against reference metadata. An opt-in estimator (`--peak-estimator`, see [docs/CLI_REFERENCE.md](docs/CLI_REFERENCE.md)) narrows that gap while work continues. Full reference comparisons and remaining gaps live in [docs/VALIDATION.md](docs/VALIDATION.md) and [docs/CM_ANALYZE_PARITY.md](docs/CM_ANALYZE_PARITY.md).
 
 ## Known limitations
 
 - **Profile 7 FEL is not supported:** `mkvdovi` refuses FEL files and leaves them untouched. A lossless base-layer design is planned in [docs/FEL_PLAN.md](docs/FEL_PLAN.md), and `mkvdovi inspect` still identifies FEL.
 - **Film grain sensitivity:** The default `max` peak estimator reacts to bright grain spikes. An opt-in estimator (`--peak-estimator`) is available, but not yet accurate enough to be the default.
-- **NVIDIA-only GPU acceleration:** Hardware decode and GPU analysis use CUDA only. VAAPI and VideoToolbox fall back to CPU analysis.
+- **NVIDIA-only GPU acceleration:** Hardware decode and GPU analysis use CUDA only. VAAPI and VideoToolbox fall back to CPU analysis. The rented GPUs at Modal are NVIDIA GPUs too.
+- **Renting a GPU means uploading the movie:** The whole file goes to your own Modal cloud account. Modal needs a payment method on file there.
 - **HLG Profile 8.4 player support:** Apple TV and LG TVs play Profile 8.4. Many other players ignore the RPU and play the HLG base layer.
 - **Limited TV playback testing:** Physical display playback has been checked on one TV so far (an LG OLED C9 for HLG). Other displays and formats rely on measurement validation.
 - **Independent measurement engine:** Output is format-compatible with Dolby Vision CM v4.0, built from this project's own measurements rather than Dolby's algorithm. Profile 5 output and XML export are not supported.
@@ -188,6 +224,7 @@ All guides below ship inside every release archive next to this README and are b
 | Document | What is in it |
 |---|---|
 | [Installation](docs/INSTALLATION.md) | Release archives, external tools, source builds, and CUDA setup |
+| [Rented GPU (Modal)](docs/MODAL.md) | Setup, cost, time and privacy of measuring on a rented GPU |
 | [CLI reference](docs/CLI_REFERENCE.md) | Every flag for `mkvdovi`, `hdr_analyzer_mvp`, and `verifier` |
 | [Format compatibility](docs/FORMAT_COMPATIBILITY.md) | Supported inputs, HDR10+ mapping, `--verify`, and sidecar schemas |
 | [Playback manifest](docs/PLAYBACK_MANIFEST.md) | Sidecar `.dvmanifest.json` format for players that skip remuxing |

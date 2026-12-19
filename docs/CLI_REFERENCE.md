@@ -328,6 +328,17 @@ mkvdovi "input.mkv" --measure-only --require-gpu   # on a GPU host: write the me
 mkvdovi "input.mkv" --require-measurements     # elsewhere, with those two files: no analysis
 ```
 
+### Without an NVIDIA GPU
+
+`tools/modal_gpu/mkvdovi_modal.py <INPUT> [mkvdovi options]` runs the measuring pass on a GPU in your
+own Modal account and converts here. It takes the options above, except `--hwaccel`, `--require-gpu`,
+`--require-measurements` and `--legacy-madvr-l1`. Setup, cost and privacy: [MODAL.md](MODAL.md).
+
+```bash
+uv run tools/modal_gpu/mkvdovi_modal.py movie.mkv --keep-source    # measure at Modal, convert here
+uv run tools/modal_gpu/mkvdovi_modal.py movie.mkv --measure-only   # stop after the measurements
+```
+
 ### Resilience for long conversions
 
 A 4K remux conversion moves tens of gigabytes through several passes (extract base layer →

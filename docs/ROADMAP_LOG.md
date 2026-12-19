@@ -75,6 +75,18 @@ and a brighter HLG title in the development corpus for WS4.13.
   justifies builder, manifest, player and preview changes. No HDR10-trained residual model
   without held-out HLG references. Keep P14 reshaping and P16.6 separate.
 
+### 2026-12-19: E19.7 User docs lead with Modal (PR #208)
+
+- [E19.7][desk] User docs lead with Modal: `README.md`, `docs/MODAL.md`, installation and CLI docs.
+  Gate: every command runs as written; the owner approves the README. Needs: E19.4.
+- **Result:** met. `docs/MODAL.md` is the guide; `README.md`, `docs/INSTALLATION.md`,
+  `docs/CLI_REFERENCE.md`, `docs/PERFORMANCE.md` and `CONTRIBUTING.md` point to it. The owner approved
+  the README on 2026-12-19. The conversion commands ran as written, except `uvx modal token new` (this
+  host already has a token) and the release download, which needs v0.10.0.
+- **Full-length run:** a 57-minute 4K HDR10 episode (9.43 GB, 81,831 frames): upload 173 s, GPU run 261 s
+  on an A10, 663 s to the result files, 1,093 s for the local conversion with `--verify`, $0.103 in
+  Modal's billing report.
+
 ### 2026-12-19: E19.3, E19.4 One-command conversion through Modal (PR #207)
 
 - [E19.3][desk] `tools/modal_gpu/mkvdovi_modal.py` (the user's own Modal account): upload the file
