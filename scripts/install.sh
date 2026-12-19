@@ -101,6 +101,8 @@ download_and_install() {
     fi
     for binary in hdr_analyzer_mvp mkvdovi verifier mkvdovi_hifi_workflow.sh; do
         if [[ -f "${bin_dir}/${binary}" ]]; then
+            # cp would write through a symbolic link, into the source build it points to.
+            rm -f "${INSTALL_DIR:?}/${binary}"
             cp "${bin_dir}/${binary}" "$INSTALL_DIR/"
             chmod +x "${INSTALL_DIR}/${binary}"
             success "Installed: ${binary}"

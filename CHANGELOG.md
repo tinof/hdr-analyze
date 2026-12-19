@@ -10,6 +10,7 @@ This document provides a historical record of completed milestones, feature impl
 
 - **The Linux downloads now measure movies on every current distribution, not only where FFmpeg 6 is installed.** In earlier releases `hdr_analyzer_mvp` stopped on Ubuntu 26.04 and others with `libavutil.so.58: cannot open shared object file`. The Linux archives now bring the analyzer's FFmpeg libraries in `lib/hdr-analyze`, as the Windows zip does, and need only glibc 2.35 or newer. The download grows from 3 MB to about 55 MB.
 - **`install.sh` says so when the analyzer cannot start.** It now tries `hdr_analyzer_mvp` after installing and prints the reason and the way out, instead of leaving it to the first conversion.
+- **`install.sh` no longer overwrites a source build through a symbolic link.** A link with the name of a program in the install directory is now replaced by the downloaded program.
 
 ### Developer and internal
 

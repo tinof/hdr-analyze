@@ -58,6 +58,19 @@ if [[ -d $prefix/lib/hdr-analyze ]]; then
     [[ $(find "$prefix/lib" -mindepth 1 -maxdepth 1 | wc -l) -eq 1 ]] || fail "leftover folders in lib"
 fi
 
+# A link to a source build (a development install) is replaced, not written through: the build
+# stays as it was, and the analyzer finds its libraries from its own folder.
+mkdir -p "$work/c/bin" "$work/build"
+for bin in hdr_analyzer_mvp mkvdovi verifier; do
+    echo "own build" > "$work/build/$bin"
+    ln -s "$work/build/$bin" "$work/c/bin/$bin"
+done
+install_into "$work/c" "$archive"
+for bin in hdr_analyzer_mvp mkvdovi verifier; do
+    [[ $(cat "$work/build/$bin") == "own build" ]] || fail "install.sh wrote through the link of $bin"
+    "$work/c/bin/$bin" --version > /dev/null || fail "$bin does not start in place of a link"
+done
+
 # An analyzer that cannot start must be reported, with the rest still installed.
 tar -xzf "$archive" -C "$work"
 name=$(basename "$archive" .tar.gz)
