@@ -24,6 +24,7 @@ mod look;
 mod manifest;
 mod mdfix_notice;
 mod measure;
+mod measure_policy;
 mod rpu_count;
 mod source_checks;
 mod temp_dir;
@@ -41,6 +42,7 @@ use self::measure::{
     abort_unsupported, acquire_measurements, analyzer_records_frame_peak, report_detection,
     resolve_hdr10plus_mode, total_steps_for, Hdr10PlusMode,
 };
+pub use self::measure_policy::{gpu_refusal, MeasurementsRequired};
 use self::temp_dir::{locate_temp_dir, prepare_temp_dir, settle_leftover_temp_dir};
 use self::timing::Delivery;
 
@@ -253,6 +255,13 @@ pub fn convert_file(input_file: &str, args: &Args) -> Result<bool> {
     }
 
     if detected_hdr_type == HdrFormat::DolbyVisionMel && !args.mdfix {
+        if args.measure_only {
+            return Ok(measure_policy::finish_unmeasured(
+                &temp_dir,
+                resuming,
+                "a Profile 7 MEL conversion keeps the authored metadata",
+            ));
+        }
         return convert_mel_fast_path(
             input_file,
             &temp_dir,
@@ -286,6 +295,16 @@ pub fn convert_file(input_file: &str, args: &Args) -> Result<bool> {
     else {
         return Ok(false);
     };
+    if args.measure_only {
+        return Ok(measure_policy::finish_measured(
+            input_file,
+            &temp_dir,
+            resuming,
+            args,
+            hlg_composer,
+            &mut measured,
+        ));
+    }
 
     // --- Configuration step ---
     current_step += 1;

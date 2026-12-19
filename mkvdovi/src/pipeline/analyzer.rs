@@ -4,6 +4,7 @@ use std::process::Command;
 use anyhow::Result;
 
 use super::dovi_steps::resolve_dovi_input;
+use super::measure_policy;
 use super::DOVI_TOOL_MKV_INPUT_MIN;
 use crate::cli::{AnalysisQuality, Args, DoviInput, HwAccel};
 use crate::external;
@@ -138,6 +139,9 @@ pub(super) fn run_hdr_analyzer_at(
     if args.hwaccel != HwAccel::None {
         cmd.arg("--hwaccel").arg(args.hwaccel.to_string());
     }
+    if args.require_gpu {
+        cmd.arg("--require-gpu");
+    }
 
     // Use inherit_stderr so indicatif progress bar works correctly (detects TTY)
     Ok(external::run_command_inherit_stderr(&mut cmd, log_path)? && out_path.exists())
@@ -161,6 +165,13 @@ pub(super) fn report_reused_sidecar(
         "Existing measurements provenance: {}",
         sidecar.provenance_summary()
     ));
+    if let Some(version) = measure_policy::foreign_analyzer_version(sidecar) {
+        progress::print_warn(&format!(
+            "Existing measurements were made by hdr_analyzer_mvp {version}, and this is mkvdovi {}. Delete '{}' to measure again with this version.",
+            env!("CARGO_PKG_VERSION"),
+            measurements.display()
+        ));
+    }
     let (downscale, sample_rate) = analysis_sampling(args.analysis_quality);
     if let Some((coarse_downscale, coarse_sample_rate)) =
         coarser_sampling(sidecar, args.analysis_quality)

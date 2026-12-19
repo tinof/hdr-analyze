@@ -19,6 +19,7 @@ use super::hdr10plus::{
 use super::hdr10plus_coverage::{self, Unextracted};
 use super::hybrid;
 use super::mdfix_notice::print_mdfix_notice;
+use super::measure_policy;
 use super::source_checks;
 use super::{add_optimizer_args, analyzer_executable, is_dolby_vision, FEL_UNSUPPORTED_MESSAGE};
 use crate::cli::{Args, Hdr10PlusL1, HwAccel, PeakEstimatorChoice};
@@ -467,6 +468,7 @@ fn measure_hdr10plus_hybrid(
         progress::print_info("Using existing measurements file.");
         measured.hdr_type = HdrFormat::Hdr10WithMeasurements;
     } else {
+        measure_policy::allow_analysis(input_file, args)?;
         // Without this check the run would end in `hybrid::check_measurements` after a
         // full analysis, and that analysis would replace any measurements already here.
         // The default checked this in `resolve_hdr10plus_mode`.
@@ -498,6 +500,8 @@ fn measure_hdr10plus_hybrid(
             }
             (Ok(None), Hdr10PlusMode::ExplicitHybrid) => return Ok(false),
             (Err(error), Hdr10PlusMode::ExplicitHybrid) => return Err(error),
+            (Ok(None), _) if measure_policy::analysis_must_succeed(args) => return Ok(false),
+            (Err(error), _) if measure_policy::analysis_must_succeed(args) => return Err(error),
             (Ok(None), mode) => {
                 measured.hdr10plus_mode = mode
                     .after_failure("the analysis failed")
@@ -529,14 +533,20 @@ fn rebuild_mel(
         "Rebuilding Profile 7 MEL metadata from fresh base-layer measurements (--mdfix).",
     );
     print_mdfix_notice(authored, args, input_file);
-    let clean_bl = extract_clean_base_layer(
-        input_file,
-        temp_dir,
-        "Extracting Dolby Vision HEVC stream",
-        args,
-        resume_enabled,
-    )?;
-    measured.bl_source_file = clean_bl.clone();
+    let reused = measure_policy::reuse_for_mdfix(input_file, args, measured)?;
+    if !args.measure_only {
+        measured.bl_source_file = extract_clean_base_layer(
+            input_file,
+            temp_dir,
+            "Extracting Dolby Vision HEVC stream",
+            args,
+            resume_enabled,
+        )?;
+    }
+    if reused {
+        measured.hdr_type = HdrFormat::Hdr10WithMeasurements;
+        return Ok(true);
+    }
 
     let mut extra_args = Vec::new();
     add_optimizer_args(&mut extra_args, args);
@@ -580,14 +590,20 @@ fn rebuild_profile8(
         "Rebuilding Profile 8 metadata from fresh base-layer measurements (--mdfix).",
     );
     print_mdfix_notice(authored, args, input_file);
-    let clean_bl = extract_clean_base_layer(
-        input_file,
-        temp_dir,
-        "Extracting Profile 8 HEVC stream",
-        args,
-        resume_enabled,
-    )?;
-    measured.bl_source_file = clean_bl.clone();
+    let reused = measure_policy::reuse_for_mdfix(input_file, args, measured)?;
+    if !args.measure_only {
+        measured.bl_source_file = extract_clean_base_layer(
+            input_file,
+            temp_dir,
+            "Extracting Profile 8 HEVC stream",
+            args,
+            resume_enabled,
+        )?;
+    }
+    if reused {
+        measured.hdr_type = HdrFormat::Hdr10WithMeasurements;
+        return Ok(true);
+    }
 
     let mut extra_args = Vec::new();
     add_optimizer_args(&mut extra_args, args);
@@ -646,6 +662,7 @@ fn reuse_or_analyze(
             progress::print_warn("Experimental boost requested, but using existing measurements.");
         }
     } else {
+        measure_policy::allow_analysis(input_file, args)?;
         match run_fresh_analysis(
             input_file,
             temp_dir,
@@ -715,7 +732,11 @@ pub(super) fn find_reusable_measurements(
             }
         }
         if !reused {
-            progress::print_info("No reusable measurements found; re-running analysis.");
+            progress::print_info(if args.require_measurements || args.measure_only {
+                "No reusable measurements found."
+            } else {
+                "No reusable measurements found; re-running analysis."
+            });
         }
         reused
     }

@@ -546,3 +546,32 @@ fn laced_video_is_refused_but_measured() {
     assert!(run_laced.bin.exists() && run_laced.sidecar().exists());
     assert!(!run_laced.table_path().exists());
 }
+
+/// With and without a GPU: median3 runs on the CPU only, and without --hwaccel cuda nothing does.
+#[test]
+fn require_gpu_fails_instead_of_measuring_on_the_cpu() {
+    require_tools!();
+    let dir = tempfile::tempdir().unwrap();
+    let raw = encode(dir.path(), "gpu", 4, "keyint=4:min-keyint=4:bframes=0");
+    let file = mux(dir.path(), "gpu", &[&raw], &[]);
+    let median3 = ["--hwaccel", "cuda", "--pre-denoise", "median3"];
+
+    let fallback = analyze(&file, &median3);
+    assert!(fallback.output.status.success(), "{}", fallback.stderr());
+    std::fs::remove_file(&fallback.bin).unwrap();
+    std::fs::remove_file(fallback.sidecar()).unwrap();
+
+    for (flags, reason) in [
+        (&median3[..], "--pre-denoise median3 is CPU-only"),
+        (&[][..], "--require-gpu needs --hwaccel cuda"),
+        (
+            &["--hwaccel", "vaapi"][..],
+            "--require-gpu needs --hwaccel cuda",
+        ),
+    ] {
+        let refused = analyze(&file, &[flags, &["--require-gpu"]].concat());
+        assert!(!refused.output.status.success(), "{flags:?}");
+        assert!(refused.stderr().contains(reason), "{}", refused.stderr());
+        assert!(!refused.bin.exists() && !refused.sidecar().exists());
+    }
+}

@@ -32,7 +32,7 @@ pub(super) fn run_au_table_only(
     let video_stream_index = stream.index();
     let parameters = stream.parameters();
     let mut decoder = match cli.hwaccel.as_deref() {
-        Some(hwaccel) => setup_hardware_decoder(&parameters, hwaccel)?,
+        Some(hwaccel) => setup_hardware_decoder(&parameters, hwaccel, cli.require_gpu)?,
         None => open_software_decoder(&parameters)?,
     };
     println!("Writing the AU table only: decoding every frame, measuring nothing...");

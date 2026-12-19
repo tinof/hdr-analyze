@@ -33,6 +33,7 @@ hdr_analyzer_mvp "video.mkv"
 | `-o, --output <PATH>` | auto | Output `.bin` path; auto-generated from input name if omitted |
 | `--madvr-version <5\|6>` | `5` | madVR measurement file version to write |
 | `--hwaccel <TYPE>` | none | GPU hint: `cuda`, `vaapi`, `videotoolbox` (see [Hardware acceleration](#hardware-acceleration)) |
+| `--require-gpu` | off | With `--hwaccel cuda`: every fallback to software decode or CPU analysis becomes an error, and no measurements are written. Refused without `--hwaccel cuda`, and with `--pre-denoise median3`, which is CPU-only |
 | `--downscale <1\|2\|4>` | `1` | Downscale internal analysis resolution for speed (1=full, 2=half, 4=quarter) |
 | `--sample-rate <N>` | `1` | Analyze every Nth frame. Skipped frames inherit the previous frame's measurements. High performance impact |
 | `--crop-probes <N>` | `7` | Seek-based active-area probes across the middle 70% of the input; `0` uses hardened in-stream fallback detection |
@@ -248,6 +249,9 @@ mkvdovi "input.mkv"     # process a specific file
 | `--peak-estimator <max\|st2094-10\|percentile>` | `max` | L1 peak estimator of a fresh analysis, passed to `hdr_analyzer_mvp --peak-estimator` (ROADMAP WS1.7, opt-in). `st2094-10` is the ST 2094-10 reduced pixel set; `percentile` is the 99.99th percentile of max-RGB pixels. Refused before any temp work: `st2094-10` on HLG input, with `--analysis-quality balanced` or `fast`, or with an analyzer whose `--help` does not name it. `--hdr10plus-l1 hybrid` accepts only `max`; the default HDR10+ mode uses the metadata with a notice. Measurements taken with another estimator are re-analyzed. A fresh sidecar that names another estimator is refused. `mkvdovi manifest` does not take the flag |
 | `--hlg-composer <bt2100\|preset>` | `bt2100` | Profile 8.4 composer written into the RPU of HLG inputs, and measured through. `bt2100` (default) is fitted to the BT.2100 / BT.2408 1000-nit conversion: mkvdovi replaces the composer on every RPU frame. `preset` keeps the RPU exactly as `dovi_tool generate` writes it; use it if a display renders bt2100 output wrongly. A playback test on an LG OLED C9 confirmed that the display applies the composer; other devices are untested. When analysis runs, mkvdovi passes the composer to the analyzer, and refuses the file before analysis when the analyzer's `--help` does not name the selected composer's luminance mapping (`dovi84-v3` for `preset`, `dovi84-bt2100-v1-spec420` for `bt2100`); such an analyzer predates the spec 4:2:0 decode and must be updated. Ignored for non-HLG input. See [HLG_COMPOSER.md](HLG_COMPOSER.md) |
 | `--hwaccel <auto\|none\|cuda>` | `auto` | Hardware acceleration: `auto` detects an NVIDIA GPU at startup (CUDA when found, CPU otherwise); it selects GPU decode and analysis in the spawned analyzer (HDR10, HDR10+ unless `--hdr10plus-l1 hdr10plus`, HLG and `--mdfix`) and nothing else |
+| `--require-gpu` | off | Fail instead of measuring on the CPU: no GPU found, an analyzer that does not know the flag, or an analysis or decode that leaves the GPU ends the run, and no measurements are written. Existing measurements are still reused, whichever device made them. Also on `mkvdovi manifest` |
+| `--require-measurements` | off | Convert only with usable measurements already beside the input (`<stem>_measurements.bin` and its `.l1.json`). Otherwise the run names the reason and stops without analyzing; the exit status is 66 when that is the only kind of failure. `--mdfix` then reuses measurements too. Not with `--legacy-madvr-l1` |
+| `--measure-only` | off | Measure as the conversion would, write `<stem>_measurements.bin` and its `.l1.json` beside the input, and stop. The source is kept and no output is written. Pass the options of the later conversion, because they decide what is measured. Not with `--legacy-madvr-l1` |
 | `--dovi-input <auto\|raw\|mkv>` | `auto` | Feed mode to `dovi_tool` for remove/convert/demux: `auto` passes the MKV directly when `dovi_tool` is 2.3.4+ (skipping a full-size HEVC extraction), falling back to extraction with a warning when `dovi_tool` fails or its output's access units differ from the source's video frames (also when either count cannot be read); `raw` forces extraction; `mkv` forces direct MKV input |
 | `--dovi-inject <internal\|external>` | `internal` | How the RPU is written into the base layer. `internal` writes it inside mkvdovi, byte for byte as `dovi_tool inject-rpu` 2.3.4 does, reading ffmpeg's raw HEVC through a pipe twice, so the full-size `BL.hevc` is never written; a measured RPU whose length differs from the video is refused before anything is written. `external` is the previous path, kept for one release: ffmpeg extracts `BL.hevc` and `dovi_tool inject-rpu` writes the RPU. An `RPU.bin` the internal path cannot read falls back to `external` with a warning |
 
@@ -320,6 +324,8 @@ mkvdovi inspect "input.DV.mkv"                 # inspect source RPU metadata
 mkvdovi manifest "input.mkv" --work-dir ~/m    # playback manifest; measurements in ~/m
 mkvdovi manifest "input.mkv" --rpu RPU.bin     # playback manifest from an imported RPU.bin
 mkvdovi "input.DV.mkv" --mdfix                 # write input.mdfix.DV.mkv
+mkvdovi "input.mkv" --measure-only --require-gpu   # on a GPU host: write the measurements only
+mkvdovi "input.mkv" --require-measurements     # elsewhere, with those two files: no analysis
 ```
 
 ### Resilience for long conversions
@@ -400,7 +406,8 @@ entirely.
   A failed CUDA call while decoding on NVDEC stops the run with an error, because the decoder
   shares the analyzer's CUDA context (rerun with `--hwaccel none`). Frames rejected before any
   CUDA work, and GPU failures with software-decoded frames, fall back to host-memory or CPU
-  analysis mid-run. Setting `HDR_ANALYZER_CUDA_HOST_FRAMES` (to any
+  analysis mid-run. `--require-gpu` turns every fallback to software decode or CPU analysis into an
+  error. Setting `HDR_ANALYZER_CUDA_HOST_FRAMES` (to any
   value) forces the download path, for parity checks. Without the `cuda` build feature,
   `--hwaccel cuda` still attempts hardware decode and otherwise behaves as before. When the CPU
   analyzes NVDEC frames (no `cuda` feature, `--pre-denoise median3`, a CUDA start that fails), it

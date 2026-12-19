@@ -207,6 +207,24 @@ the reasons and the code paths. What users see: [FORMAT_COMPATIBILITY.md](FORMAT
   `metadata::frame_count_tolerance` (MediaInfo estimates counts from duration for untagged MKVs).
   Otherwise analysis runs again. Scenes outside min <= avg <= max are a warning, not a rejection:
   `--peak-domain luma` and the percentile/robust estimators legitimately produce them.
+- **Where a run may measure** (`pipeline/measure_policy.rs`, ROADMAP E19.1 and E19.2), so that one
+  host measures a file and another converts it:
+  - `--require-gpu` is passed on to the analyzer. `gpu_refusal` refuses the run up front unless
+    `--hwaccel` resolved to `cuda` and the analyzer's `--help` names the flag. Reused measurements
+    pass, whichever device made them.
+  - `--require-measurements`: `allow_analysis` stands before every fresh analysis and returns
+    `MeasurementsRequired`. `main.rs` exits with status 66 when every failure was one. Under
+    `--mdfix`, which otherwise always measures afresh, `reuse_for_mdfix` validates the
+    measurements beside the input.
+  - `--measure-only` returns after `acquire_measurements`. `finish_measured` reads the new files
+    back through `find_reusable_measurements`, so a success is one the conversion can reuse.
+    A Profile 7 MEL fast path and an L1 from HDR10+ metadata have nothing to measure.
+  - With `--require-gpu` or `--measure-only`, a failed analysis fails the default HDR10+ mode too,
+    instead of falling back to the metadata.
+  - A reused sidecar from another analyzer version warns (`foreign_analyzer_version`); ` (+cuda)`
+    is no difference.
+  - None of the three is in the resume fingerprint: a changed measurement changes `extra.json`,
+    and `withdraw_stale_rpu` acts on that.
 - `--legacy-madvr-l1` is the only way to reach the old `--madvr-file --use-custom-targets` L1
   (optimizer targets as max, placeholder avg). It is HDR10-only and refused for HLG.
 - **`--analysis-quality`** controls sampling (downscale/sample-rate): `auto` (default) = `accurate`

@@ -565,6 +565,22 @@ mod tests {
     }
 
     #[test]
+    fn only_a_host_frame_of_the_hwdevice_decoder_is_a_software_decode() {
+        assert!(!super::decoded_in_software(
+            "hevc",
+            ffmpeg::format::Pixel::CUDA
+        ));
+        assert!(super::decoded_in_software(
+            "hevc",
+            ffmpeg::format::Pixel::YUV420P10LE
+        ));
+        assert!(!super::decoded_in_software(
+            "hevc_cuvid",
+            ffmpeg::format::Pixel::P010LE
+        ));
+    }
+
+    #[test]
     fn cuda_format_callback_uses_software_fallback_when_cuda_is_missing() {
         let formats = [
             ffmpeg::ffi::AVPixelFormat::AV_PIX_FMT_YUV420P10LE,
@@ -580,12 +596,14 @@ mod tests {
 /// # Arguments
 /// * `parameters` - Stream codec parameters copied into each attempted decoder
 /// * `hwaccel` - Hardware acceleration type ("cuda", "vaapi", "videotoolbox")
+/// * `require_gpu` - Return an error instead of the software decoder (`--require-gpu`)
 ///
 /// # Returns
 /// `Result<codec::decoder::Video>` - Configured hardware decoder
 pub fn setup_hardware_decoder(
     parameters: &codec::Parameters,
     hwaccel: &str,
+    require_gpu: bool,
 ) -> Result<codec::decoder::Video> {
     match hwaccel {
         "cuda" => match open_cuda_hwdevice_decoder(parameters) {
@@ -602,6 +620,9 @@ pub fn setup_hardware_decoder(
                         println!("CUDA decode active through hevc_cuvid fallback");
                         Ok(decoder)
                     }
+                    Err(cuvid_error) if require_gpu => {
+                        Err(cuvid_error.context("--require-gpu: no NVDEC decoder could be opened"))
+                    }
                     Err(cuvid_error) => {
                         eprintln!(
                             "hevc_cuvid unavailable ({cuvid_error:#}); falling back to software decode"
@@ -611,6 +632,9 @@ pub fn setup_hardware_decoder(
                 }
             }
         },
+        other if require_gpu => Err(anyhow::anyhow!(
+            "--require-gpu: --hwaccel {other} decodes in software; only cuda decodes on the GPU"
+        )),
         "vaapi" | "videotoolbox" => {
             // For VAAPI and VideoToolbox, we'll use software decoding for now
             // as hardware acceleration setup is more complex and requires device contexts
@@ -628,6 +652,13 @@ pub fn setup_hardware_decoder(
             open_software_decoder(parameters)
         }
     }
+}
+
+/// Whether `frame` came from a decoder that fell back to software: the CUDA hwdevice decoder
+/// hands out CUDA frames, unless FFmpeg negotiated a software format because NVDEC does not
+/// support the stream ([`select_cuda_format`]). `hevc_cuvid` decodes on the GPU into host frames.
+pub fn decoded_in_software(decoder_name: &str, frame: format::Pixel) -> bool {
+    frame != format::Pixel::CUDA && !decoder_name.ends_with("_cuvid")
 }
 
 /// Codec extradata of a stream (`hvcC` for HEVC in MKV/MP4), empty when there is none.

@@ -19,8 +19,8 @@ use crate::au_table::AuRecorder;
 use crate::cli::Cli;
 use crate::crop::CropRect;
 use crate::ffmpeg_io::{
-    codec_extradata, open_software_decoder, setup_hardware_decoder, transfer_hardware_frame,
-    VideoInfo,
+    codec_extradata, decoded_in_software, open_software_decoder, setup_hardware_decoder,
+    transfer_hardware_frame, VideoInfo,
 };
 use crate::l1_sidecar::FrameL1Measurement;
 use crate::leading_pictures::{hevc_framing, LeadingPictureScan};
@@ -269,6 +269,9 @@ pub(super) fn run_native_analysis_pipeline(
                 );
                 Some(analyzer)
             }
+            Err(error) if cli.require_gpu => {
+                return Err(error.context("--require-gpu: CUDA analysis is unavailable"));
+            }
             Err(error) => {
                 eprintln!("CUDA analysis unavailable ({error:#}); using CPU analysis");
                 None
@@ -276,6 +279,9 @@ pub(super) fn run_native_analysis_pipeline(
         }
     } else {
         if let Some(reason) = gpu_block_reason {
+            if cli.require_gpu {
+                bail!("--require-gpu: {reason}");
+            }
             eprintln!("CUDA analysis disabled: {reason}; using CPU analysis");
         }
         None
@@ -283,10 +289,13 @@ pub(super) fn run_native_analysis_pipeline(
 
     let mut decoder = if let Some(hwaccel) = cli.hwaccel.as_deref() {
         println!("Attempting to use hardware acceleration: {hwaccel}");
-        setup_hardware_decoder(&codec_parameters, hwaccel)?
+        setup_hardware_decoder(&codec_parameters, hwaccel, cli.require_gpu)?
     } else {
         open_software_decoder(&codec_parameters)?
     };
+
+    let decoder_name = decoder.codec().map(|codec| codec.name().to_owned());
+    let decoder_name = decoder_name.unwrap_or_default();
 
     let full_w = decoder.width();
     let full_h = decoder.height();
@@ -393,6 +402,12 @@ pub(super) fn run_native_analysis_pipeline(
         if record_output_pts {
             output_pts.push(decoded_frame.pts());
         }
+        if cli.require_gpu && decoded_in_software(&decoder_name, decoded_frame.format()) {
+            bail!(
+                "--require-gpu: NVDEC does not decode this stream; FFmpeg decoded frame {frame_count} in software ({:?})",
+                decoded_frame.format()
+            );
+        }
         // Determine if we should analyze this frame or use cached data
         let should_analyze = frame_count % sample_rate == 0 || last_analyzed_frame.is_none();
 
@@ -467,6 +482,11 @@ pub(super) fn run_native_analysis_pipeline(
                     {
                         return Err(error.context(format!(
                             "CUDA analysis failed at frame {frame_count}; the NVDEC decoder shares this CUDA context, so the run stops. Rerun with --hwaccel none to analyze on the CPU"
+                        )));
+                    }
+                    Err(error) if cli.require_gpu => {
+                        return Err(error.context(format!(
+                            "--require-gpu: CUDA analysis failed at frame {frame_count}"
                         )));
                     }
                     Err(error) => {

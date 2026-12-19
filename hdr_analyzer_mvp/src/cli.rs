@@ -78,6 +78,12 @@ pub struct Cli {
     #[arg(long)]
     pub hwaccel: Option<String>,
 
+    /// Fail instead of falling back to the CPU: with --hwaccel cuda, a missing GPU, software
+    /// decode, CPU analysis (also the one --pre-denoise median3 needs) or a CUDA error in the
+    /// middle of the run ends the run with an error, and no measurements are written.
+    #[arg(long)]
+    pub require_gpu: bool,
+
     /// Transfer function: auto (detect), pq or hlg. Overrides detection for inputs whose tags
     /// the linked FFmpeg cannot see (e.g. HLG signalled only in the MKV colour element).
     #[arg(long, value_enum, default_value_t = TransferOverride::Auto)]

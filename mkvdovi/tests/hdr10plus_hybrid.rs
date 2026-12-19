@@ -746,3 +746,20 @@ fn hybrid_l1_takes_the_hdr10plus_peak_and_the_measured_average_per_union_piece()
     assert_eq!(delivered[5].1, L1_MAX_FLOOR);
     assert!(delivered[6].1 > 2200, "{:?}", delivered[6]);
 }
+
+#[test]
+fn require_measurements_refuses_instead_of_falling_back_to_the_metadata() {
+    if let Some(reason) = missing_prerequisite() {
+        eprintln!("Skipping HDR10+ hybrid test: {reason}");
+        return;
+    }
+    let dir = tempfile::tempdir().unwrap();
+    synthesize_hdr10plus_clip(dir.path());
+    let (ok, log) = try_convert(mkvdovi_cmd(), dir.path(), &["--require-measurements"]);
+    assert!(!ok, "{log}");
+    assert!(
+        log.contains("--require-measurements: no usable measurements"),
+        "{log}"
+    );
+    assert!(!dir.path().join(OUTPUT).exists());
+}
