@@ -103,7 +103,7 @@ improvements with measured evidence; then research. Items 1 to 5 are about what 
 and 7 about how it is judged. The evidence for each priority is in its items and in
 [`docs/ROADMAP_LOG.md`](docs/ROADMAP_LOG.md#priority-table).
 
-**Focus (set 2026-12-19):** E19.6, E19.1–E19.4, E19.7 (move GPU work to Modal), then WS4.11, WS4.10: which 8.4 trims reach the C9, and failed look requests. Keep the v0.10.0 release decision.
+**Focus (set 2026-12-19):** E19.1, E19.2, E19.3, E19.4, E19.7, WS4.11, WS4.10; move GPU work to Modal, then which 8.4 trims reach the C9, and failed look requests. Keep the v0.10.0 release decision.
 
 1. **HLG → Profile 8.4 composer and grading** (P8, WS6.9, WS4.11, WS4.12, WS4.20, WS4.13, WS4.21, WS4.14, WS4.22, WS4.23). `--hlg-composer bt2100` is the default (owner);
    `preset` is the fallback.
@@ -861,10 +861,8 @@ The detailed gap table and validation method live in
 
 ### E19: remote GPU measurement (Modal)
 
-- **Status:** Open (owner, 2026-11-25). Measurements made on another machine are reused today:
-  `<stem>_measurements.bin` and its `.l1.json` beside the same file (name and size) skip the
-  local analysis. Study:
-  [log](docs/ROADMAP_LOG.md) 2026-11-25.
+- **Status:** Partial. The parity gate runs on Modal (E19.6, [log](docs/ROADMAP_LOG.md)
+  2026-12-19; study 2026-11-25). Open: the flags, the conversion script, its docs, the corpus.
 - **Scope (owner, 2026-11-25):** a script outside the shipped binaries and the flags that make it
   safe (a third, `--measure-only`, 2026-12-19). No Modal or Python call inside `mkvdovi` or the
   analyzer; no shared endpoint.
@@ -895,9 +893,6 @@ The detailed gap table and validation method live in
   `--look auto`, `--require-gpu`): run inside `rtx-vsr-modal`'s Modal GPU worker or locally after
   download; document in `docs/INSTALLATION.md` once settled. Gate: decision recorded here and in
   `rtx-vsr-modal` F8.1. Needs: E19.3.
-- [E19.6][desk] Run the CUDA parity gate on Modal from a host without a GPU:
-  `scripts/gpu-parity.sh`, `tools/modal_gpu/parity.py`. Gate: it passes from the Oracle host, and a
-  deliberately broken kernel fails it.
 - [E19.7][desk] User docs lead with Modal: `README.md`, `docs/MODAL.md`, installation and CLI docs.
   Gate: every command runs as written; the owner approves the README. Needs: E19.4.
 - [E19.8][owner] Put `corpus/dev`, `corpus/qual` and `rpu-baseline` on Google Drive

@@ -74,6 +74,25 @@ and a brighter HLG title in the development corpus for WS4.13.
   justifies builder, manifest, player and preview changes. No HDR10-trained residual model
   without held-out HLG references. Keep P14 reshaping and P16.6 separate.
 
+### 2026-12-19: E19.6 The CUDA parity gate on Modal (PR #203)
+
+- **Step:** Run the CUDA parity gate on Modal from a host without a GPU: `scripts/gpu-parity.sh`,
+  `tools/modal_gpu/parity.py`. Gate: it passes from the Oracle host, and a deliberately broken kernel
+  fails it.
+- **Result:** met. `scripts/gpu-parity.sh` uses a local NVIDIA GPU, else sends the git-tracked source
+  to a Modal container and runs `scripts/cuda-parity.sh` there unchanged. Exit 2 means that no
+  comparison ran.
+- **Pass:** from the Oracle host on an NVIDIA L4 (driver 620.70.10, 14 min 54 s including the image
+  build) and, on the reviewed code, on a Tesla T4.
+- **Broken kernel:** `kernels.cu` line 232 with `1022.0f` for `1023.0f`, PTX regenerated, in a scratch
+  copy: exit 1 on a Tesla T4. The HLG sidecars differed by one code in the frame minimum, average
+  and peak.
+- **Kernel edits without a GPU:** NVRTC 12.6.77's Linux ARM64 wheel writes the committed
+  `kernels.ptx` byte for byte, so `scripts/gen-kernels-ptx.sh` runs on the Oracle host.
+- **Review finding worth keeping:** Modal's `app.run()` swallows Ctrl-C, so code after the block must
+  check that the remote call returned. An interrupted gate had exited 0.
+- **Cost:** about $0.26 a run, an estimate from list prices.
+
 ### 2026-12-19 Previously completed checks
 
 #### E12: CUDA release binaries
