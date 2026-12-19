@@ -90,21 +90,25 @@ download_and_install() {
 
     info "Installing to ${INSTALL_DIR}..."
     # The Linux analyzer loads its FFmpeg libraries from ../lib/hdr-analyze, seen from its own
-    # folder. The folder belongs to this program, so an update replaces it whole.
+    # folder. The folder belongs to this program, so an update replaces it whole, and only after
+    # the copy is complete: a full disk or Ctrl-C leaves the installed version working.
     local lib_source="${bin_dir}/../lib/hdr-analyze"
     if [[ -d "$lib_source" ]]; then
         local lib_dir="${INSTALL_DIR}/../lib/hdr-analyze"
         mkdir -p "${INSTALL_DIR}/../lib"
+        rm -rf "${lib_dir}.new"
+        cp -R "$lib_source" "${lib_dir}.new"
         rm -rf "$lib_dir"
-        cp -R "$lib_source" "$lib_dir"
+        mv "${lib_dir}.new" "$lib_dir"
         success "Installed: FFmpeg libraries for the analyzer, in $(cd "$lib_dir" && pwd -P)"
     fi
     for binary in hdr_analyzer_mvp mkvdovi verifier mkvdovi_hifi_workflow.sh; do
         if [[ -f "${bin_dir}/${binary}" ]]; then
-            # cp would write through a symbolic link, into the source build it points to.
-            rm -f "${INSTALL_DIR:?}/${binary}"
-            cp "${bin_dir}/${binary}" "$INSTALL_DIR/"
-            chmod +x "${INSTALL_DIR}/${binary}"
+            # cp would write through a symbolic link, into the source build it points to; mv
+            # replaces the link.
+            cp "${bin_dir}/${binary}" "${INSTALL_DIR}/${binary}.new"
+            chmod +x "${INSTALL_DIR}/${binary}.new"
+            mv -f "${INSTALL_DIR}/${binary}.new" "${INSTALL_DIR}/${binary}"
             success "Installed: ${binary}"
         fi
     done

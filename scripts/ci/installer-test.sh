@@ -56,6 +56,16 @@ if [[ -d $prefix/lib/hdr-analyze ]]; then
     [[ ! -e $prefix/lib/hdr-analyze/libavcodec.so.1 ]] || fail "an old library stayed after an update"
     "$prefix/bin/hdr_analyzer_mvp" --version > /dev/null || fail "the analyzer does not start after an update"
     [[ $(find "$prefix/lib" -mindepth 1 -maxdepth 1 | wc -l) -eq 1 ]] || fail "leftover folders in lib"
+
+    # An update whose copy of the libraries fails leaves the installed version working.
+    mkdir "$work/nocopy"
+    printf '#!/bin/sh\ncase "$*" in -R*) exit 1 ;; esac\nexec /bin/cp "$@"\n' > "$work/nocopy/cp"
+    chmod +x "$work/nocopy/cp"
+    if PATH="$work/nocopy:$work/stub:$PATH" STUB_TAG="$tag" STUB_ARCHIVE="$archive" \
+        INSTALL_DIR="$prefix/bin" bash "$here/../install.sh" > "$work/log" 2>&1; then
+        fail "install.sh succeeded without the libraries"
+    fi
+    "$prefix/bin/hdr_analyzer_mvp" --version > /dev/null || fail "a failed update broke the installed analyzer"
 fi
 
 # A link to a source build (a development install) is replaced, not written through: the build

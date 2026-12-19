@@ -108,7 +108,8 @@ plan current, so the decision is made per step, not afterwards.
    versions, `Cargo.lock`, the CHANGELOG section, that the tag is new, that CI passed and that a
    Release dry run (a non-push `release.yml` run) passed on HEAD. When the
    release changes analysis or mkvdovi, also run `scripts/gpu-parity.sh` and
-   `scripts/rpu-baseline.sh compare`.
+   `scripts/rpu-baseline.sh compare`. When it changes the FFmpeg in an archive, measure a clip on a GPU
+   with the dry run's x64 archive (`gh run download`): parity builds the source with Ubuntu's FFmpeg.
 6. **Tag.** `git tag -a vX.Y.Z -m "vX.Y.Z" && git push origin vX.Y.Z`.
 7. **Watch** the Release run. The release appears only after every job passed. Then open the page,
    try `install.sh` on Linux and the Windows zip. Then test `mkvdovi_modal.py` from this
