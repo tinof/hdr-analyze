@@ -56,12 +56,7 @@ Only IDs inside an owner-list entry's bold lead count as waiting for the owner.
 ### Next up (checked 2026-12-15 at main@bcc365a)
 <!-- roadmap-next: rev=7 scope=all config=4ee7f8cb3938 probes=gpu:fail,corpus:fail,setsid:ok ready=97d81e6764c6 -->
 
-Ranked without GPU or corpus, so P10.5 (`[corpus]`) was passed over.
-
-1. **WS4.10 Stop on look failures**. Explain why a requested look failed before conversion.
-   Gate: tests red on the parent. Branch: `fix/ws4-10-look-failures`. Release: patch
-2. **WS4.11 Test Profile 8.4 pulses**. Check C9 support before adding HLG trims.
-   Gate: the owner's viewing report. Branch: `test/ws4-11-hlg-pulses`. Release: none
+**Reassess:** Steering 2026-12-19. Test 8.4 playback first and handle look failures while awaiting the C9 verdict.
 
 ### Waiting for the owner
 
@@ -94,6 +89,7 @@ tagged `Release: minor` merges.
 | none | WS4.11, E13.6–E13.21, E14.3–E14.6 (tests and the pre-PR gate only; order in E14) | No user-visible change |
 | next patch | WS4.10 | Batch with other fixes |
 | next minor (v0.10.0) | Merged since v0.9.0: E8.1 (L1 sidecar v8) and E9.1 (they move the default `.bin`), E7.4, P6.3, E12.3, E20.1, WS1.7 (opt-in `--peak-estimator`), WS4.2 (sidecar v9), WS4.3 (`--look`) | MINOR by rule 1 (changed sidecar contract); cut now, no rc (owner, 2026-12-03) |
+| a later minor | WS4.12, WS4.20, WS4.13, WS4.14 (HLG sidecar and opt-in looks) | Keep separate from the pending v0.10.0 cut |
 | a later minor | WS1.6 (default estimator change; the opt-in WS1.5 shipped in v0.9.0) | MINOR |
 | 1.0.0 | P8 playback verified on the LG OLED C9 (met 2026-10-13) and the WS6 `code / 1023` question answered (met 2026-10-29, WS6.6); a second device is not required (owner, 2026-10-17); sidecar schema and CLI unchanged for one minor cycle (the semantics-only sidecars v7 and v8 do not restart it: owner, 2026-11-18 and 2026-11-27); no open priority-1 defect | Owner decision |
 
@@ -105,19 +101,13 @@ improvements with measured evidence; then research. Items 1 to 5 are about what 
 and 7 about how it is judged. The evidence for each priority is in its items and in
 [`docs/ROADMAP_LOG.md`](docs/ROADMAP_LOG.md#priority-table).
 
-**Focus (set 2026-12-07):** WS4, P10.5, P12.2, P6.4, WS1.6; WS4 first (owner, 2026-12-07): generated L3
-and the built-in look as the HDR10 default. Then, as set 2026-12-03, the rest; v0.10.0 is cut first (owner). Then the P10.5
-A/B files, so the C9 viewing runs beside the rest; P6.4 and P12.2 end priorities 4 and 5; then the
-default peak estimator, whose plan states what HLG and downscaled runs get.
+**Focus (set 2026-12-19):** WS4.11, WS4.10; establish which 8.4 trims reach the C9 and handle failed look requests while viewing is pending. Keep the v0.10.0 release decision.
 
-1. **HLG → Profile 8.4 composer** (P8, WS6.9). `--hlg-composer bt2100` is the default (owner);
+1. **HLG → Profile 8.4 composer and grading** (P8, WS6.9, WS4.11, WS4.12, WS4.20, WS4.13, WS4.21, WS4.14, WS4.22, WS4.23). `--hlg-composer bt2100` is the default (owner);
    `preset` is the fallback.
    Outcome: an HLG file converted to Dolby Vision shows its original's colours and brightness on
-   a Dolby Vision TV.
-   Gate: the WS6 playback test shows that devices apply a mapping that
-   is not the preset: met for one device, the LG OLED C9 (2026-10-13), whose `code / 1023`
-   question is also answered (WS6.6, 2026-10-29); no second device is available (owner,
-   2026-10-17). WS6.9 (the metered per-gain reading) stays on the metered list.
+   a Dolby Vision TV, with optional grading tested on the Shield Pro and C9.
+   Gate: WS4.22 and WS4.23 for grading. Composer confirmed on C9 (WS6.6). WS6.9 stays on the metered list.
 2. **HDR10+ → Profile 8.1 hybrid mode** (P9): scene list = union of HDR10+ starts and the analyzer's
    cuts (chosen 2026-10-13), peak per piece from HDR10+; average, minimum and crop from pixels; hybrid
    is the default since the holdout scoring passed (PR #84).
@@ -154,12 +144,12 @@ default peak estimator, whose plan states what HLG and downscaled runs get.
    Outcome: metadata changes exactly where the film cuts, also in fast action and between
    look-alike shots.
    Gate: precision and recall against authored shot lists, no loss on the other cuts.
-9. **Research, default unchanged** (WS1, WS2.2, WS2.4): ST 2094-10 reduced-set and grain-robust
+9. **Research, default unchanged** (WS1, WS2.2, WS2.4, WS4): ST 2094-10 reduced-set and grain-robust
    peak; per-frame L1 inside detected transitions; L4. Each stays opt-in or unbuilt
    until its gate is met.
    Outcome: new peak and transition methods can be tried as options; none becomes the default
    before it beats the current one on real films.
-   Gate: per item (WS1 and WS2.2–WS2.4). WS4 left this row on 2026-12-07 (Focus).
+   Gate: per item (WS1 and WS2.2–WS2.4). WS4 grading for HLG is priority 1.
 10. **Per-shot dynamic contrast, opt-in** (P14): `mkvdovi --dynamic-contrast`, off by default
     (P14.1), then the playback acceptance (P14.2). Its own priority since 2026-12-03 (owner).
     Outcome: a title that looks dull can be converted with more contrast per shot, on request;
@@ -247,13 +237,6 @@ default peak estimator, whose plan states what HLG and downscaled runs get.
 - **Status:** Core complete. Default bt2100, playback confirmed on an LG OLED C9 (2026-10-13);
   history in [the log](docs/ROADMAP_LOG.md) (2026-10-29). The WS6 `code / 1023` question is
   answered for the C9 (below).
-- **Gate:** the WS6 playback test shows that devices apply a mapping that is not the preset
-  (priority 1); met for the LG OLED C9 (2026-10-13). Step 1: the same canary test on a second
-  device shows that the display applies the RPU composer: dropped 2026-10-17, no second device is
-  available (owner); the C9 result stands alone.
-- The WS6 `code / 1023` question (WS6.3–WS6.6) is answered for the C9: `code / 1023`, so the
-  bt2100 fit stays (WS6.6 canary, 2026-10-29). A second device stays a non-blocking note: test one
-  if it becomes available.
 
 ### P9: HDR10+ → Profile 8.1 L1
 
@@ -468,7 +451,7 @@ The detailed gap table and validation method live in
 
 - **Status:** Open; Focus. WS4.1–WS4.4 and WS4.7–WS4.9 are in ([log](docs/ROADMAP_LOG.md));
   open: CPU cost, review, a failed look step, HLG, the colourist.
-- **Gate:** met for the default on one title and one display (owner); WS4.16 widens it.
+- **Gate:** HDR10 default validated on one title and one display (owner). WS4.16 widens it. HLG requires WS4.22 and WS4.23.
 - **Checked 2026-12-15 @bcc365a:** `mkvdovi/src/pipeline/config.rs:82` applies the look to shots.
 - [WS4.5][owner][reassess] Weekly review of the conversion records and advised looks; refit
   `auto` when they agree. Gate: the owner's verdict, in the log.
@@ -478,12 +461,23 @@ The detailed gap table and validation method live in
 - [WS4.10][desk] A failed look step stops and says why: `--look FILE` refuses an unusable file,
   the advisor retries, and one command runs analysis, advisor and conversion and asks on a
   failure. Gate: tests red on the parent.
-- [WS4.11][desk][reassess] Pulse files: does the C9 apply L3 and L8 in a Profile 8.4 RPU?
-  Gate: the owner's viewing report.
-- [WS4.12][gpu] Sidecar light levels for HLG. Gate: `scripts/cuda-parity.sh`. Needs: WS4.11.
-- [WS4.13][desk][reassess] `--look` for generated 8.4 RPUs, off by default; a blinded A/B on an
-  HLG title decides. Gate: the owner's verdict. Needs: WS4.12.
-- [WS4.14][desk] The look advisor reads HLG titles. Gate: tests red on the parent. Needs: WS4.13.
+- [WS4.11][desk][reassess] Pulse L3 and L8 separately in 8.4 files and manifests on Shield Pro,
+  Nuvio and C9. Gate: decoded pulses agree and the owner reports which controls respond. Advance
+  only those controls. Stop if neither responds. See [HLG trials](docs/ROADMAP_LOG.md#hlg-trials).
+- [WS4.12][gpu] Sidecar active-area linear luminance for both HLG composers. Gate: CPU/CUDA
+  patches agree, stale caches miss, PQ unchanged, `scripts/cuda-parity.sh` passes. Needs: WS4.11.
+- [WS4.20][desk] Opt-in 8.4 L3 residuals against written L1. Gate: ordered effective levels on
+  Sweetpea edge cases, unchanged off and frame parity with `--verify`. Needs: WS4.12.
+- [WS4.13][desk][reassess] Opt-in auto with bounded L8 power and saturation. Gate: target tests
+  and owner blind C9 verdict on off/L3/auto for two HLG titles. Default off. Needs: WS4.20.
+- [WS4.21][desk] Extend #199 blind preview to 8.4. Gate: composer patches match WS4.12,
+  mismatched inputs fail and `tool:display_sim` passes. Needs: WS4.20.
+- [WS4.14][desk] HLG sheets and bounded advisor proposals. Gate: parent-red tests for valid
+  looks, stale inputs, invalid proposals and reproducible RPUs. Needs: WS4.13.
+- [WS4.22][desk][reassess] Compare Claude with the deterministic winner on both titles.
+  Gate: report weighted trims separately from simulation and record owner blind verdicts. Needs: WS4.14, WS4.21.
+- [WS4.23][desk] Audit L2/5/6/9/11/254. Gate: decoded fixtures verify signaling, bars, light
+  provenance and compatibility limits. Needs: WS4.20.
 - [WS4.15][desk] The advisor as the title's colourist: its own brief, wide limits, a shadow view
   of the dark sheets, the median of three answers. Gate: on three unlike titles, the trims of
   each title's own shots differ more between titles than two runs of one title.
@@ -681,6 +675,12 @@ The detailed gap table and validation method live in
   alike (one cut: 7 analyzer scenes against 32 authored shots, `docs/FEL_PLAN.md` section 8). Can
   share E4.1's thumbnail. Gate: the item gate, scored for this signal.
 
+- [E4.5][corpus] After the initial HLG comparison, test offline lookahead that stops look
+  smoothing at candidate cuts. Reuse E4.3/E4.4 experiments (CB1 6d32d75, method only).
+  Compare with the seven-shot baseline on flashes, fades, dialogue and scene changes.
+  Gate: report held-out cut precision and recall and within-scene trim jumps. Keep only a
+  reduction in jumps without loss on real cuts. Needs: E4.3, E4.4, WS4.22.
+
 ### E5: hardware decode contexts
 
 - **Status:** Deferred. Nothing built; history in [the log](docs/ROADMAP_LOG.md) (2026-10-29).
@@ -735,20 +735,7 @@ The detailed gap table and validation method live in
 - **Status:** Done. E12.1 (PR #86), E12.2 (PR #136) and E12.3 (PR #165) are in
   [the log](docs/ROADMAP_LOG.md); no step is open. Kept because `release.yml` and
   `scripts/gen-kernels-ptx.sh` cite ROADMAP E12 for the CUDA release build.
-- **Plan:** build Linux x64 and Windows x64 with the feature (no toolkit needed at build time;
-  macOS already returns an error from `load_cuda_libraries`), smoke-test `--version` for `+cuda`
-  and a clean CPU fallback without libcuda. Windows `--features cuda` passed the owner's
-  `v0.8.0-rc.1` test on 2026-11-04. The kernel ships as PTX that NVRTC 12.6 compiled ahead of
-  time (`analysis/kernels.ptx`, made by `scripts/gen-kernels-ptx.sh`, checked for staleness in
-  CI), loaded through the driver's PTX JIT, so users need only the NVIDIA driver (R560 or newer).
-  This replaces the 2026-10-17 plan to bundle
-  the NVRTC DLLs (owner decision 2026-11-02, after the speakrs write-up on shipping prebuilt PTX).
-- **Effect:** NVIDIA release users move from CPU analysis to GPU analysis, mainly for speed (CPU
-  `auto` is `accurate` since P1.1); in the CHANGELOG under 0.8.0.
-- **Gate:** the release archives report `+cuda` in `--version` and fall back cleanly to the CPU
-  without libcuda; the Windows archive runs GPU analysis with only the driver present;
-  `v0.8.0-rc.1` tested on the Windows side of the RTX 4070 dev host with the CUDA toolkits hidden
-  from `PATH` (Release plan).
+
 ### E13: module size refactor
 
 - **Status:** Partial. Steps 2-5, E13.11 and E13.14-E13.17 done; history in

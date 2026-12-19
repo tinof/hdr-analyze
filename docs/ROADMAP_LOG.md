@@ -6,6 +6,93 @@ detail that used to sit inside the roadmap items. `ROADMAP.md` keeps the open wo
 
 ## Progress log
 
+### HLG trials
+
+Steering 2026-12-19. Test specifications for open WS4 steps. No device verdict yet.
+
+- **WS4.11** Test Profile 8.4 on Shield Pro → Nuvio → LG C9. Use identical HLG
+  pictures with neutral, L1 control, isolated L3, L8 power and saturation pulses. Test preset
+  targets together then 100 and 600 nits separately, with an 8.1 control. Compare injected files
+  and manifest playback after seeking. Record APK, builder, output mode and applied RPUs by PTS.
+  Gate: decoded pulses match the plan and the owner reports repeatable responses per control.
+  Investigate differences between paths. Advance only responsive controls. If neither works,
+  retain measured playback and reassess before WS4.12.
+- **WS4.12** Record active-area mean linear BT.2020 luminance for HLG in the sidecar using
+  the selected 8.4 reconstruction. Invalidate stale measurements by mapping, reference peak,
+  crop and sampling. Gate: CPU reference and CUDA agree for both composers on ramps, bars,
+  chroma patches and range boundaries. PQ results and measured HLG L1 stay unchanged.
+  Run `scripts/cuda-parity.sh`.
+- **WS4.20** Support opt-in `l3` on generated 8.4 CM v4.0 conversions and playback manifests.
+  Restore measured minus written L1 within signed limits. Preserve L1 policy (P10.3, P10.5).
+  Check effective min ≤ average ≤ max after quantization. Fall back to measured correction then
+  neutral with a reason when a creative fit fails. Test Sweetpea S02E02 starts 248, 6359 and
+  66158 (average/max codes 62/62, 131/406, 62/62), true black and fades. Gate: black stays
+  black, off stays byte-identical and `--verify` agrees with manifest-built RPUs frame by frame,
+  including leading pictures and variable timestamps.
+- **WS4.13** Add opt-in 8.4 `auto` with bounded per-target L8 power and saturation.
+  Use WS4.12 luminance for dark weighting. Compare neutral and half the PQ strengths before
+  trying full strength. Protect fades, faces and saturated highlights. Gate: decoded target and
+  fallback tests plus the owner's blinded C9 comparison of off, L3 and auto on Sweetpea and a
+  brighter HLG title. Keep native HLG as a separate reference. Keep off as default pending an
+  explicit decision.
+- **WS4.21** Extend the existing #198/#199 blind viewer in `tools/display_sim/src/preview/`
+  to composer-matched 8.4. Compare open curve and proxy, label simulated output, reject mismatched
+  identity, timing, composer or unsupported controls. Gate: reference patches match WS4.12,
+  blind keys stay hidden and `tool:display_sim` passes with PQ regression tests.
+- **WS4.14** Enable `scripts/look-advisor` on verified HLG sidecars. Use matching contact
+  sheets covering shadows, extremes and transitions. Supply measured and written statistics,
+  auto baseline and HLG limits. Claude proposes parameters and Rust validates and writes them.
+  Gate: tests fail on the parent and pass for matching inputs, stale proposals, wrong mapping,
+  out-of-range parameters and reproducible RPUs from a saved look. Preserve PQ.
+- **WS4.22** Compare advised and deterministic HLG grades on both WS4.13 titles.
+  Report duration-weighted changes and percentiles for effective L1, target power and saturation,
+  neutral and fallback shares. Separate proxy luminance and clipping from observations on the C9.
+  Gate: repeat randomized comparisons with fixed TV settings and record owner verdicts on shadow
+  detail, faces, highlights and pumping. Prefer the simpler grade on ties or regressions.
+  No default change or paid reruns without approval.
+- **WS4.23** Audit decoded 8.4 metadata against `docs/RPU_BUILDER.md`. Check L5 against
+  changing bars, trace L6 assumptions and compare MaxFALL with frame averages, verify L9 primaries,
+  L11 content and L254 signaling. Document L2 saturation-only compatibility limits. Gate: fixtures
+  decode expected blocks and distinguish assumed values from measured ones.
+- Defer L10, extended L8 mid-contrast, clipping and six-vector colour until device evidence
+  justifies builder, manifest, player and preview changes. No HDR10-trained residual model
+  without held-out HLG references. Keep P14 reshaping and P16.6 separate.
+
+### 2026-12-19 Previously completed checks
+
+#### E12: CUDA release binaries
+
+- **Status:** Done. E12.1 (PR #86), E12.2 (PR #136) and E12.3 (PR #165) are in
+  [the log](ROADMAP_LOG.md); no step is open. Kept because `release.yml` and
+  `scripts/gen-kernels-ptx.sh` cite ROADMAP E12 for the CUDA release build.
+- **Plan:** build Linux x64 and Windows x64 with the feature (no toolkit needed at build time;
+  macOS already returns an error from `load_cuda_libraries`), smoke-test `--version` for `+cuda`
+  and a clean CPU fallback without libcuda. Windows `--features cuda` passed the owner's
+  `v0.8.0-rc.1` test on 2026-11-04. The kernel ships as PTX that NVRTC 12.6 compiled ahead of
+  time (`analysis/kernels.ptx`, made by `scripts/gen-kernels-ptx.sh`, checked for staleness in
+  CI), loaded through the driver's PTX JIT, so users need only the NVIDIA driver (R560 or newer).
+  This replaces the 2026-10-17 plan to bundle
+  the NVRTC DLLs (owner decision 2026-11-02, after the speakrs write-up on shipping prebuilt PTX).
+- **Effect:** NVIDIA release users move from CPU analysis to GPU analysis, mainly for speed (CPU
+  `auto` is `accurate` since P1.1); in the CHANGELOG under 0.8.0.
+- **Gate:** the release archives report `+cuda` in `--version` and fall back cleanly to the CPU
+  without libcuda; the Windows archive runs GPU analysis with only the driver present;
+  `v0.8.0-rc.1` tested on the Windows side of the RTX 4070 dev host with the CUDA toolkits hidden
+  from `PATH` (Release plan).
+
+#### P8: HLG → Profile 8.4 composer
+
+- **Status:** Core complete. Default bt2100, playback confirmed on an LG OLED C9 (2026-10-13);
+  history in [the log](ROADMAP_LOG.md) (2026-10-29). The WS6 `code / 1023` question is
+  answered for the C9 (below).
+- **Gate:** the WS6 playback test shows that devices apply a mapping that is not the preset
+  (priority 1); met for the LG OLED C9 (2026-10-13). Step 1: the same canary test on a second
+  device shows that the display applies the RPU composer: dropped 2026-10-17, no second device is
+  available (owner); the C9 result stands alone.
+- The WS6 `code / 1023` question (WS6.3–WS6.6) is answered for the C9: `code / 1023`, so the
+  bt2100 fit stays (WS6.6 canary, 2026-10-29). A second device stays a non-blocking note: test one
+  if it becomes available.
+
 ### 2026-12-16: WS4.7 Review look changes at Tier 2 (PR #196)
 
 Step text:
