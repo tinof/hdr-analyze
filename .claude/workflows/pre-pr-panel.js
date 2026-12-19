@@ -33,7 +33,7 @@ if (workspaceRust) { gates.add('fmt'); gates.add('clippy'); gates.add('test') }
 // Build inputs that can change measured output without touching Cargo.lock: the workspace and crate
 // manifests (features, dependency versions, profiles), compiler flags and the toolchain.
 const BUILD = /^Cargo\.(toml|lock)$|^hdr_analyzer_mvp\/Cargo\.toml$|^dovi84_composer\/Cargo\.toml$|^\.cargo\/config\.toml$|^rust-toolchain\.toml$/
-const cuda = any(BUILD) || any(/^hdr_analyzer_mvp\/src\/(analysis\/|(ffmpeg_io|pipeline|cli|crop|pq_hist_dump)(\.rs$|\/))|^dovi84_composer\/src\/|^scripts\/cuda-parity\.sh$|^hdr_analyzer_mvp\/tests\/(cuda_parity|pq_hist_dump)\.rs$/)
+const cuda = any(BUILD) || any(/^hdr_analyzer_mvp\/src\/(analysis\/|(ffmpeg_io|pipeline|cli|crop|pq_hist_dump)(\.rs$|\/))|^dovi84_composer\/src\/|^scripts\/(cuda|gpu)-parity\.sh$|^tools\/modal_gpu\/parity\.py$|^hdr_analyzer_mvp\/tests\/(cuda_parity|pq_hist_dump)\.rs$/)
 if (cuda) { gates.add('clippy-cuda'); gates.add('cuda-parity') }
 // Measurement change: anything that can move the analyzer's L1 output or how it is scored.
 const measurement = any(BUILD) || any(/^hdr_analyzer_mvp\/src\/|^dovi84_composer\/src\/|^tools\/l1_diff\/|^scripts\/ci\/l1-regression-gate\.sh$|^scripts\/corpus\/make_highlight_pair\.py$/)
@@ -45,6 +45,8 @@ for (const f of files) {
 // tools/display_sim also compiles a C shim and links the libplacebo that
 // scripts/build-libplacebo.sh pins, which sets every curve it reports.
 if (any(/^tools\/display_sim\/.*\.c$|^scripts\/build-libplacebo\.sh$/)) gates.add('tool:display_sim')
+// The Modal runners are Python: their tests need no Modal, network or GPU.
+if (any(/^tools\/modal_gpu\/|^scripts\/gpu-parity\.sh$/)) gates.add('tool:modal_gpu')
 // tools/rpu_builder_check builds dovi_rpu_builder by path (and includes its fixture cases), so a
 // library change runs the tool's equivalence tests too.
 if (any(/^dovi_rpu_builder\//)) gates.add('tool:rpu_builder_check')

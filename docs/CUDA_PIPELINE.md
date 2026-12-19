@@ -226,9 +226,16 @@ The run is NVDEC-bound: downscale 1 and 2 run at the same speed. `--profile-perf
 
 ## Automated parity gate
 
-`scripts/cuda-parity.sh` compares CPU analysis with CUDA analysis of the same build. Run it on the
-GPU host before every PR that touches `hdr_analyzer_mvp/src/analysis/`, `kernels.cu` or
-`ffmpeg_io.rs`. Hosted CI has no GPU, so nothing else runs this check.
+`scripts/cuda-parity.sh` compares CPU analysis with CUDA analysis of the same build. Run it
+through `scripts/gpu-parity.sh` before every PR that touches `hdr_analyzer_mvp/src/analysis/`,
+`kernels.cu` or `ffmpeg_io.rs`. Hosted CI has no GPU, so nothing else runs this check.
+
+`scripts/gpu-parity.sh` uses this host's NVIDIA GPU when there is one. Otherwise
+`tools/modal_gpu/parity.py` sends the git-tracked files, with their uncommitted edits, to a
+[Modal](https://modal.com) container with an NVIDIA GPU and runs the same script there. That needs
+[uv](https://docs.astral.sh/uv/) and a Modal token (`uvx modal token new`), and costs GPU time on
+your own account. It sends no media, so `--pq` and `--hlg` work only with a local GPU. Exit status 2
+means that the gate could not run.
 
 The script encodes the synthetic clip from `tools/l1_diff/corpus/make_corpus.py` (640x360, 242
 frames, six shots) as HEVC Main10 twice, once tagged PQ and once tagged HLG, and a third time as
@@ -296,10 +303,12 @@ What it does not prove:
 The binary runs `kernels.ptx`, not `kernels.cu`. After an edit to the kernel:
 
 1. `scripts/gen-kernels-ptx.sh` rewrites `kernels.ptx` with NVRTC 12.6.77 (`$NVRTC_LIB`, else the
-   CUDA 12.6 toolkit). Another NVRTC version emits different float code (13.1 contracts more
+   CUDA 12.6 toolkit). It needs no GPU: the pinned wheel gives the same bytes on x86-64 and ARM64
+   Linux (`uv pip install --no-deps --require-hashes -r scripts/ci/nvrtc-requirements.txt --target
+   <dir>`, then `NVRTC_LIB=<dir>/nvidia/cuda_nvrtc/lib/libnvrtc.so.12`). Another NVRTC version emits different float code (13.1 contracts more
    operations into FMAs), and `nvcc -ptx` does not produce NVRTC's bytes, so the script refuses
    both.
-2. `scripts/cuda-parity.sh` must pass on the new PTX.
+2. `scripts/gpu-parity.sh` must pass on the new PTX.
 3. Commit both files. CI's lint job runs `scripts/gen-kernels-ptx.sh --check`, and the Stop hook
    runs it when it finds NVRTC 12.6.
 

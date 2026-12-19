@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
-# CPU vs CUDA parity gate for the analyzer. Run it on the GPU host before any PR that touches
+# CPU vs CUDA parity gate for the analyzer. It needs an NVIDIA GPU: scripts/gpu-parity.sh runs it
+# here or on Modal. Run that before any PR that touches
 # hdr_analyzer_mvp/src/analysis/, kernels.cu or ffmpeg_io.rs.
 #
 # Encodes the synthetic L1 corpus (tools/l1_diff/corpus/make_corpus.py, 640x360, 242 frames) as
@@ -44,7 +45,7 @@ for clip in "$PQ_CLIP" "$HLG_CLIP"; do
 done
 
 if ! command -v nvidia-smi >/dev/null 2>&1 && [ ! -x /usr/lib/wsl/lib/nvidia-smi ]; then
-    echo "nvidia-smi not found: the CUDA parity gate needs an NVIDIA GPU host" >&2
+    echo "nvidia-smi not found: the CUDA parity gate needs an NVIDIA GPU (scripts/gpu-parity.sh runs it on Modal)" >&2
     exit 2
 fi
 for tool in ffmpeg ffprobe python3 cargo; do

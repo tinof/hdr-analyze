@@ -33,14 +33,15 @@ review-surfaces: exec github
 
 ## Gates
 
-- `clippy-cuda`: `cargo clippy -p hdr_analyzer_mvp --all-targets --features cuda -- -D warnings`; paths `'Cargo.toml'` `'Cargo.lock'` `'hdr_analyzer_mvp/Cargo.toml'` `'dovi84_composer/Cargo.toml'` `'.cargo/config.toml'` `'rust-toolchain.toml'` `'hdr_analyzer_mvp/src/analysis/'` `'hdr_analyzer_mvp/src/ffmpeg_io.rs'` `'hdr_analyzer_mvp/src/ffmpeg_io/'` `'hdr_analyzer_mvp/src/pipeline.rs'` `'hdr_analyzer_mvp/src/pipeline/'` `'hdr_analyzer_mvp/src/cli.rs'` `'hdr_analyzer_mvp/src/cli/'` `'hdr_analyzer_mvp/src/crop.rs'` `'hdr_analyzer_mvp/src/crop/'` `'hdr_analyzer_mvp/src/pq_hist_dump.rs'` `'hdr_analyzer_mvp/src/pq_hist_dump/'` `'dovi84_composer/src/'` `'scripts/cuda-parity.sh'` `'hdr_analyzer_mvp/tests/cuda_parity.rs'` `'hdr_analyzer_mvp/tests/pq_hist_dump.rs'`; where `local`.
-- `cuda-parity`: `scripts/cuda-parity.sh`; paths `'Cargo.toml'` `'Cargo.lock'` `'hdr_analyzer_mvp/Cargo.toml'` `'dovi84_composer/Cargo.toml'` `'.cargo/config.toml'` `'rust-toolchain.toml'` `'hdr_analyzer_mvp/src/analysis/'` `'hdr_analyzer_mvp/src/ffmpeg_io.rs'` `'hdr_analyzer_mvp/src/ffmpeg_io/'` `'hdr_analyzer_mvp/src/pipeline.rs'` `'hdr_analyzer_mvp/src/pipeline/'` `'hdr_analyzer_mvp/src/cli.rs'` `'hdr_analyzer_mvp/src/cli/'` `'hdr_analyzer_mvp/src/crop.rs'` `'hdr_analyzer_mvp/src/crop/'` `'hdr_analyzer_mvp/src/pq_hist_dump.rs'` `'hdr_analyzer_mvp/src/pq_hist_dump/'` `'dovi84_composer/src/'` `'scripts/cuda-parity.sh'` `'hdr_analyzer_mvp/tests/cuda_parity.rs'` `'hdr_analyzer_mvp/tests/pq_hist_dump.rs'`; where `probe:gpu`.
+- `clippy-cuda`: `cargo clippy -p hdr_analyzer_mvp --all-targets --features cuda -- -D warnings`; paths `'Cargo.toml'` `'Cargo.lock'` `'hdr_analyzer_mvp/Cargo.toml'` `'dovi84_composer/Cargo.toml'` `'.cargo/config.toml'` `'rust-toolchain.toml'` `'hdr_analyzer_mvp/src/analysis/'` `'hdr_analyzer_mvp/src/ffmpeg_io.rs'` `'hdr_analyzer_mvp/src/ffmpeg_io/'` `'hdr_analyzer_mvp/src/pipeline.rs'` `'hdr_analyzer_mvp/src/pipeline/'` `'hdr_analyzer_mvp/src/cli.rs'` `'hdr_analyzer_mvp/src/cli/'` `'hdr_analyzer_mvp/src/crop.rs'` `'hdr_analyzer_mvp/src/crop/'` `'hdr_analyzer_mvp/src/pq_hist_dump.rs'` `'hdr_analyzer_mvp/src/pq_hist_dump/'` `'dovi84_composer/src/'` `'scripts/cuda-parity.sh'` `'scripts/gpu-parity.sh'` `'tools/modal_gpu/parity.py'` `'hdr_analyzer_mvp/tests/cuda_parity.rs'` `'hdr_analyzer_mvp/tests/pq_hist_dump.rs'`; where `local`.
+- `cuda-parity`: `scripts/gpu-parity.sh`; paths `'Cargo.toml'` `'Cargo.lock'` `'hdr_analyzer_mvp/Cargo.toml'` `'dovi84_composer/Cargo.toml'` `'.cargo/config.toml'` `'rust-toolchain.toml'` `'hdr_analyzer_mvp/src/analysis/'` `'hdr_analyzer_mvp/src/ffmpeg_io.rs'` `'hdr_analyzer_mvp/src/ffmpeg_io/'` `'hdr_analyzer_mvp/src/pipeline.rs'` `'hdr_analyzer_mvp/src/pipeline/'` `'hdr_analyzer_mvp/src/cli.rs'` `'hdr_analyzer_mvp/src/cli/'` `'hdr_analyzer_mvp/src/crop.rs'` `'hdr_analyzer_mvp/src/crop/'` `'hdr_analyzer_mvp/src/pq_hist_dump.rs'` `'hdr_analyzer_mvp/src/pq_hist_dump/'` `'dovi84_composer/src/'` `'scripts/cuda-parity.sh'` `'scripts/gpu-parity.sh'` `'tools/modal_gpu/parity.py'` `'hdr_analyzer_mvp/tests/cuda_parity.rs'` `'hdr_analyzer_mvp/tests/pq_hist_dump.rs'`; where `probe:gpu`.
 - `l1-regression`: `scripts/ci/l1-regression-gate.sh`; paths `'Cargo.toml'` `'Cargo.lock'` `'hdr_analyzer_mvp/Cargo.toml'` `'dovi84_composer/Cargo.toml'` `'.cargo/config.toml'` `'rust-toolchain.toml'` `'hdr_analyzer_mvp/src/'` `'dovi84_composer/src/'` `'tools/l1_diff/'` `'scripts/ci/l1-regression-gate.sh'` `'scripts/corpus/make_highlight_pair.py'`; where `local`.
 - `tool:compare_baseline`: `cargo fmt --manifest-path tools/compare_baseline/Cargo.toml -- --check && cargo clippy --manifest-path tools/compare_baseline/Cargo.toml --all-targets -- -D warnings && cargo test --manifest-path tools/compare_baseline/Cargo.toml`; paths `'tools/compare_baseline/*.rs'` `'tools/compare_baseline/*Cargo.toml'` `'tools/compare_baseline/*Cargo.lock'`; where `local`.
 - `tool:display_sim`: `scripts/build-libplacebo.sh >/dev/null && cargo fmt --manifest-path tools/display_sim/Cargo.toml -- --check && cargo clippy --locked --manifest-path tools/display_sim/Cargo.toml --all-targets -- -D warnings && cargo test --locked --manifest-path tools/display_sim/Cargo.toml`; paths `'tools/display_sim/*.rs'` `'tools/display_sim/*.c'` `'tools/display_sim/*Cargo.toml'` `'tools/display_sim/*Cargo.lock'` `'scripts/build-libplacebo.sh'`; where `local`.
 - `tool:fit_hlg_composer`: `cargo fmt --manifest-path tools/fit_hlg_composer/Cargo.toml -- --check && cargo clippy --manifest-path tools/fit_hlg_composer/Cargo.toml --all-targets -- -D warnings && cargo test --manifest-path tools/fit_hlg_composer/Cargo.toml`; paths `'tools/fit_hlg_composer/*.rs'` `'tools/fit_hlg_composer/*Cargo.toml'` `'tools/fit_hlg_composer/*Cargo.lock'`; where `local`.
 - `tool:l1_diff`: `cargo fmt --manifest-path tools/l1_diff/Cargo.toml -- --check && cargo clippy --manifest-path tools/l1_diff/Cargo.toml --all-targets -- -D warnings && cargo test --manifest-path tools/l1_diff/Cargo.toml`; paths `'tools/l1_diff/*.rs'` `'tools/l1_diff/*Cargo.toml'` `'tools/l1_diff/*Cargo.lock'`; where `local`.
 - `tool:rpu_builder_check`: `cargo fmt --manifest-path tools/rpu_builder_check/Cargo.toml -- --check && cargo clippy --manifest-path tools/rpu_builder_check/Cargo.toml --all-targets -- -D warnings && cargo test --manifest-path tools/rpu_builder_check/Cargo.toml`; paths `'tools/rpu_builder_check/*.rs'` `'tools/rpu_builder_check/*Cargo.toml'` `'tools/rpu_builder_check/*Cargo.lock'` `'dovi_rpu_builder/'`; where `local`.
+- `tool:modal_gpu`: `python3 tools/modal_gpu/tests/parity_tests.py`; paths `'tools/modal_gpu/'` `'scripts/gpu-parity.sh'`; where `local`.
 - `gemini-harness`: `.claude/workflows/tests/pre-pr-gemini-test.sh`; paths `'.claude/workflows/pre-pr-gemini.*'` `'.claude/workflows/tests/'` `'.agents/agents/pre-pr-reviewer.md'`; where `probe:setsid or ci`.
 - `pre-pr-record`: `.claude/skills/pre-pr-review/tests/clear-record-test.sh`; paths `'.claude/skills/pre-pr-review/clear-record.sh'` `'.claude/skills/pre-pr-review/tests/'`; where `local`.
 - `reviewer-yield`: `.claude/skills/pre-pr-review/tests/reviewer-yield-test.sh`; paths `'.claude/skills/pre-pr-review/reviewer-yield.sh'` `'.claude/skills/pre-pr-review/tests/'`; where `local`.
@@ -64,6 +65,8 @@ scripts/build-libplacebo.sh
 scripts/ci/l1-regression-gate.sh
 scripts/corpus/make_highlight_pair.py
 scripts/cuda-parity.sh
+scripts/gpu-parity.sh
+tools/modal_gpu/parity.py
 hdr_analyzer_mvp/tests/cuda_parity.rs
 mkvdovi/src/metadata.rs
 mkvdovi/src/metadata/**
@@ -113,8 +116,10 @@ the libplacebo that `scripts/build-libplacebo.sh` pins. The set is the `highRisk
 - Analyzer numerics (`analysis/`, `kernels.cu`) are guarded by `scripts/cuda-parity.sh` and the L1
   regression gate. A change that moves L1 on purpose commits the references refreshed by
   `scripts/ci/l1-regression-gate.sh --update` in the same PR, and the PR body says why L1 moved.
-- CI has no GPU. The CUDA path is only tested by `scripts/cuda-parity.sh` on the CUDA host; a finding that
-  only it can settle is NEEDS-HUMAN off that host.
+- CI has no GPU. The CUDA path is only tested by `scripts/gpu-parity.sh`, which runs
+  `scripts/cuda-parity.sh` on a local NVIDIA GPU or on Modal (about 15 minutes and an estimated $0.26 a
+  run, on the owner's account). Run it to settle a finding that only it can settle; without probe `gpu`
+  that finding is NEEDS-HUMAN.
 - Full rules: `docs/TESTING.md`; skips per test: CLAUDE.md "Testing quirks".
 
 ## Size limits
@@ -126,8 +131,9 @@ the libplacebo that `scripts/build-libplacebo.sh` pins. The set is the `highRisk
 
 ## Probes
 
-- `gpu: nvidia-smi -L || /usr/lib/wsl/lib/nvidia-smi -L` passes when the CUDA host's GPU is visible (the
-  RTX 4070 WSL2 box). The Oracle ARM and macOS hosts have none.
+- `gpu: nvidia-smi -L || /usr/lib/wsl/lib/nvidia-smi -L || { uvx modal token info >/dev/null 2>&1 && echo "Modal token ok"; }`
+  passes when this host can run `scripts/gpu-parity.sh`: a visible NVIDIA GPU, or uv and a working Modal
+  token (the Oracle ARM host, the main development host since 2026-12-19). It starts no paid work.
 - `corpus: test -d ~/mkvdovi-work/corpus/dev` passes when the local development corpus is present.
 - `setsid: command -v setsid && test -d /proc/self` passes where `setsid` and `/proc` exist (Linux).
   macOS has neither, so the Gemini pass script (`pre-pr-gemini.sh`, which finds its processes through
@@ -141,8 +147,8 @@ the libplacebo that `scripts/build-libplacebo.sh` pins. The set is the `highRisk
 ## Readiness rules
 
 - A change to any `cuda-parity` path under `## Gates` (the analysis and decode path, `dovi84_composer/src/`,
-  `scripts/cuda-parity.sh`, `hdr_analyzer_mvp/tests/cuda_parity.rs` and the build inputs) needs
-  `scripts/cuda-parity.sh` (probe `gpu`).
+  `scripts/cuda-parity.sh`, its Modal runner, `hdr_analyzer_mvp/tests/cuda_parity.rs` and the build inputs)
+  needs `scripts/gpu-parity.sh` (probe `gpu`).
 - A step whose gate is scored on real content needs the development corpus (probe `corpus`).
 
 ## Material
@@ -251,7 +257,8 @@ when a workspace Rust or Cargo path changed, so a PR that touches only scripts o
 full cargo gate too. `scripts/ci/test-gate.sh` is the `test` block of `/pre-pr-review` step 5 with the skip
 check of `scripts/ci/check-test-skips.sh`.
 
-`cuda-parity` is not in CI (no GPU runner). Off the CUDA host it stays pending, the PR gets
+`cuda-parity` is not in CI (no GPU runner). It runs from any host with probe `gpu`: a local NVIDIA GPU, or
+Modal (E19.6, owner 2026-12-19). Exit 2 means it could not run: it stays pending, the PR gets
 `review:needs-human`, and the owner decides. `clippy-cuda`, `l1-regression`, `tool:l1_diff`,
 `tool:display_sim` and `gemini-harness` also run in CI; they run locally so that a failure stops `/ship:land` before the push. `gemini-harness` is `probe:setsid or ci`: on macOS, which has no `setsid`, `/ship:land` leaves it to CI. In CI the
 Rust jobs skip on a PR that changes only `gate-skip` paths, and `gemini-harness` runs only when its paths change.

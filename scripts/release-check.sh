@@ -73,8 +73,8 @@ fi
 
 cat <<EOF
 
-Not checked here; run them on the CUDA host when the release changes analysis or mkvdovi:
-  scripts/cuda-parity.sh
+Not checked here; run them when the release changes analysis or mkvdovi:
+  scripts/gpu-parity.sh
   scripts/rpu-baseline.sh compare <previous baseline dir>
 EOF
 

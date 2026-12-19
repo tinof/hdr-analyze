@@ -70,6 +70,13 @@ const cases = [
     const c = await run({ base: 'origin/main', files: [f], gatesOnly: true })
     check(`gates: ${f} requires cuda-parity and clippy-cuda`, c.requiredGates.includes('cuda-parity') && c.requiredGates.includes('clippy-cuda'))
   }
+  for (const f of ['scripts/gpu-parity.sh', 'tools/modal_gpu/parity.py']) {
+    const m = await run({ base: 'origin/main', files: [f], gatesOnly: true })
+    check(`gates: ${f} requires cuda-parity and tool:modal_gpu`, m.requiredGates.includes('cuda-parity') && m.requiredGates.includes('tool:modal_gpu'))
+    check(`${f} is high-risk`, m.highRisk === true)
+  }
+  const mt = await run({ base: 'origin/main', files: ['tools/modal_gpu/tests/parity_tests.py'], gatesOnly: true })
+  check('gates: the Modal tests require tool:modal_gpu only', mt.requiredGates.join() === 'tool:modal_gpu')
   // The L1 gate's highlight case is painted by this generator (WS0.1), so it moves the references.
   const h = await run({ base: 'origin/main', files: ['scripts/corpus/make_highlight_pair.py'], gatesOnly: true })
   check('gates: the highlight generator requires l1-regression', h.requiredGates.includes('l1-regression'))

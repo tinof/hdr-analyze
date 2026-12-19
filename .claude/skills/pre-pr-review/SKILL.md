@@ -241,9 +241,10 @@ that list and step 3's list. Do the same after every later fix round, and run th
 | `clippy` | `cargo clippy --workspace --all-targets -- -D warnings` |
 | `test` | `scripts/ci/test-gate.sh <scratchpad>/prepr-test.log` |
 | `clippy-cuda` | `cargo clippy -p hdr_analyzer_mvp --all-targets --features cuda -- -D warnings` |
-| `cuda-parity` | `scripts/cuda-parity.sh` |
+| `cuda-parity` | `scripts/gpu-parity.sh` (a local NVIDIA GPU, else Modal; exit 2 means it could not run) |
 | `l1-regression` | `scripts/ci/l1-regression-gate.sh` (check mode) |
 | `tool:<name>` | `cargo fmt/clippy -D warnings/test --manifest-path tools/<name>/Cargo.toml`; `tool:display_sim` first runs `scripts/build-libplacebo.sh` (libplacebo 7.387.0, about 30 s on the first run) and passes `--locked` to clippy and test |
+| `tool:modal_gpu` | `python3 tools/modal_gpu/tests/parity_tests.py` (a stand-in `modal` package; seconds) |
 | `gemini-harness` | `.claude/workflows/tests/pre-pr-gemini-test.sh` (fake agy; about 1 minute). Only where `command -v setsid && test -d /proc/self` passes (Linux); on macOS it cannot run, CI runs it: report it as "left to CI", not as a blocker |
 | `pre-pr-record` | `.claude/skills/pre-pr-review/tests/clear-record-test.sh` (a throwaway repo; seconds) |
 | `reviewer-yield` | `.claude/skills/pre-pr-review/tests/reviewer-yield-test.sh` (hand-made records; seconds) |

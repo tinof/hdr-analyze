@@ -1,6 +1,8 @@
 # NVRTC 12.6.77 for scripts/gen-kernels-ptx.sh --check in CI (ci.yml, lint job). Install with
 # pip install --no-deps --require-hashes -r scripts/ci/nvrtc-requirements.txt --target <dir>.
 # The version must match NVRTC_BUILD in scripts/gen-kernels-ptx.sh.
+# Wheels: Linux x86-64, Windows x64, Linux ARM64 (same PTX bytes as x86-64, checked 2026-12-19).
 nvidia-cuda-nvrtc-cu12==12.6.77 \
     --hash=sha256:35b0cc6ee3a9636d5409133e79273ce1f3fd087abb0532d2d2e8fff1fe9efc53 \
-    --hash=sha256:f7007dbd914c56bd80ea31bc43e8e149da38f68158f423ba845fc3292684e45a
+    --hash=sha256:f7007dbd914c56bd80ea31bc43e8e149da38f68158f423ba845fc3292684e45a \
+    --hash=sha256:5847f1d6e5b757f1d2b3991a01082a44aad6f10ab3c5c0213fa3e25bddc25a13
