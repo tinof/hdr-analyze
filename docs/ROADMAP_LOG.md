@@ -75,6 +75,32 @@ and a brighter HLG title in the development corpus for WS4.13.
   justifies builder, manifest, player and preview changes. No HDR10-trained residual model
   without held-out HLG references. Keep P14 reshaping and P16.6 separate.
 
+### 2026-12-19: E19.3, E19.4 One-command conversion through Modal (PR #207)
+
+- [E19.3][desk] `tools/modal_gpu/mkvdovi_modal.py` (the user's own Modal account): upload the file
+  to a Volume, run `mkvdovi --measure-only --hwaccel cuda --require-gpu` there, fetch the two files
+  beside the input, check them, delete the upload, then convert locally with
+  `--require-measurements`. Gate: `tool:modal_gpu` runs the check and cleanup logic against a
+  stand-in Modal package. Needs: E19.1, E19.2.
+- [E19.4][owner] One paid T4 run (about $0.10, the owner's account) on an HLG file. Gate:
+  `mkvdovi --require-measurements` converts without analysis and its RPU equals a local CPU
+  run's; upload, T4 and total times in the log. Needs: E19.3.
+- **Result:** both gates met. Tests: `tools/modal_gpu/tests/mkvdovi_modal_tests.py`, now in CI's lint job.
+- **Changed from the step:** the upload goes to `modal.Volume.ephemeral()`, not to a named Volume with
+  a sweep of old files. The script deletes the file itself, and Modal drops the Volume when the process
+  stops renewing it, also after a kill. The local `mkvdovi` is asked first (`--measure-only
+  --require-measurements`, exit status 66 means measure), so a refused file is never uploaded.
+- **Proof runs** (Oracle ARM host, real 4K development cuts; the CPU runs shared the host with other
+  work):
+
+  | Input | Upload | GPU, measuring | Total | CPU only |
+  |---|---|---|---|---|
+  | HLG, 1,550 frames, 0.13 GB | 5 s | A10, 10 s | 49 s | 473 s |
+  | HLG, the same file | 1 s | T4, 13 s | 138 s, image build included | 473 s |
+  | HDR10, 1,464 frames, 0.40 GB | 7 s | L4, 12 s | 88 s | 366 s |
+
+  The local run started no analysis, and the extracted RPUs equal the CPU runs' byte for byte.
+
 ### 2026-12-19: E19.1, E19.2 Measure on one host, convert on another (PR #206)
 
 - [E19.1][gpu] `--require-gpu` on the analyzer and, passed through, on `mkvdovi` (convert and
