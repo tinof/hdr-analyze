@@ -9,6 +9,7 @@ detail that used to sit inside the roadmap items. `ROADMAP.md` keeps the open wo
 ### HLG trials
 
 Steering 2026-12-19. Test specifications for open WS4 steps. No device verdict yet.
+Background, shot counts and the acceptance checklist: [`HLG_LOOK_PLAN.md`](HLG_LOOK_PLAN.md).
 
 hdr-analyze owns grading and calibration. The subtitle add-on owns worker compatibility and
 rollout under H1.34–H1.37. Production HLG stays measured until the add-on's H1.37
