@@ -18,11 +18,13 @@ and a brighter HLG title in the development corpus for WS4.13.
 - **WS4.11** Cut to one short viewing (owner, 2026-12-19). 8.4 playback and the composer are already
   confirmed on the C9 (P8, WS6.6). Open is whether the C9 applies L3 and L8 in an 8.4 RPU: the pulse
   rounds that showed it used 8.1 files. One file, the same chain as those rounds (Plex, Shield TV
-  Pro, LG OLED C9, Dolby Vision Cinema). Dropped: the 8.1 control, which those rounds cover.
-  Deferred until a control responds: the 100 and 600-nit split, Nuvio manifest playback and seeking.
-  Gate: the owner reports pulse or steady per section, the same on a second play. Advance only
-  responsive controls; if only L8 responds, replan the steps that need L3. If neither responds, HLG conversions stay measured: reassess before
-  WS4.12. If the L1 section is steady too, the test says nothing about L3 and L8: check the chain.
+  Pro, LG OLED C9, Dolby Vision Cinema). Dropped: the 8.1 control. Those rounds cover L1, the L3
+  average and L8 saturation. They pulsed L8 slope, not power, so if only the power section is steady,
+  pulse power in an 8.1 file before ruling it out. Deferred until a control responds: the 100 and
+  600-nit split, Nuvio manifest playback and seeking. Gate: the owner reports pulse or steady per
+  section. Advance only responsive controls; if only L8 responds, replan the steps that need L3. If
+  neither L3 nor L8 responds, the HLG grading steps (WS4.12 onward) stop and HLG conversions stay
+  measured. If the L1 section is steady too, the test says nothing about L3 and L8: check the chain.
   Built 2026-12-19 at 274204d, not viewed yet: a 130 s lossless 4K HLG file (12 greys from 0.05 to
   1000 nits, 12 colours) with the `bt2100` composer and CM v4.0. Five 24 s sections in a shuffled
   order switch one field every 2 s: L1 average 1500 ↔ 2400 codes, L3 average offset 0 ↔ +900, L8
