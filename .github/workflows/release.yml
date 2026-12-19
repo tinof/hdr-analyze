@@ -275,7 +275,7 @@ jobs:
       - name: Assets, checksums and notes
         shell: bash
         run: |
-          cp scripts/install.sh scripts/install.ps1 dist/
+          cp scripts/install.sh scripts/install.ps1 tools/modal_gpu/mkvdovi_modal.py dist/
           (cd dist && sha256sum -- * > SHA256SUMS)
           RUSTC_VERSION="$(rustc --version)" scripts/ci/release-notes.sh "$TAG" > "$RUNNER_TEMP/notes.md"
           {
