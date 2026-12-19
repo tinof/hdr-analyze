@@ -241,7 +241,8 @@ manifest as its `--look off` twin and wrote the same RPU for all 48 AUs.
 the work directory (default: the input's directory). It also takes the conversion flags that
 change L1 or the RPU, with the conversion's defaults: `--hlg-composer`, `--cm-version`,
 `--content-type`, `--reference-mode`, `--source-primaries`, `--trim-targets`,
-`--analysis-quality`, `--hwaccel`, `--look`. Code: `mkvdovi/src/pipeline/manifest/`.
+`--analysis-quality`, `--hwaccel`, `--look`. `--require-gpu` works as for a conversion, also for
+the AU table pass of `--rpu`. Code: `mkvdovi/src/pipeline/manifest/`.
 
 - It never creates a temp directory, converts, muxes or deletes. It writes only
   `<stem>_measurements.bin` with its `.l1.json` and `.au.json`, `<stem>.manifest-analyzer.log`,

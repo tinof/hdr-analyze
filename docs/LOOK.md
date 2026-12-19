@@ -171,7 +171,8 @@ pieces for HDR10+). Code: `mkvdovi/src/look/` (the formula, the look file, the r
 - `auto` and a look file need the light levels of sidecar v9: older measurements are re-analyzed.
   An analyzer whose `--help` does not name `l1-sidecar-luminance` turns the default into `l3` with
   a warning, and refuses an explicit `auto` or look file before any temp work. More than 8
-  distinct L2 targets with `--trim-targets` do the same.
+  distinct L2 targets with `--trim-targets` do the same. Under `--require-measurements` and
+  `--measure-only` the analyzer's `--help` is not asked: the sidecar must carry the light levels.
 - No look for HLG, Dolby Vision inputs (also under `--mdfix`), L1 from HDR10+ metadata, or under
   `--cm-version v29` and `--legacy-madvr-l1` (an explicit look with either is refused at
   startup).

@@ -35,7 +35,8 @@ the reasons and the code paths. What users see: [FORMAT_COMPATIBILITY.md](FORMAT
   `look::plan` turns the settled sidecar's scenes into per-shot L3, L8 and L2 (`ShotTrims`),
   `file.rs` reads a look file (version 1), `record.rs` writes the conversion record.
 - `pipeline/`: `convert_file` in `mod.rs`; by phase `temp_dir`, `measure`, `config`, `deliver`;
-  plus `analyzer`, `dovi_steps`, `hdr10plus`, `hdr10plus_coverage` (the HDR10+ payload count, ROADMAP
+  plus `analyzer`, `measure_policy` (where a run may measure, ROADMAP E19), `dovi_steps`,
+  `hdr10plus`, `hdr10plus_coverage` (the HDR10+ payload count, ROADMAP
   P9.4), `look` (which look a file gets and its plan, "RPU generation" below), `timing` (the source's video timestamps in the mux
   and the check of the output's, ROADMAP E7.3), `rpu_count` (the output's RPU count against its
   video frames, E7.2), and `manifest/` (`mkvdovi manifest`: the AU table
@@ -209,22 +210,36 @@ the reasons and the code paths. What users see: [FORMAT_COMPATIBILITY.md](FORMAT
   `--peak-domain luma` and the percentile/robust estimators legitimately produce them.
 - **Where a run may measure** (`pipeline/measure_policy.rs`, ROADMAP E19.1 and E19.2), so that one
   host measures a file and another converts it:
-  - `--require-gpu` is passed on to the analyzer. `gpu_refusal` refuses the run up front unless
-    `--hwaccel` resolved to `cuda` and the analyzer's `--help` names the flag. Reused measurements
-    pass, whichever device made them.
+  - `--require-gpu` is passed on to the analyzer, also for the `--au-table-only` pass of
+    `manifest --rpu`. `gpu_refusal` refuses the run up front unless `--hwaccel` resolved to `cuda`
+    and the analyzer's `--help` names the flag. Reused measurements pass, whichever device made
+    them.
   - `--require-measurements`: `allow_analysis` stands before every fresh analysis and returns
     `MeasurementsRequired`. `main.rs` exits with status 66 when every failure was one. Under
     `--mdfix`, which otherwise always measures afresh, `reuse_for_mdfix` validates the
     measurements beside the input.
-  - `--measure-only` returns after `acquire_measurements`. `finish_measured` reads the new files
+  - A `--require-measurements` refusal removes the temp dir this run created (`after_refusal`),
+    which can hold a full-size HEVC copy of an HDR10+ input. A resumed temp dir stays. The
+    warnings that name the reason print under `--quiet` too (`progress::set_warn_when_quiet`).
+  - With `--require-measurements` or `--measure-only` the sidecar decides about the HDR10+ hybrid
+    and the look (`sidecar_decides`). The local analyzer's `--help` does not, so a converting host
+    needs no analyzer. Only `--require-gpu` still probes it.
+  - `--measure-only` returns after `acquire_measurements`. `finish_measured` checks new files with
+    `config::load_fresh_sidecar`, as a conversion that has just analyzed does. It then reads them
     back through `find_reusable_measurements`, so a success is one the conversion can reuse.
     A Profile 7 MEL fast path and an L1 from HDR10+ metadata have nothing to measure.
+  - `--measure-only` measures although a converted file exists (`output_ends_run`). With
+    `--require-measurements` it only checks, and stops at an existing output as a conversion does.
   - With `--require-gpu` or `--measure-only`, a failed analysis fails the default HDR10+ mode too,
     instead of falling back to the metadata.
   - A reused sidecar from another analyzer version warns (`foreign_analyzer_version`); ` (+cuda)`
     is no difference.
   - None of the three is in the resume fingerprint: a changed measurement changes `extra.json`,
     and `withdraw_stale_rpu` acts on that.
+  - Known limit: statistics tags can carry the frame count of a longer original, for example in a
+    cut file. Such a file converts in one run, because the check of a fresh sidecar ignores
+    MediaInfo's count. Reuse compares that count and refuses the measurements, so `--measure-only`
+    fails on the file and `--require-measurements` refuses it.
 - `--legacy-madvr-l1` is the only way to reach the old `--madvr-file --use-custom-targets` L1
   (optimizer targets as max, placeholder avg). It is HDR10-only and refused for HLG.
 - **`--analysis-quality`** controls sampling (downscale/sample-rate): `auto` (default) = `accurate`
@@ -268,7 +283,8 @@ the reasons and the code paths. What users see: [FORMAT_COMPATIBILITY.md](FORMAT
   `Composer::luminance_mapping()` name, for every composer including preset
   (`mkvdovi/src/pipeline/measure.rs` `run_fresh_analysis`, `external::analyzer_lists_option`), and
   then always passes `--hlg-composer`. An analyzer that does not name it (pre-P8) is refused before
-  any analysis. The analyzer's help text is therefore a cross-binary contract too. A hybrid
+  any analysis. The analyzer's help text is therefore a cross-binary contract too. Unless the
+  sidecar decides ("Where a run may measure" above), a hybrid
   needs the analyzer's `--help` to contain the capability
   `l1-sidecar-frame-peak` (`ANALYZER_FRAME_PEAK_CAPABILITY`, printed in `hdr_analyzer_mvp/src/cli.rs`):
   without the flag, an analyzer without it takes the file to the metadata path with a warning;
@@ -481,7 +497,8 @@ This section covers the code on each side.
   detected type, so a Dolby Vision input rebuilt under `--mdfix` gets none); off by default under
   `--cm-version v29` and `--legacy-madvr-l1`; an unusable look file warns and uses `auto`; an
   analyzer whose `--help` lacks `l1-sidecar-luminance` turns the default into `l3` with a warning
-  and refuses an explicit `auto` or look file; more than 8 distinct L2 targets with
+  and refuses an explicit `auto` or look file (not probed when the sidecar decides, "Where a run
+  may measure" above); more than 8 distinct L2 targets with
   `--trim-targets` do the same. `config::prepare_configuration` then plans the settled sidecar's
   scenes (the hybrid pieces for HDR10+) with `look::plan`, puts each shot's trims into the
   `extra.json` shots (`look::apply`) and writes them (`metadata::write_extra_json`). L3 offsets

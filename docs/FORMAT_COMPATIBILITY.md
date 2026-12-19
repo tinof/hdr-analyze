@@ -234,7 +234,8 @@ usable HDR10+ peak takes the largest peak of its own frames. That peak is still 
 `--downscale 2` (`--analysis-quality balanced`), or with `--pre-denoise median3` can miss a small
 highlight. Without `--hdr10plus-l1`, an analyzer that is missing or whose `--help` does not name
 `l1-sidecar-frame-peak` takes the file to the metadata path with a warning, even when reusable
-measurements sit beside it. An explicit `--hdr10plus-l1 hybrid` reuses those measurements, and
+measurements sit beside it. Under `--require-measurements` and `--measure-only` the sidecar decides
+instead, whatever the local analyzer's `--help` names. An explicit `--hdr10plus-l1 hybrid` reuses those measurements, and
 refuses such an analyzer before a fresh analysis, so existing measurements stay in place. Other conversions also reuse older
 versions.
 

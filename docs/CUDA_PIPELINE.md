@@ -258,6 +258,12 @@ composer). For each clip and composer, with crop detection and with `--no-crop`,
 - `analysis.luminance_mapping` `pq` for the PQ clip, and for the HLG clip the composer's name:
   `dovi84-v3` (preset) or `dovi84-bt2100-v1-spec420` (bt2100).
 
+The CUDA run also passes `--require-gpu`, which must accept a run that stays on the GPU. Before the
+clips, the test encodes an 8-frame HEVC 4:2:2 stream and requires `--require-gpu` to refuse it.
+It checks both the measuring pass and `--au-table-only`, and neither may leave a file behind.
+NVIDIA GPUs before the Blackwell generation cannot decode 4:2:2. On a newer GPU this check fails
+and needs another stream.
+
 The PQ clip is also analyzed with `--hlg-composer bt2100`, and its `.bin` must be byte-identical to
 the default PQ run: the option must not touch PQ input.
 
@@ -338,6 +344,12 @@ symbol, and the driver could not JIT PTX ISA 8.5 anyway.
   sets `GpuAnalyzer::context_faulted` and, with NVDEC frames, **stops the run**: the decoder shares
   the context, and FFmpeg's CUDA download can report success after a failed copy, so a download is
   no health check.
+- NVDEC can open and FFmpeg can still decode the stream in software, for example HEVC 4:2:2 on many
+  GPUs. Without `--require-gpu` the run then goes on with the software frames.
+- `--require-gpu` turns every fallback to software decode or CPU analysis into an error. A decoder
+  that opens proves nothing, so `ffmpeg_io::refuse_software_frame` checks each decoded frame, in
+  the measuring pass and in the `--au-table-only` pass (`pipeline/au_pass.rs`). `hevc_cuvid` frames
+  pass, because that decoder runs on the GPU.
 - The kernel analyzes full-resolution frames with a sampling stride (`--downscale` = stride, no
   swscale), so its crop rect lives in full-resolution coordinates. `pipeline/crop_space.rs` scales
   rects between spaces (`scale_rect`/`shrink_rect`).
