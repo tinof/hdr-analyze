@@ -45,7 +45,7 @@ Download an archive from the [releases page](https://github.com/tinof/hdr-analyz
 |----------|---------|
 | Linux x64 | `hdr-analyze-<version>-x86_64-unknown-linux-gnu.tar.gz` |
 | Linux ARM64 | `hdr-analyze-<version>-aarch64-unknown-linux-gnu.tar.gz` (from v0.6.0) |
-| macOS Intel | `hdr-analyze-<version>-x86_64-apple-darwin.tar.gz` |
+| macOS Intel | `hdr-analyze-v0.9.0-x86_64-apple-darwin.tar.gz`, the last one; build later versions from source |
 | macOS Apple Silicon | `hdr-analyze-<version>-aarch64-apple-darwin.tar.gz` |
 | Windows x64 | `hdr-analyze-<version>-x86_64-pc-windows-msvc.zip` |
 

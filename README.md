@@ -16,7 +16,7 @@ Your video stream is copied bit for bit. `hdr_analyzer_mvp` measures brightness 
 - **Lossless video copy:** Never re-encodes. Your HEVC video stream stays bit-identical, with Dolby Vision Profile 8.1 (HDR10, HDR10+) or Profile 8.4 (HLG) metadata added.
 - **No huge intermediate files:** Measures decoded frames straight from the compressed MKV. No ProRes or raw video export needed.
 - **Fast NVIDIA GPU analysis:** Runs at 325 to 570 fps on 4K video with an RTX 4070. Linux x64 and Windows x64 release builds include GPU support and need only an NVIDIA driver (R560 or newer).
-- **Works everywhere on CPU:** Runs on Linux, macOS (Apple Silicon and Intel), and Windows with no GPU required, and falls back to CPU automatically.
+- **Works everywhere on CPU:** Runs on Linux, macOS (Intel Macs build it from source), and Windows with no GPU required, and falls back to CPU automatically.
 - **Reuses existing HDR10+ metadata:** Combines HDR10+ scene cuts and peaks with pixel analysis, or converts from HDR10+ metadata alone (`--hdr10plus-l1 hdr10plus`).
 - **Inspect and repair existing Dolby Vision:** Audit RPUs with `mkvdovi inspect`, convert Profile 7 MEL to Profile 8.1, or rebuild metadata with `--mdfix`.
 - **Playback manifests without remuxing:** Export a `.dvmanifest.json` sidecar with `mkvdovi manifest` for compatible players without rewriting the MKV.
