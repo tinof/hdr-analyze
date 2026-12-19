@@ -547,6 +547,39 @@ fn laced_video_is_refused_but_measured() {
     assert!(!run_laced.table_path().exists());
 }
 
+/// The main case: no CUDA, so the analysis would run on the CPU. The empty device list makes it
+/// the same on a GPU host.
+#[test]
+fn require_gpu_fails_without_cuda_and_writes_nothing() {
+    require_tools!();
+    let dir = tempfile::tempdir().unwrap();
+    let raw = encode(dir.path(), "nocuda", 4, "keyint=4:min-keyint=4:bframes=0");
+    let file = mux(dir.path(), "nocuda", &[&raw], &[]);
+    let bin = file.with_extension("bin");
+    let run = |flags: &[&str]| {
+        let mut command = analyzer_cmd();
+        command.env("CUDA_VISIBLE_DEVICES", "-1");
+        command.arg(&file).args(["--no-crop", "-o"]).arg(&bin);
+        command.args(["--hwaccel", "cuda"]).args(flags).output()
+    };
+
+    let refused = run(&["--require-gpu"]).unwrap();
+    let stderr = String::from_utf8_lossy(&refused.stderr);
+    assert!(!refused.status.success(), "{stderr}");
+    assert!(
+        stderr.contains("--require-gpu: CUDA analysis is unavailable"),
+        "{stderr}"
+    );
+    let sidecar = dir.path().join("nocuda.bin.l1.json");
+    assert!(!bin.exists() && !sidecar.exists());
+
+    // Without the flag the same run still falls back.
+    let fallback = run(&[]).unwrap();
+    let stderr = String::from_utf8_lossy(&fallback.stderr);
+    assert!(fallback.status.success(), "{stderr}");
+    assert!(bin.exists() && sidecar.exists());
+}
+
 /// With and without a GPU: median3 runs on the CPU only, and without --hwaccel cuda nothing does.
 #[test]
 fn require_gpu_fails_instead_of_measuring_on_the_cpu() {

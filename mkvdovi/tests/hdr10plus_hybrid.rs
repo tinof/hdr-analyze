@@ -761,5 +761,48 @@ fn require_measurements_refuses_instead_of_falling_back_to_the_metadata() {
         log.contains("--require-measurements: no usable measurements"),
         "{log}"
     );
-    assert!(!dir.path().join(OUTPUT).exists());
+    // Neither an output nor the temp dir with the extracted HEVC.
+    let left: Vec<_> = std::fs::read_dir(dir.path()).unwrap().collect();
+    assert_eq!(left.len(), 1, "{left:?}");
+}
+
+/// The default goes on with the HDR10+ metadata when the analysis fails. A run that was asked to
+/// measure, or to measure on the GPU, must not: it would report an unmeasured file as done.
+#[cfg(unix)]
+#[test]
+fn a_failed_analysis_fails_measure_only_and_require_gpu() {
+    if let Some(reason) = missing_prerequisite() {
+        eprintln!("Skipping HDR10+ hybrid test: {reason}");
+        return;
+    }
+    let dir = tempfile::tempdir().unwrap();
+    let help = "Capabilities: l1-sidecar-frame-peak --require-gpu";
+    let (failing, analyzed) = mkvdovi_with_fake_analyzer(&dir.path().join("failing"), help);
+    let (old, _) = mkvdovi_with_fake_analyzer(&dir.path().join("old"), "Usage: hdr_analyzer_mvp");
+    let unstartable = mkvdovi_with_unstartable_analyzer(&dir.path().join("unstartable"));
+    let clip = dir.path().join("clip");
+    std::fs::create_dir(&clip).unwrap();
+    synthesize_hdr10plus_clip(&clip);
+
+    let gpu = ["--hwaccel", "cuda", "--require-gpu"];
+    for (mkvdovi, flags) in [
+        (&failing, &["--hwaccel", "none", "--measure-only"][..]),
+        (&old, &["--hwaccel", "none", "--measure-only"]),
+        (&unstartable, &["--hwaccel", "none", "--measure-only"]),
+        (&failing, &gpu),
+    ] {
+        let output = Command::new(mkvdovi)
+            .env_remove("MKVDOVI_RECORD_DIR")
+            .current_dir(&clip)
+            .args([SOURCE, "--keep-source", "--no-resume"])
+            .args(flags)
+            .output()
+            .unwrap();
+        let log = String::from_utf8_lossy(&output.stderr);
+        assert_eq!(output.status.code(), Some(1), "{flags:?}:\n{log}");
+        assert!(!log.contains("metadata alone"), "{flags:?}:\n{log}");
+        assert!(!log.contains("Nothing to measure"), "{flags:?}:\n{log}");
+        assert!(!clip.join(OUTPUT).exists(), "{flags:?}:\n{log}");
+    }
+    assert!(analyzed.exists());
 }

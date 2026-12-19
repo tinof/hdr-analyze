@@ -106,7 +106,7 @@ fn require_measurements_refuses_to_analyze_with_its_own_status() {
     let (status, log) = mkvdovi(&work, &["--require-measurements"]);
     assert_eq!(status, Some(66), "{log}");
     assert!(!log.contains(ANALYSIS_STEP), "{log}");
-    assert!(!work.join(OUTPUT).exists() && !work.join(BIN).exists());
+    assert_eq!(file_names(&work), [SOURCE], "{log}");
 
     // Measurements of another file: the reason is named, and they stay as they were.
     let (status, log) = mkvdovi(&work, &["--measure-only"]);
@@ -132,7 +132,74 @@ fn require_measurements_refuses_to_analyze_with_its_own_status() {
     assert!(log.contains("cannot be reused ("), "{log}");
     assert!(!log.contains(ANALYSIS_STEP), "{log}");
     assert_eq!(std::fs::read(work.join(SIDECAR)).unwrap(), edited);
-    assert!(work.join(SOURCE).exists() && !work.join(OUTPUT).exists());
+    assert_eq!(file_names(&work), [SOURCE, BIN, SIDECAR], "{log}");
+
+    // The reason is what the refusal is for, so --quiet keeps it.
+    let (status, log) = mkvdovi(&work, &["--require-measurements", "--quiet"]);
+    assert_eq!(status, Some(66), "{log}");
+    assert!(log.contains("cannot be reused ("), "{log}");
+}
+
+#[test]
+fn measure_only_measures_although_the_converted_file_exists() {
+    require_tools!();
+    let dir = tempfile::tempdir().unwrap();
+    let source = pq_source(dir.path(), &[]);
+    let work = copy_into(dir.path(), "work", &source);
+    std::fs::write(work.join(OUTPUT), b"an earlier conversion").unwrap();
+
+    // As a check it answers for the conversion, which would stop at the existing file.
+    let (status, log) = mkvdovi(&work, &["--measure-only", "--require-measurements"]);
+    assert_eq!(status, Some(0), "{log}");
+    assert!(log.contains("already exists"), "{log}");
+    assert!(!work.join(BIN).exists());
+
+    let (status, log) = mkvdovi(&work, &["--measure-only"]);
+    assert_eq!(status, Some(0), "{log}");
+    assert_eq!(file_names(&work), [OUTPUT, SOURCE, BIN, SIDECAR], "{log}");
+    assert_eq!(
+        std::fs::read(work.join(OUTPUT)).unwrap(),
+        b"an earlier conversion"
+    );
+}
+
+/// A convert-only host needs no analyzer, or may hold an old one: the sidecar decides, and the
+/// RPUs, look included, are those of a whole conversion.
+#[cfg(unix)]
+#[test]
+fn require_measurements_does_not_depend_on_the_local_analyzer() {
+    require_tools!();
+    let dir = tempfile::tempdir().unwrap();
+    let old_dir = dir.path().join("old");
+    let old = mkvdovi_with_stand_in_analyzer(&old_dir, "Usage: hdr_analyzer_mvp");
+    let source = pq_source(dir.path(), &[]);
+    let whole = copy_into(dir.path(), "whole", &source);
+    let (status, log) = mkvdovi(&whole, &[]);
+    assert_eq!(status, Some(0), "{log}");
+
+    let work = copy_into(dir.path(), "work", &source);
+    for name in [BIN, SIDECAR] {
+        std::fs::copy(whole.join(name), work.join(name)).unwrap();
+    }
+    let output = std::process::Command::new(&old)
+        .env_remove("MKVDOVI_RECORD_DIR")
+        .current_dir(&work)
+        .arg(SOURCE)
+        .args([
+            "--keep-source",
+            "--hwaccel",
+            "none",
+            "--require-measurements",
+        ])
+        .output()
+        .unwrap();
+    let log = log_of(&output);
+    assert_eq!(output.status.code(), Some(0), "{log}");
+    assert!(!old_dir.join("calls").exists(), "the analyzer ran:\n{log}");
+    assert_eq!(
+        rpu_per_access_unit(&work.join(OUTPUT)),
+        rpu_per_access_unit(&whole.join(OUTPUT))
+    );
 }
 
 #[test]
@@ -210,4 +277,35 @@ fn require_gpu_reaches_the_analyzer_and_its_failure_fails_the_run() {
     let calls = std::fs::read_to_string(new_dir.join("calls")).expect("the analyzer ran");
     assert!(calls.contains("--hwaccel cuda --require-gpu"), "{calls}");
     assert!(!work.join(OUTPUT).exists() && work.join(SOURCE).exists());
+}
+
+/// `mkvdovi manifest` takes the flag too, for the measuring pass.
+#[cfg(unix)]
+#[test]
+fn require_gpu_reaches_the_analyzer_of_a_manifest() {
+    require_tools!();
+    let dir = tempfile::tempdir().unwrap();
+    let tools = dir.path().join("tools");
+    let help = "l1-sidecar-luminance au-table-v1 --require-gpu";
+    let mkvdovi = mkvdovi_with_stand_in_analyzer(&tools, help);
+    let source = pq_source(dir.path(), &[]);
+    let work = copy_into(dir.path(), "work", &source);
+    let manifest = |hwaccel: &str| {
+        let output = std::process::Command::new(&mkvdovi)
+            .current_dir(&work)
+            .args(["manifest", SOURCE, "--require-gpu", "--hwaccel", hwaccel])
+            .output()
+            .unwrap();
+        (output.status.code(), log_of(&output))
+    };
+
+    let (status, log) = manifest("none");
+    assert_eq!(status, Some(1), "{log}");
+    assert!(log.contains("no NVIDIA GPU is in use"), "{log}");
+    assert_eq!(file_names(&work), [SOURCE]);
+
+    let (status, log) = manifest("cuda");
+    assert_eq!(status, Some(1), "{log}");
+    let calls = std::fs::read_to_string(tools.join("calls")).expect("the analyzer ran");
+    assert!(calls.contains("--require-gpu"), "{calls}");
 }

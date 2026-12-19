@@ -657,8 +657,26 @@ pub fn setup_hardware_decoder(
 /// Whether `frame` came from a decoder that fell back to software: the CUDA hwdevice decoder
 /// hands out CUDA frames, unless FFmpeg negotiated a software format because NVDEC does not
 /// support the stream ([`select_cuda_format`]). `hevc_cuvid` decodes on the GPU into host frames.
-pub fn decoded_in_software(decoder_name: &str, frame: format::Pixel) -> bool {
+fn decoded_in_software(decoder_name: &str, frame: format::Pixel) -> bool {
     frame != format::Pixel::CUDA && !decoder_name.ends_with("_cuvid")
+}
+
+/// `--require-gpu` on a decoded frame: an error when FFmpeg decoded it in software, which an opened
+/// decoder does not rule out ([`decoded_in_software`]).
+pub fn refuse_software_frame(decoder_name: &str, frame: &frame::Video) -> Result<()> {
+    if decoded_in_software(decoder_name, frame.format()) {
+        return Err(anyhow::anyhow!(
+            "--require-gpu: NVDEC does not decode this stream; FFmpeg decoded it in software ({:?})",
+            frame.format()
+        ));
+    }
+    Ok(())
+}
+
+/// The name of the codec behind an opened decoder, empty when it has none.
+pub fn decoder_name(decoder: &codec::decoder::Video) -> String {
+    let codec = decoder.codec();
+    codec.map_or_else(String::new, |codec| codec.name().to_owned())
 }
 
 /// Codec extradata of a stream (`hvcC` for HEVC in MKV/MP4), empty when there is none.

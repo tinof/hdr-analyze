@@ -128,7 +128,8 @@ pub fn convert_file(input_file: &str, args: &Args) -> Result<bool> {
 
     // With no leftover temp dir, an existing output means the file is already converted. This is
     // checked before format detection so that a finished batch is skipped without probing.
-    if output_file.exists() && !(resume_enabled && temp_dir.exists()) {
+    let output_ends_run = measure_policy::output_ends_run(args);
+    if output_ends_run && output_file.exists() && !(resume_enabled && temp_dir.exists()) {
         warn_output_exists(&output_file);
         return Ok(true);
     }
@@ -172,10 +173,11 @@ pub fn convert_file(input_file: &str, args: &Args) -> Result<bool> {
             return Ok(false);
         }
     }
+    let sidecar_decides = measure_policy::sidecar_decides(args);
     // Settled here, before the fingerprint: a metadata temp dir must not carry the hybrid token.
     // Refused per file, so the other files of a batch run.
     let (hdr10plus_mode, hdr10plus_notice) = if detected_hdr_type == HdrFormat::Hdr10Plus {
-        match resolve_hdr10plus_mode(args, analyzer_records_frame_peak) {
+        match resolve_hdr10plus_mode(args, || sidecar_decides || analyzer_records_frame_peak()) {
             Ok(resolved) => resolved,
             Err(refusal) => {
                 progress::print_error(&refusal);
@@ -187,7 +189,9 @@ pub fn convert_file(input_file: &str, args: &Args) -> Result<bool> {
     };
     // The look (ROADMAP WS4.3) too: its token is part of the fingerprint, and an explicit look
     // that this analyzer cannot measure for is refused before any temp work.
-    let look = match look::settle(args, detected_hdr_type, look::analyzer_records_light) {
+    let look = match look::settle(args, detected_hdr_type, || {
+        sidecar_decides || look::analyzer_records_light()
+    }) {
         Ok(look) => look,
         Err(refusal) => {
             progress::print_error(&refusal);
@@ -215,7 +219,7 @@ pub fn convert_file(input_file: &str, args: &Args) -> Result<bool> {
         args.hlg_composer,
     );
 
-    if output_file.exists() && !resuming {
+    if output_ends_run && output_file.exists() && !resuming {
         warn_output_exists(&output_file);
         return Ok(true);
     }
@@ -291,7 +295,8 @@ pub fn convert_file(input_file: &str, args: &Args) -> Result<bool> {
         detection.authored.as_ref(),
         &mut total_steps,
         &mut current_step,
-    )?
+    )
+    .map_err(|error| measure_policy::after_refusal(error, &temp_dir, resuming))?
     else {
         return Ok(false);
     };

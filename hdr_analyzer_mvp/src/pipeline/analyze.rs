@@ -19,8 +19,8 @@ use crate::au_table::AuRecorder;
 use crate::cli::Cli;
 use crate::crop::CropRect;
 use crate::ffmpeg_io::{
-    codec_extradata, decoded_in_software, open_software_decoder, setup_hardware_decoder,
-    transfer_hardware_frame, VideoInfo,
+    codec_extradata, decoder_name, open_software_decoder, refuse_software_frame,
+    setup_hardware_decoder, transfer_hardware_frame, VideoInfo,
 };
 use crate::l1_sidecar::FrameL1Measurement;
 use crate::leading_pictures::{hevc_framing, LeadingPictureScan};
@@ -294,8 +294,7 @@ pub(super) fn run_native_analysis_pipeline(
         open_software_decoder(&codec_parameters)?
     };
 
-    let decoder_name = decoder.codec().map(|codec| codec.name().to_owned());
-    let decoder_name = decoder_name.unwrap_or_default();
+    let decoder_name = decoder_name(&decoder);
 
     let full_w = decoder.width();
     let full_h = decoder.height();
@@ -402,11 +401,8 @@ pub(super) fn run_native_analysis_pipeline(
         if record_output_pts {
             output_pts.push(decoded_frame.pts());
         }
-        if cli.require_gpu && decoded_in_software(&decoder_name, decoded_frame.format()) {
-            bail!(
-                "--require-gpu: NVDEC does not decode this stream; FFmpeg decoded frame {frame_count} in software ({:?})",
-                decoded_frame.format()
-            );
+        if cli.require_gpu {
+            refuse_software_frame(&decoder_name, decoded_frame)?;
         }
         // Determine if we should analyze this frame or use cached data
         let should_analyze = frame_count % sample_rate == 0 || last_analyzed_frame.is_none();

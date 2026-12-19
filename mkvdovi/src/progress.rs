@@ -13,6 +13,7 @@ use indicatif::{ProgressBar, ProgressStyle};
 
 static VERBOSE: AtomicBool = AtomicBool::new(false);
 static QUIET: AtomicBool = AtomicBool::new(false);
+static WARN_WHEN_QUIET: AtomicBool = AtomicBool::new(false);
 
 /// Set global verbose mode (shows raw command output)
 pub fn set_verbose(v: bool) {
@@ -22,6 +23,12 @@ pub fn set_verbose(v: bool) {
 /// Set global quiet mode (minimal output)
 pub fn set_quiet(q: bool) {
     QUIET.store(q, Ordering::SeqCst);
+}
+
+/// Print warnings in quiet mode too, for a run whose refusal is explained by them
+/// (`--require-measurements`).
+pub fn set_warn_when_quiet(w: bool) {
+    WARN_WHEN_QUIET.store(w, Ordering::SeqCst);
 }
 
 /// Check if verbose mode is enabled
@@ -269,7 +276,7 @@ pub fn print_info(message: &str) {
 
 /// Print a warning message
 pub fn print_warn(message: &str) {
-    if !is_quiet() {
+    if !is_quiet() || WARN_WHEN_QUIET.load(Ordering::SeqCst) {
         eprintln!("  {} {}", "!", message);
     }
 }

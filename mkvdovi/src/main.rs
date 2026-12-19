@@ -342,6 +342,7 @@ fn main() -> anyhow::Result<()> {
     // Initialize progress module with verbosity settings
     progress::set_verbose(args.verbose);
     progress::set_quiet(args.quiet);
+    progress::set_warn_when_quiet(args.require_measurements);
 
     install_interrupt_handler();
 

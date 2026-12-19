@@ -14,6 +14,7 @@ use crate::metadata::{self, HdrFormat};
 use crate::progress;
 
 use super::analyzer::analyzer_executable;
+use super::config::load_fresh_sidecar;
 use super::measure::{find_reusable_measurements, Measured};
 
 /// The analyzer option `--require-gpu` needs; an analyzer whose `--help` lacks it would fall back.
@@ -51,6 +52,33 @@ pub(super) fn gpu_refusal_with(
             "--require-gpu needs an hdr_analyzer_mvp whose --help names {REQUIRE_GPU_OPTION}; update hdr_analyzer_mvp."
         )
     })
+}
+
+/// Whether the measurements themselves decide what this run can use, and not what the local
+/// analyzer's `--help` names. Under `--require-measurements` that analyzer never runs, and under
+/// `--measure-only` its output is read back, so an analyzer that is missing or old must not
+/// quietly turn the hybrid or the look off. The sidecar checks refuse what does not fit.
+pub(super) fn sidecar_decides(args: &Args) -> bool {
+    args.require_measurements || args.measure_only
+}
+
+/// Whether an existing output ends the run. `--measure-only` writes none, so it measures anyway;
+/// as a check (with `--require-measurements`) it answers for the conversion, which would stop.
+pub(super) fn output_ends_run(args: &Args) -> bool {
+    !args.measure_only || args.require_measurements
+}
+
+/// Passes a failed measurement phase on. A `--require-measurements` refusal removes the temp dir
+/// this run created, which can hold a full-size HEVC copy of an HDR10+ input.
+pub(super) fn after_refusal(
+    error: anyhow::Error,
+    temp_dir: &Path,
+    resuming: bool,
+) -> anyhow::Error {
+    if error.is::<MeasurementsRequired>() {
+        drop_temp_dir(temp_dir, resuming);
+    }
+    error
 }
 
 /// Called before every fresh analysis: an error under `--require-measurements`.
@@ -119,17 +147,22 @@ pub(super) fn finish_measured(
             "this conversion takes its L1 from the HDR10+ metadata",
         );
     }
+    // New measurements pass the checks of a conversion that has just analyzed, with its warnings
+    // and its removal of unusable files, and then those of one that finds them.
+    let hybrid = measured.hdr10plus_mode.is_hybrid();
     if measured.l1_sidecar.is_none()
-        && !find_reusable_measurements(
-            Path::new(input_file),
-            input_file,
-            args,
-            hlg_composer,
-            measured.hdr10plus_mode.is_hybrid(),
-            measured.needs_light,
-            &mut measured.measurements_file,
-            &mut measured.l1_sidecar,
-        )
+        && !(load_fresh_sidecar(args, hlg_composer, measured)
+            && measured.hdr10plus_mode.is_hybrid() == hybrid
+            && find_reusable_measurements(
+                Path::new(input_file),
+                input_file,
+                args,
+                hlg_composer,
+                hybrid,
+                measured.needs_light,
+                &mut measured.measurements_file,
+                &mut measured.l1_sidecar,
+            ))
     {
         progress::print_error("The new measurements cannot be used by a conversion (see above).");
         return false;
@@ -183,6 +216,20 @@ mod tests {
         assert_eq!(gpu_refusal_with(&cuda, || true), None);
         let old = gpu_refusal_with(&cuda, || false).unwrap();
         assert!(old.contains("whose --help names --require-gpu"), "{old}");
+    }
+
+    #[test]
+    fn a_run_that_only_measures_or_only_converts_goes_by_the_sidecar() {
+        for (flags, sidecar, output_ends) in [
+            (&[][..], false, true),
+            (&["--require-gpu"], false, true),
+            (&["--require-measurements"], true, true),
+            (&["--measure-only"], true, false),
+            (&["--measure-only", "--require-measurements"], true, true),
+        ] {
+            assert_eq!(sidecar_decides(&args(flags)), sidecar, "{flags:?}");
+            assert_eq!(output_ends_run(&args(flags)), output_ends, "{flags:?}");
+        }
     }
 
     #[test]
