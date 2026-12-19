@@ -164,6 +164,10 @@ Some `mkvdovi` integration tests skip when `dovi_tool` is not in `PATH` or the s
 - **Performance tests**: Verify optimization improvements
 - **Compatibility tests**: Test with different video formats
 
+CI has no GPU. A change to GPU analysis or decoding also needs `scripts/gpu-parity.sh`, which compares
+CPU and GPU results. It uses your NVIDIA GPU, or rents one in your own Modal account (about 15 minutes,
+$0.15 to $0.27 a run). Without either, say so in the pull request and a maintainer runs it.
+
 ## Verification & QA Workflows
 
 ### 1. Verifying Measurement Files (`.bin`)

@@ -45,6 +45,7 @@ This document provides a historical record of completed milestones, feature impl
 - **Convert without a GPU of your own (`tools/modal_gpu/mkvdovi_modal.py`).** `uv run tools/modal_gpu/mkvdovi_modal.py movie.mkv` sends the file to a GPU in your own Modal account for the measuring pass, fetches the measurements and converts on your machine with the same `mkvdovi` options.
   - A file that `mkvdovi` refuses, or that already has usable measurements, is never uploaded.
   - The script deletes the upload after the measuring pass, an error or Ctrl-C. Releases carry the script as an asset.
+  - A 57-minute 4K HDR10 episode took 11 minutes to upload and measure and cost $0.10. Setup, costs and limits are in the new guide, `docs/MODAL.md`.
   - A file whose tags claim more frames than it can hold, as after a cut, is refused before the upload, with the command that fixes it.
 - **Measure on a machine with a GPU and convert on another (`--measure-only`, `--require-measurements`, `--require-gpu`).** `mkvdovi --measure-only` writes the measurements beside the input and stops. With those two files beside the same input elsewhere, `mkvdovi --require-measurements` converts without analyzing, also with `--mdfix`.
   - `--require-measurements` names the reason and stops, with exit status 66, when the measurements are missing or do not fit the file. The converting machine needs no `hdr_analyzer_mvp`.

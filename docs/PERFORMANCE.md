@@ -22,6 +22,25 @@ two paths gave byte-identical video:
 The two steps take about half the time, and the temp dir holds one full-size copy of the video
 less. The mux is unchanged: mkvmerge cannot read a pipe.
 
+## Recorded result: conversions through Modal, December 2026
+
+`tools/modal_gpu/mkvdovi_modal.py` ([MODAL.md](MODAL.md)) on 2026-12-19 from an Oracle Ampere A1 host
+(4 cores, no GPU, block storage). The GPU side has 4 cores and 8 GiB. "Upload to result files" is the
+whole `--measure-only` run, with a 90-second image build in the episode's case.
+
+| Input (4K) | Frames | Upload | GPU run | Upload to result files | Local conversion | Cost |
+|---|---:|---:|---:|---:|---:|---:|
+| HDR10, 9.43 GB | 81,831 | 173 s | 261 s (A10) | 663 s | 1,093 s with `--verify` | $0.103 |
+
+| Input (4K) | Frames | Upload | GPU run | Whole conversion with `--verify` | CPU only, same host |
+|---|---:|---:|---:|---:|---:|
+| HLG, 0.13 GB | 1,550 | 5 s | 10 s (A10) | 49 s | 473 s |
+| HDR10, 0.40 GB | 1,464 | 7 s | 12 s (L4) | 88 s | 366 s |
+
+The episode's GPU run includes decoding, crop probes and start-up: 314 fps on the A10. The CPU-only runs
+shared the host with builds, so they read somewhat slow. For both clips the RPUs of the two routes are
+identical. The cost is from Modal's billing report.
+
 ## Recorded result: a full 4K HDR10 episode, November 2026
 
 A whole 4K HDR10 episode (HEVC Main 10, 3840×2160, 25 fps, 99,175 frames, 66 min, 19.1 Mb/s

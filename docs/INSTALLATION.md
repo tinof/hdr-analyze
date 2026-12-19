@@ -88,6 +88,8 @@ gh attestation verify hdr-analyze-<version>-<target>.tar.gz -R tinof/hdr-analyze
   driver, or with an older one, they analyze on the CPU. The other archives analyze on the CPU only.
 - The runtime tools listed in the next section.
 
+Without an NVIDIA GPU you can rent one for the measuring pass only: [MODAL.md](MODAL.md).
+
 ## Runtime tools
 
 `mkvdovi` calls external tools. At startup it checks that `ffmpeg`, `mkvmerge`, `dovi_tool`, and
