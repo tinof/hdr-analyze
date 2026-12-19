@@ -93,6 +93,21 @@ class Packing(unittest.TestCase):
             self.assertEqual(archive.extractfile("scripts/run.sh").read(), b"edited\n")
             self.assertTrue(archive.getmember("scripts/run.sh").mode & stat.S_IXUSR)
 
+    def test_a_temporary_index_adds_new_files_and_leaves_the_real_index_alone(self):
+        # What .agents/skills/pre-pr-review/SKILL.md tells a review of untracked files to do.
+        (self.root / "scripts" / "new.sh").write_text("new\n")
+        index = self.root / ".git" / "index"
+        before = index.read_bytes()
+        copy = self.root / ".git" / "review-index"
+        copy.write_bytes(before)
+        with mock.patch.dict(os.environ, {"GIT_INDEX_FILE": str(copy)}):
+            self.git("add", "-N", "scripts/new.sh")
+            data = self.parity.pack_tracked(self.root)
+            self.assertEqual(self.parity.untracked_inputs(self.root), [])
+        with tarfile.open(fileobj=io.BytesIO(data)) as archive:
+            self.assertEqual(archive.extractfile("scripts/new.sh").read(), b"new\n")
+        self.assertEqual(index.read_bytes(), before)
+
     def test_names_untracked_gate_inputs_but_not_ignored_or_unrelated_files(self):
         (self.root / "scripts" / "new.sh").write_text("x")
         (self.root / "scripts" / "clip.mkv").write_text("x")
