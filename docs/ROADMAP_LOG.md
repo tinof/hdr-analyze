@@ -10,6 +10,11 @@ detail that used to sit inside the roadmap items. `ROADMAP.md` keeps the open wo
 
 Steering 2026-12-19. Test specifications for open WS4 steps. No device verdict yet.
 
+hdr-analyze owns grading and calibration. The subtitle add-on owns worker compatibility and
+rollout under H1.34–H1.37. Production HLG stays measured until the add-on's H1.37
+pre-production device test passes and the owner approves rollout. Stage Sweetpea S02E02
+and a brighter HLG title in the development corpus for WS4.13.
+
 - **WS4.11** Test Profile 8.4 on Shield Pro → Nuvio → LG C9. Use identical HLG
   pictures with neutral, L1 control, isolated L3, L8 power and saturation pulses. Test preset
   targets together then 100 and 600 nits separately, with an 8.1 control. Compare injected files

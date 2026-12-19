@@ -107,7 +107,7 @@ and 7 about how it is judged. The evidence for each priority is in its items and
    `preset` is the fallback.
    Outcome: an HLG file converted to Dolby Vision shows its original's colours and brightness on
    a Dolby Vision TV, with optional grading tested on the Shield Pro and C9.
-   Gate: WS4.22 and WS4.23 for grading. Composer confirmed on C9 (WS6.6). WS6.9 stays on the metered list.
+   Gate: WS4.22 and WS4.23 for grading. Add-on rollout requires H1.37. Composer confirmed on C9 (WS6.6). WS6.9 stays on the metered list.
 2. **HDR10+ → Profile 8.1 hybrid mode** (P9): scene list = union of HDR10+ starts and the analyzer's
    cuts (chosen 2026-10-13), peak per piece from HDR10+; average, minimum and crop from pixels; hybrid
    is the default since the holdout scoring passed (PR #84).
@@ -144,12 +144,12 @@ and 7 about how it is judged. The evidence for each priority is in its items and
    Outcome: metadata changes exactly where the film cuts, also in fast action and between
    look-alike shots.
    Gate: precision and recall against authored shot lists, no loss on the other cuts.
-9. **Research, default unchanged** (WS1, WS2.2, WS2.4, WS4): ST 2094-10 reduced-set and grain-robust
+9. **Research, default unchanged** (WS1, WS2.2, WS2.4): ST 2094-10 reduced-set and grain-robust
    peak; per-frame L1 inside detected transitions; L4. Each stays opt-in or unbuilt
    until its gate is met.
    Outcome: new peak and transition methods can be tried as options; none becomes the default
    before it beats the current one on real films.
-   Gate: per item (WS1 and WS2.2–WS2.4). WS4 grading for HLG is priority 1.
+   Gate: per item (WS1 and WS2.2–WS2.4). The remaining HDR10 look work stays under WS4.
 10. **Per-shot dynamic contrast, opt-in** (P14): `mkvdovi --dynamic-contrast`, off by default
     (P14.1), then the playback acceptance (P14.2). Its own priority since 2026-12-03 (owner).
     Outcome: a title that looks dull can be converted with more contrast per shot, on request;
@@ -463,12 +463,12 @@ The detailed gap table and validation method live in
   failure. Gate: tests red on the parent.
 - [WS4.11][desk][reassess] Pulse L3 and L8 separately in 8.4 files and manifests on Shield Pro,
   Nuvio and C9. Gate: decoded pulses agree and the owner reports which controls respond. Advance
-  only those controls. Stop if neither responds. See [HLG trials](docs/ROADMAP_LOG.md#hlg-trials).
+  only those controls. Replan dependencies for an L8-only result. Stop if neither responds. See [HLG trials](docs/ROADMAP_LOG.md#hlg-trials).
 - [WS4.12][gpu] Sidecar active-area linear luminance for both HLG composers. Gate: CPU/CUDA
   patches agree, stale caches miss, PQ unchanged, `scripts/cuda-parity.sh` passes. Needs: WS4.11.
 - [WS4.20][desk] Opt-in 8.4 L3 residuals against written L1. Gate: ordered effective levels on
-  Sweetpea edge cases, unchanged off and frame parity with `--verify`. Needs: WS4.12.
-- [WS4.13][desk][reassess] Opt-in auto with bounded L8 power and saturation. Gate: target tests
+  synthetic fixtures from Sweetpea edge cases, unchanged off and frame parity with `--verify`. Needs: WS4.12.
+- [WS4.13][corpus][reassess] Opt-in auto with bounded L8 power and saturation. Gate: target tests
   and owner blind C9 verdict on off/L3/auto for two HLG titles. Default off. Needs: WS4.20.
 - [WS4.21][desk] Extend #199 blind preview to 8.4. Gate: composer patches match WS4.12,
   mismatched inputs fail and `tool:display_sim` passes. Needs: WS4.20.
