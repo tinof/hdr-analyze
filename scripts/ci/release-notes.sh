@@ -115,7 +115,6 @@ Windows: extract the zip below and keep the bundled FFmpeg DLLs next to the \`.e
 |----------|---------|--------------|
 | Windows (x64) | \`hdr-analyze-$tag-x86_64-pc-windows-msvc.zip\` | NVIDIA CUDA (R560+ driver) or CPU |
 | macOS (Apple Silicon) | \`hdr-analyze-$tag-aarch64-apple-darwin.tar.gz\` | CPU |
-| macOS (Intel) | \`hdr-analyze-$tag-x86_64-apple-darwin.tar.gz\` | CPU |
 | Linux (x64) | \`hdr-analyze-$tag-x86_64-unknown-linux-gnu.tar.gz\` | NVIDIA CUDA (R560+ driver) or CPU |
 | Linux (ARM64) | \`hdr-analyze-$tag-aarch64-unknown-linux-gnu.tar.gz\` | CPU |
 

@@ -39,6 +39,9 @@ detect_platform() {
     esac
 
     target="${arch}-${os}"
+    if [[ "$target" == "x86_64-apple-darwin" ]]; then
+        error "Releases after v0.9.0 have no Intel Mac build. Build from source, or download v0.9.0: https://github.com/${REPO}/blob/main/docs/INSTALLATION.md"
+    fi
     echo "$target"
 }
 

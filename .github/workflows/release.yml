@@ -31,9 +31,9 @@ on:
       - hdr_analyzer_mvp/src/analysis/gpu/backend.rs
       - scripts/gen-kernels-ptx.sh
       - scripts/ci/nvrtc*
-      # The aarch64 Linux linker setting and the toolchain; ci.yml builds neither ARM64 Linux nor
-      # macOS Intel. Cargo.lock and the manifests are left out on purpose: every dependency bump
-      # would run five release builds. The pre-flight requires a dispatch run before each tag.
+      # The aarch64 Linux linker setting and the toolchain; ci.yml does not build ARM64
+      # Linux. Cargo.lock and the manifests are left out on purpose: every dependency bump
+      # would run four release builds. The pre-flight requires a dispatch run before each tag.
       - .cargo/config.toml
       - rust-toolchain.toml
   workflow_dispatch:
@@ -153,8 +153,6 @@ jobs:
             features: cuda
           - target: aarch64-unknown-linux-gnu
             os: ubuntu-24.04-arm
-          - target: x86_64-apple-darwin
-            os: macos-15-intel
           - target: aarch64-apple-darwin
             os: macos-latest
           - target: x86_64-pc-windows-msvc
