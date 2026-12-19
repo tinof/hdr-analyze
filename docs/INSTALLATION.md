@@ -241,14 +241,16 @@ prints the version of each binary at the end. Without an NVIDIA GPU it is the sa
 
 The main development host is an Oracle ARM/Ampere box, which has no GPU: GPU checks run on Modal
 (`scripts/gpu-parity.sh`, [CUDA_PIPELINE.md](CUDA_PIPELINE.md#automated-parity-gate)). Until
-December 2026 it was an x86_64 WSL2 box with an RTX 4070. On both, `~/.local/bin/{mkvdovi,hdr_analyzer_mvp,verifier}` are symlinks into
-`target/release/`, so the system-wide commands always run the latest build. Before and after a
-refresh, check that `ls -la ~/.local/bin | grep -E 'mkvdovi|hdr_analyzer|verifier'` still shows
+December 2026 it was an x86_64 WSL2 box with an RTX 4070. On both hosts,
+`~/.local/bin/{mkvdovi,hdr_analyzer_mvp,verifier}` are symlinks into `target/release/`, so the
+system-wide commands always run the latest build. Before and after a refresh, check that
+`ls -la ~/.local/bin | grep -E 'mkvdovi|hdr_analyzer|verifier'` still shows
 `-> …/target/release/` symlinks and not copies.
 
-- **A host needs a refresh after merges made elsewhere.** Comparing `mkvdovi --version` with the *local* workspace version is
-  not enough: on 2026-10-13 the checkout there was 30 commits behind, so a refresh built 0.5.1
-  while `origin` was at 0.6.0-rc.1, and a 0.4.0 build had stayed installed before that.
+- **A host needs a refresh after merges made elsewhere.** Comparing `mkvdovi --version` with the
+  *local* workspace version is not enough. On 2026-10-13 the checkout on the Oracle host was 30
+  commits behind, so a refresh built 0.5.1 while `origin` was at 0.6.0-rc.1, and a 0.4.0 build had
+  stayed installed before that.
 - **Oracle ARM: run the fat-LTO build as a transient user unit**, because it outlives a tool call:
   `systemd-run --user --unit=hdr-dev-refresh --collect --setenv=PATH="$HOME/.cargo/bin:/usr/local/bin:/usr/bin:/bin" --working-directory="$PWD" bash -c './scripts/dev-refresh.sh > <log> 2>&1'`,
   then poll `systemctl --user is-active hdr-dev-refresh` and the log.

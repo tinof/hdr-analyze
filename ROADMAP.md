@@ -66,6 +66,7 @@ same item stay startable. `/ship:roadmap-next` reads this list; remove an entry 
 - **WS4.11:** view the HLG 8.4 pulse file on the C9 (built 2026-12-19).
 - **WS6.9: metered, on the "Metered tests (later)" list below** (owner, 2026-10-29).
 - **FEL:** offline work reopened (owner, 2026-11-12); no step or gate on `main` yet.
+- **E1.2:** whether CI gets the Modal token. **E19.8:** upload the corpus to Google Drive.
 
 ### Metered tests (later)
 
@@ -862,7 +863,7 @@ The detailed gap table and validation method live in
 
 - **Status:** Open (owner, 2026-11-25). Measurements made on another machine are reused today:
   `<stem>_measurements.bin` and its `.l1.json` beside the same file (name and size) skip the
-  local analysis. Study, reuse test, numbers and the break-even rule:
+  local analysis. Study:
   [log](docs/ROADMAP_LOG.md) 2026-11-25.
 - **Scope (owner, 2026-11-25):** a script outside the shipped binaries and the flags that make it
   safe (a third, `--measure-only`, 2026-12-19). No Modal or Python call inside `mkvdovi` or the

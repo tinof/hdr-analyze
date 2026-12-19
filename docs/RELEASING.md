@@ -135,7 +135,8 @@ steps 4 to 6 for `vX.Y.Z`: the final-version commit needs its own dry run. A fix
   x64 and Windows x64 analyzers are built with the `cuda` feature (embedded PTX, driver only): their
   `--version` must contain `(+cuda)`, the others' must not, and a `--hwaccel cuda` run on a small
   FFV1 PQ clip must fall back to CPU analysis on the driverless runner (`analysis.gpu == false`).
-  The runners have no GPU, so GPU analysis itself is tested with `scripts/gpu-parity.sh` before an rc.
+  The runners have no GPU, so GPU analysis itself is tested with `scripts/gpu-parity.sh`
+  before an rc.
 - **publish**: writes `SHA256SUMS`, attests build provenance (`actions/attest`, pinned by SHA), creates the
   release as a draft with every asset, then publishes it. The release title comes from
   `scripts/ci/release-notes.sh --title` (using the `release-headline` comment in `CHANGELOG.md` if

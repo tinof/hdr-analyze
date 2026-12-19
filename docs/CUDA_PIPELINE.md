@@ -234,11 +234,14 @@ through `scripts/gpu-parity.sh` before every PR that touches `hdr_analyzer_mvp/s
 `tools/modal_gpu/parity.py` sends the git-tracked files, with their uncommitted edits, to a
 [Modal](https://modal.com) container with an NVIDIA GPU and runs the same script there. That needs
 [uv](https://docs.astral.sh/uv/) and a Modal token (`uvx modal token new`), and costs GPU time on
-your own account. It sends no media, so `--pq` and `--hlg` work only with a local GPU. Exit status 2
-means that the gate could not run.
+your own account. It sends no media, so `--pq` and `--hlg` work only with a local GPU. Untracked
+files are left out, with a warning when they sit where the gate builds or runs code. Exit status 2
+means that the gate could not run; any other nonzero status means that parity failed. The tests of
+the Modal runner need no Modal account, network or GPU:
+`python3 -m unittest discover -s tools/modal_gpu/tests -p '*_tests.py'`.
 
-The script encodes the synthetic clip from `tools/l1_diff/corpus/make_corpus.py` (640x360, 242
-frames, six shots) as HEVC Main10 twice, once tagged PQ and once tagged HLG, and a third time as
+`scripts/cuda-parity.sh` encodes the synthetic clip from `tools/l1_diff/corpus/make_corpus.py`
+(640x360, 242 frames, six shots) as HEVC Main10 twice, once tagged PQ and once tagged HLG, and a third time as
 a letterboxed PQ clip (the corpus drawn 640x264, padded with black bars to 640x360). It then runs
 `hdr_analyzer_mvp/tests/cuda_parity.rs` against a debug build with the `cuda` feature. The HLG clip
 is checked once per Profile 8.4 composer named in `HDR_ANALYZE_CUDA_PARITY_HLG_COMPOSERS`
@@ -268,7 +271,7 @@ exits 0 when its filter matches nothing, so the script fails unless each test pa
 
 `nvdec_cpu_analysis_matches_software_decode` (ROADMAP E12.2) checks CPU analysis of NVDEC frames:
 `--hwaccel cuda` without GPU analysis against `--hwaccel none`. It requires byte-identical `.bin`
-files, PQ histogram dumps and sidecars (version 7, `analysis.gpu` false, the composer's mapping), equal frame statistics
+files, PQ histogram dumps and sidecars (version 9, `analysis.gpu` false, the composer's mapping), equal frame statistics
 and AU tables, a repack line for every frame on the NVDEC run and none on the software run, and
 the same crop-monitor report with at least one usable scene-cut sample. Its `--no-crop` case
 requires the full frame and no monitor report, and the letterboxed clip with `--crop-probes 0` a
@@ -303,11 +306,16 @@ What it does not prove:
 The binary runs `kernels.ptx`, not `kernels.cu`. After an edit to the kernel:
 
 1. `scripts/gen-kernels-ptx.sh` rewrites `kernels.ptx` with NVRTC 12.6.77 (`$NVRTC_LIB`, else the
-   CUDA 12.6 toolkit). It needs no GPU: the pinned wheel gives the same bytes on x86-64 and ARM64
-   Linux (`uv pip install --no-deps --require-hashes -r scripts/ci/nvrtc-requirements.txt --target
-   <dir>`, then `NVRTC_LIB=<dir>/nvidia/cuda_nvrtc/lib/libnvrtc.so.12`). Another NVRTC version emits different float code (13.1 contracts more
-   operations into FMAs), and `nvcc -ptx` does not produce NVRTC's bytes, so the script refuses
-   both.
+   CUDA 12.6 toolkit). It needs no GPU. The pinned wheel gives the same bytes on x86-64 and ARM64
+   Linux; `<dir>` is an absolute path:
+
+   ```bash
+   uv pip install --no-deps --require-hashes -r scripts/ci/nvrtc-requirements.txt --target <dir>
+   NVRTC_LIB=<dir>/nvidia/cuda_nvrtc/lib/libnvrtc.so.12 scripts/gen-kernels-ptx.sh
+   ```
+
+   Another NVRTC version emits different float code (13.1 contracts more operations into FMAs), and
+   `nvcc -ptx` does not produce NVRTC's bytes, so the script refuses both.
 2. `scripts/gpu-parity.sh` must pass on the new PTX.
 3. Commit both files. CI's lint job runs `scripts/gen-kernels-ptx.sh --check`, and the Stop hook
    runs it when it finds NVRTC 12.6.
