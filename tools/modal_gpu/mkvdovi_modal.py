@@ -261,7 +261,7 @@ def base_image() -> modal.Image:
 
 
 def checkout_image(stage: Path) -> modal.Image:
-    """The staged source, built as the Linux release archives are."""
+    """The staged source, built with the cuda feature as the Linux x64 release archive is."""
     return (
         base_image()
         .apt_install(
@@ -293,7 +293,11 @@ def checkout_image(stage: Path) -> modal.Image:
 
 
 def release_image(version: str) -> modal.Image:
-    """The Linux x64 archive of the release, checked against its SHA256SUMS."""
+    """The Linux x64 archive of the release, checked against its SHA256SUMS.
+
+    From v0.10.1 the archive brings the analyzer's FFmpeg libraries, which the analyzer looks for in
+    ../lib/hdr-analyze. Earlier archives have no such folder and use the image's FFmpeg.
+    """
     archive = f"hdr-analyze-v{version}-x86_64-unknown-linux-gnu.tar.gz"
     url = f"{REPOSITORY}/releases/download/v{version}"
     return base_image().run_commands(
@@ -302,6 +306,7 @@ def release_image(version: str) -> modal.Image:
         f" && tar -xzf {archive}"
         " && find . -type f \\( -name mkvdovi -o -name hdr_analyzer_mvp \\)"
         " -exec install -m 755 -t /usr/local/bin {} +"
+        " && find . -type d -path '*/lib/hdr-analyze' -exec cp -R {} /usr/local/lib/ ';'"
         " && cd / && rm -rf /tmp/release",
         "mkvdovi --version && hdr_analyzer_mvp --version | grep -F +cuda",
     )

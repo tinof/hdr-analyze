@@ -2,7 +2,6 @@
 
 HDR-Analyze ships three binaries: `hdr_analyzer_mvp` (analysis), `mkvdovi` (conversion) and
 `verifier` (measurement file checks). You can install release archives or build from source.
-GPU analysis needs a source build.
 
 ## Release binaries
 
@@ -17,7 +16,10 @@ curl -fsSL https://github.com/tinof/hdr-analyze/releases/latest/download/install
 Windows: use the [manual download](#manual-download) and keep the FFmpeg DLLs next to the `.exe` files.
 
 The scripts download the latest release archive for your platform and copy the binaries into an
-install directory. Set `INSTALL_DIR` to change it. The defaults are:
+install directory. On Linux, `install.sh` also puts the FFmpeg libraries of `hdr_analyzer_mvp` in
+`lib/hdr-analyze`, next to the install directory (`~/.local/lib/hdr-analyze` by default). It ends with
+a warning when the analyzer cannot start on your system. Set `INSTALL_DIR` to change the directory.
+The defaults are:
 
 | Platform | Default install directory |
 |----------|---------------------------|
@@ -59,6 +61,7 @@ hdr-analyze-<version>-<target>/
 │   ├── verifier
 │   ├── mkvdovi_hifi_workflow.sh          (Linux, macOS)
 │   └── FFmpeg LGPL DLLs + FFMPEG-LICENSE.txt   (Windows)
+├── lib/hdr-analyze/                   (Linux, from v0.10.1: FFmpeg LGPL libraries + FFMPEG-LICENSE.txt)
 ├── docs/                              (the documentation linked from README.md)
 ├── assets/                            (the image embedded in README.md)
 ├── README.md
@@ -69,7 +72,19 @@ hdr-analyze-<version>-<target>/
 ```
 
 Extract it and put `bin/` on your `PATH`, or copy its contents to a directory that is already on
-`PATH`.
+`PATH`. On Linux, keep `bin/` and `lib/` together: `hdr_analyzer_mvp` looks for its FFmpeg libraries
+in `../lib/hdr-analyze`, seen from its own directory. A symbolic link to the binary works too.
+
+### Linux versions
+
+| Release | `hdr_analyzer_mvp` starts on |
+|---------|------------------------------|
+| v0.10.1 and later | Any distribution with glibc 2.35 or newer, such as Ubuntu 22.04, Debian 12 and Fedora 36. Each release is tested on Ubuntu 24.04 and Debian 12 |
+| v0.10.0 and earlier | Only where FFmpeg 6 libraries are installed, as on Ubuntu 24.04. Elsewhere it stops with `libavutil.so.58: cannot open shared object file` |
+
+The libraries in the archive are for the analyzer only. `mkvdovi` still runs the `ffmpeg` command from
+your system. They come unchanged from [BtbN/FFmpeg-Builds](https://github.com/BtbN/FFmpeg-Builds), the
+LGPL shared build.
 
 Every release also carries `SHA256SUMS` and a GitHub build provenance attestation (from v0.6.0).
 To check a download:

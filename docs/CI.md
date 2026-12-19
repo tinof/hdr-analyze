@@ -47,7 +47,10 @@ how an edit is made; the release workflow is in [RELEASING.md](RELEASING.md).
 - **FFmpeg setup:** one composite action, `.github/actions/setup-ffmpeg`, sets up FFmpeg dev libs,
   `clang`/`libclang` and `BINDGEN_EXTRA_CLANG_ARGS` per OS for both workflows:
   - Linux: apt including `libclang-dev` through `.github/actions/apt-install`, with
-    `extra-packages` for the ffmpeg CLI or the ARM64 `clang`.
+    `extra-packages` for the ffmpeg CLI or the ARM64 `clang`. The release archives instead build against
+    a checksum-verified BtbN LGPL shared build (`linux-ffmpeg-asset`), and
+    `scripts/ci/bundle-linux-ffmpeg.sh` puts its libraries in `lib/hdr-analyze`: an analyzer linked to
+    Ubuntu 24.04's FFmpeg 6 starts nowhere else.
   - macOS: `brew install ffmpeg`, with `FFMPEG_DIR` set to the version-independent
     `$(brew --prefix ffmpeg)` symlink, so a rust-cache-restored `ffmpeg-sys-next` build does not
     link a Cellar path that a Homebrew bump removed.

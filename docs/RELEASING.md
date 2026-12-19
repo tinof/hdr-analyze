@@ -108,7 +108,8 @@ plan current, so the decision is made per step, not afterwards.
    versions, `Cargo.lock`, the CHANGELOG section, that the tag is new, that CI passed and that a
    Release dry run (a non-push `release.yml` run) passed on HEAD. When the
    release changes analysis or mkvdovi, also run `scripts/gpu-parity.sh` and
-   `scripts/rpu-baseline.sh compare`.
+   `scripts/rpu-baseline.sh compare`. When it changes the FFmpeg in an archive, measure a clip on a GPU
+   with the dry run's x64 archive (`gh run download`): parity builds the source with Ubuntu's FFmpeg.
 6. **Tag.** `git tag -a vX.Y.Z -m "vX.Y.Z" && git push origin vX.Y.Z`.
 7. **Watch** the Release run. The release appears only after every job passed. Then open the page,
    try `install.sh` on Linux and the Windows zip. Then test `mkvdovi_modal.py` from this
@@ -136,8 +137,12 @@ steps 4 to 6 for `vX.Y.Z`: the final-version commit needs its own dry run. A fix
 - **build**: Windows x64, macOS Apple Silicon, Linux x64 and ARM64 (on
   `ubuntu-24.04-arm`). Each archive's binaries must start and report the tagged version. The Linux
   x64 and Windows x64 analyzers are built with the `cuda` feature (embedded PTX, driver only): their
-  `--version` must contain `(+cuda)`, the others' must not, and a `--hwaccel cuda` run on a small
-  FFV1 PQ clip must fall back to CPU analysis on the driverless runner (`analysis.gpu == false`).
+  `--version` must contain `(+cuda)`, the others' must not. Every analyzer measures a small FFV1 PQ
+  clip; the two `cuda` ones run it with `--hwaccel cuda` and must fall back to CPU analysis on the
+  driverless runner (`analysis.gpu == false`). The Linux archives carry their FFmpeg libraries
+  (`scripts/ci/bundle-linux-ffmpeg.sh`) and must also measure the clip in a Debian 12 container without
+  FFmpeg, with the same bytes. `scripts/ci/installer-test.sh` then runs `install.sh` on each Linux and
+  macOS archive.
   The runners have no GPU, so GPU analysis itself is tested with `scripts/gpu-parity.sh`
   before an rc.
 - **publish**: writes `SHA256SUMS`, attests build provenance (`actions/attest`, pinned by SHA), creates the
