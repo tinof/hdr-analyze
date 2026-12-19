@@ -11,7 +11,8 @@ uv run tools/modal_gpu/mkvdovi_modal.py movie.mkv --keep-source
 
 The script checks the file on your computer, uploads it, measures it on the GPU, fetches two small
 result files, deletes the upload and converts on your computer. The conversion itself never runs at
-Modal. The Dolby Vision metadata is the same, byte for byte, as from a conversion on your CPU.
+Modal. At the default analysis quality, the Dolby Vision metadata was the same, byte for byte, as from a
+conversion on the CPU, checked on one HLG and one HDR10 clip.
 
 ## What you need
 
@@ -47,7 +48,7 @@ you run there shares it.
 
 Measured on 2026-12-19 from an ARM server without a GPU. Cost is what Modal's billing report shows.
 
-| Input (4K) | Upload | Measuring | Upload to result files | Then, on the server | Cost |
+| Input (4K) | Upload | Measuring | Start to result files | Then, on the server | Cost |
 |---|---|---|---|---|---|
 | HDR10 episode, 57 min, 9.4 GB | 2 min 53 s | 4 min 21 s (A10) | 11 min 3 s | 18 min 13 s, with `--verify` | $0.10 |
 | HLG clip, 62 s, 0.13 GB | 5 s | 10 s (A10) | – | 49 s for the whole run | about $0.01 |
@@ -57,11 +58,12 @@ estimate from 4 frames per second on a shorter clip.
 
 At $0.10 an episode, the monthly credit covers close to 300 of them. The script asks for a T4, the
 cheapest GPU, then an L4, then an A10, and takes the first one that is free. The results are the same
-on each. The first run after an update also builds the GPU image, which adds a minute or two.
+on each. The first run after an update also builds the GPU image. That took 90 seconds of the episode's
+11 minutes.
 
 A slow upload can cost more time than the GPU saves. Compare the two:
 
-- **With Modal:** file size divided by your upload speed, plus about 8 minutes for an hour of 4K.
+- **With Modal:** file size divided by your upload speed, plus about 7 minutes for an hour of 4K.
 - **On your CPU:** number of frames divided by the frames per second your CPU reaches. Desktop CPUs
   measured 13 to 29 at 4K, so an hour-long episode takes about 50 minutes to 2 hours.
 
@@ -73,7 +75,10 @@ Every `mkvdovi` option works after the file name, for example `--look off`, `--m
 The script sets `--hwaccel`, `--require-gpu` and `--require-measurements` itself and refuses them, as
 well as `--legacy-madvr-l1`. It takes one file per run.
 
-- `--measure-only` stops after the result files. A later `mkvdovi movie.mkv` finds and uses them.
+- `--measure-only` stops after the result files. To convert later, run the same command without it, or
+  `mkvdovi movie.mkv --require-measurements` with the same options. Neither uploads or measures again.
+- Leave `--analysis-quality` at its default. `balanced` and `fast` save no time on a GPU, and their
+  results differ from a CPU's.
 - **The source is deleted after a successful conversion** unless you pass `--keep-source`, as with
   `mkvdovi` itself.
 
@@ -97,11 +102,12 @@ The file name is sent along, because the measurements are tied to it. It is not 
 | `the file's tags claim … video frames` | The file was cut from a longer one and kept its tags. Run the `mkvmerge` command the message shows, then convert the new file |
 | `the local mkvdovi refuses this file` | The reason is above the message. It would be refused without Modal too |
 | No GPU for a long time | All three GPU types are busy. Wait, or stop with Ctrl-C and try later |
-| The conversion fails after measuring | Run `mkvdovi movie.mkv` with the same options. The measurements are kept |
+| The conversion fails after measuring | Run the same command again. It finds the measurements and uploads nothing |
 
 ## With your own NVIDIA GPU
 
-You do not need Modal. `mkvdovi movie.mkv` finds the GPU and uses it. To measure on one of your
+You do not need Modal. With the Linux x64 or Windows x64 release, or a
+[CUDA build](INSTALLATION.md#cuda-analysis-build), `mkvdovi movie.mkv` finds the GPU and uses it. To measure on one of your
 computers and convert on another, use `--measure-only` and `--require-measurements`
 ([CLI reference](CLI_REFERENCE.md)).
 

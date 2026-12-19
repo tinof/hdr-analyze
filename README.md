@@ -103,7 +103,7 @@ uv run tools/modal_gpu/mkvdovi_modal.py movie.mkv --keep-source
 
 Without `--keep-source`, a successful conversion deletes the source file here too.
 
-A 57-minute 4K HDR10 episode of 9.4 GB took 11 minutes from the start of the upload to the result files. It cost $0.10 on an A10 GPU, and the upload took about 3 of those minutes. The conversion then took 18 minutes with `--verify` on an ARM server. Measuring the episode on that server's CPU would take about five and a half hours, estimated from 4 fps on a shorter clip.
+A 57-minute 4K HDR10 episode of 9.4 GB took 11 minutes from starting the script to the result files. That includes 3 minutes of upload and a one-time setup of 90 seconds. It cost $0.10 on an A10 GPU. The conversion then took 18 minutes with `--verify` on an ARM server. Measuring the episode on that server's CPU would take about five and a half hours, estimated from 4 fps on a shorter clip.
 
 A slow connection changes this. At 20 Mbit/s the upload alone would take about an hour, so renting saves little over a fast desktop CPU.
 

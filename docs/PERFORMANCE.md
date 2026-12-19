@@ -25,10 +25,10 @@ less. The mux is unchanged: mkvmerge cannot read a pipe.
 ## Recorded result: conversions through Modal, December 2026
 
 `tools/modal_gpu/mkvdovi_modal.py` ([MODAL.md](MODAL.md)) on 2026-12-19 from an Oracle Ampere A1 host
-(4 cores, no GPU, block storage). The GPU side has 4 cores and 8 GiB. "Upload to result files" is the
+(4 cores, no GPU, block storage). The GPU side has 4 cores and 8 GiB. "Start to result files" is the
 whole `--measure-only` run, with a 90-second image build in the episode's case.
 
-| Input (4K) | Frames | Upload | GPU run | Upload to result files | Local conversion | Cost |
+| Input (4K) | Frames | Upload | GPU run | Start to result files | Local conversion | Cost |
 |---|---:|---:|---:|---:|---:|---:|
 | HDR10, 9.43 GB | 81,831 | 173 s | 261 s (A10) | 663 s | 1,093 s with `--verify` | $0.103 |
 
