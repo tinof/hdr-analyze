@@ -34,6 +34,7 @@ use super::analyzer::{
 use super::config::settle_configuration;
 use super::look::{self, LookSetting};
 use super::measure::{fresh_analysis_args, Hdr10PlusMode, Measured};
+use super::measure_policy;
 use crate::cli::{Args, HwAccel, ManifestArgs};
 use crate::external;
 use crate::metadata::{self, HdrFormat, L1Sidecar};
@@ -200,6 +201,10 @@ pub fn manifest_file(manifest_args: &ManifestArgs) -> Result<Outcome> {
         return Ok(Outcome::Refused);
     }
     resolve_auto_settings(&mut args);
+    if let Some(refusal) = measure_policy::gpu_refusal(&args) {
+        progress::print_error(&refusal);
+        return Ok(Outcome::Refused);
+    }
 
     let input_file = manifest_args.input.as_str();
     let input = Path::new(input_file);

@@ -16,7 +16,7 @@ pub(super) const PEAK_PERCENTILE: f64 = 99.99;
 /// Why this run cannot measure with `--peak-estimator`, decided before any temp work so that a
 /// resumable temp dir is not discarded for a run that is refused anyway. `hlg`: the input is HLG.
 /// `st2094-10` measures PQ input at full resolution only (the analyzer's own preconditions), and
-/// needs an analyzer whose `--help` names it.
+/// needs an analyzer whose `--help` names it, unless `--require-measurements` never runs one.
 pub(super) fn preflight_refusal(args: &Args, hlg: bool) -> Option<String> {
     if args.peak_estimator != PeakEstimatorChoice::St2094_10 {
         return None;
@@ -34,7 +34,9 @@ pub(super) fn preflight_refusal(args: &Args, hlg: bool) -> Option<String> {
             format!("{:?}", args.analysis_quality).to_lowercase()
         ));
     }
-    if !external::analyzer_lists_option(&analyzer_executable(), "st2094-10") {
+    if !args.require_measurements
+        && !external::analyzer_lists_option(&analyzer_executable(), "st2094-10")
+    {
         return Some(
             "--peak-estimator st2094-10 needs an hdr_analyzer_mvp whose --help names st2094-10; rebuild or update hdr_analyzer_mvp."
                 .to_owned(),

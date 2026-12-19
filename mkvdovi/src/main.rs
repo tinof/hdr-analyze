@@ -207,6 +207,9 @@ fn resolve_run_args(args: &Args) -> anyhow::Result<Args> {
     if let Some(conflict) = final_args.flag_conflict() {
         anyhow::bail!(conflict);
     }
+    if let Some(refusal) = pipeline::gpu_refusal(&final_args) {
+        anyhow::bail!(refusal);
+    }
     Ok(final_args)
 }
 
@@ -231,11 +234,24 @@ fn filter_converted(files: Vec<String>, mdfix: bool) -> (Vec<String>, usize) {
     (actionable_files, skipped)
 }
 
-/// Converts each file in turn; returns the succeeded and failed counts.
-fn convert_all(files: &[String], args: &Args) -> (usize, usize) {
+/// Exit status when every failure is a `--require-measurements` refusal (`EX_NOINPUT`), so a
+/// caller can measure the files elsewhere and run again.
+const MEASUREMENTS_REQUIRED_EXIT: i32 = 66;
+
+/// What `convert_all` did with its files. `unmeasured` counts the failures that were
+/// `--require-measurements` refusals.
+struct Tally {
+    succeeded: usize,
+    failed: usize,
+    unmeasured: usize,
+}
+
+/// Converts each file in turn.
+fn convert_all(files: &[String], args: &Args) -> Tally {
     let total_files = files.len();
     let mut succeeded: usize = 0;
     let mut failed: usize = 0;
+    let mut unmeasured: usize = 0;
 
     for (idx, file) in files.iter().enumerate() {
         if total_files > 1 && !progress::is_quiet() {
@@ -256,13 +272,24 @@ fn convert_all(files: &[String], args: &Args) -> (usize, usize) {
             Err(e) => {
                 progress::print_error(&format!("Error processing '{}': {:#}", file, e));
                 failed += 1;
+                unmeasured += usize::from(e.is::<pipeline::MeasurementsRequired>());
             }
         }
     }
-    (succeeded, failed)
+    Tally {
+        succeeded,
+        failed,
+        unmeasured,
+    }
 }
 
-fn print_summary(succeeded: usize, failed: usize, skipped: usize, run_start: Instant) {
+fn print_summary(
+    succeeded: usize,
+    failed: usize,
+    skipped: usize,
+    measure_only: bool,
+    run_start: Instant,
+) {
     let total_elapsed = run_start.elapsed();
     let elapsed_str = progress::format_duration_pub(total_elapsed);
 
@@ -272,8 +299,14 @@ fn print_summary(succeeded: usize, failed: usize, skipped: usize, run_start: Ins
             eprintln!(
                 "{}",
                 format!(
-                    "✓ All done — {} file(s) converted in {}",
-                    succeeded, elapsed_str
+                    "✓ All done — {} file(s) {} in {}",
+                    succeeded,
+                    if measure_only {
+                        "measured"
+                    } else {
+                        "converted"
+                    },
+                    elapsed_str
                 )
                 .green()
                 .bold()
@@ -309,6 +342,7 @@ fn main() -> anyhow::Result<()> {
     // Initialize progress module with verbosity settings
     progress::set_verbose(args.verbose);
     progress::set_quiet(args.quiet);
+    progress::set_warn_when_quiet(args.require_measurements);
 
     install_interrupt_handler();
 
@@ -353,13 +387,27 @@ fn main() -> anyhow::Result<()> {
     }
 
     let run_start = Instant::now();
-    let (succeeded, failed) = convert_all(&actionable_files, &final_args);
+    let Tally {
+        succeeded,
+        failed,
+        unmeasured,
+    } = convert_all(&actionable_files, &final_args);
 
     // --- Summary ---
-    print_summary(succeeded, failed, skipped, run_start);
+    print_summary(
+        succeeded,
+        failed,
+        skipped,
+        final_args.measure_only,
+        run_start,
+    );
 
     if failed > 0 {
-        std::process::exit(1);
+        std::process::exit(if unmeasured == failed {
+            MEASUREMENTS_REQUIRED_EXIT
+        } else {
+            1
+        });
     }
     Ok(())
 }

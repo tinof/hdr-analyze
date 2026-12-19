@@ -56,6 +56,9 @@ pub fn run(
     video_info: &VideoInfo,
     mut input_context: format::context::Input,
 ) -> Result<()> {
+    if cli.require_gpu && cli.hwaccel.as_deref() != Some("cuda") {
+        anyhow::bail!("--require-gpu needs --hwaccel cuda; nothing else measures on the GPU");
+    }
     let peak_domain = match video_info.transfer_function {
         TransferFunction::Pq | TransferFunction::Hlg | TransferFunction::Unknown => {
             cli.peak_domain.unwrap_or(PeakDomain::MaxRgb)

@@ -75,6 +75,31 @@ and a brighter HLG title in the development corpus for WS4.13.
   justifies builder, manifest, player and preview changes. No HDR10-trained residual model
   without held-out HLG references. Keep P14 reshaping and P16.6 separate.
 
+### 2026-12-19: E19.1, E19.2 Measure on one host, convert on another (PR #206)
+
+- [E19.1][gpu] `--require-gpu` on the analyzer and, passed through, on `mkvdovi` (convert and
+  `manifest`; an analyzer whose `--help` lacks it is refused): every fallback to CPU analysis or
+  software decode (`pipeline/analyze.rs`, `ffmpeg_io.rs`) becomes an error. Gate: tests red on
+  the parent: without CUDA the run fails with the GPU error and writes no `.bin`, also under
+  `--pre-denoise median3`; mkvdovi passes the flag on; without it nothing changes (the L1 gate
+  without `--update`, `scripts/gpu-parity.sh`).
+- [E19.2][desk] `mkvdovi --require-measurements`: refuse, naming the reason, instead of analyzing
+  when no measurements beside the input validate; warn when a reused sidecar's `analyzer_version`,
+  without its ` (+cuda)`, is not mkvdovi's version. `mkvdovi --measure-only`: run the conversion's
+  measurement phase, then stop and keep the source (`manifest` refuses HDR10+). New code in its own
+  submodule, so `measure.rs` gains call sites only. Gate: tests red on the parent: a wrong-size
+  sidecar gives the refusal and no analyzer run; a version mismatch warns, a matching `(+cuda)` one
+  does not; a conversion after `--measure-only` runs no analysis.
+- **Result:** both gates met. Tests: `mkvdovi/tests/measure_flags.rs`, `hdr10plus_hybrid.rs`,
+  `hdr_analyzer_mvp/tests/au_table.rs`, `pipeline/measure_policy.rs`; on a GPU the `cuda_parity.rs` CUDA
+  side runs with `--require-gpu`. The L1 gate passes without `--update`, and the parity gate passes on
+  Modal.
+- **Split conversion:** RPUs equal those of a whole conversion, for HDR10 and for `--mdfix`.
+- **Found in review:** a convert-only host without a current analyzer ignored good measurements and
+  took the HDR10+ metadata alone or the `l3` look. The sidecar now decides (`sidecar_decides`).
+- **Known limit:** reuse compares MediaInfo's frame count, so a cut with the statistics tags of its
+  longer original is refused until the tags are removed.
+
 ### 2026-12-19: E19.6 The CUDA parity gate on Modal (PR #203)
 
 - **Step:** Run the CUDA parity gate on Modal from a host without a GPU: `scripts/gpu-parity.sh`,

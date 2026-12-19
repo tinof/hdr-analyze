@@ -9,7 +9,9 @@ use ffmpeg_next::{format, frame};
 
 use crate::au_table::{measured_video_stream, write_au_table, AuRecorder, SceneSettings};
 use crate::cli::Cli;
-use crate::ffmpeg_io::{open_software_decoder, setup_hardware_decoder};
+use crate::ffmpeg_io::{
+    decoder_name, open_software_decoder, refuse_software_frame, setup_hardware_decoder,
+};
 
 /// The scene detector settings of this run; the sidecar does not record them.
 pub(super) fn scene_settings(cli: &Cli) -> SceneSettings {
@@ -32,12 +34,20 @@ pub(super) fn run_au_table_only(
     let video_stream_index = stream.index();
     let parameters = stream.parameters();
     let mut decoder = match cli.hwaccel.as_deref() {
-        Some(hwaccel) => setup_hardware_decoder(&parameters, hwaccel)?,
+        Some(hwaccel) => setup_hardware_decoder(&parameters, hwaccel, cli.require_gpu)?,
         None => open_software_decoder(&parameters)?,
     };
     println!("Writing the AU table only: decoding every frame, measuring nothing...");
 
+    let decoder_name = decoder_name(&decoder);
     let mut output_pts = Vec::new();
+    let mut record = |frame: &frame::Video| -> Result<()> {
+        if cli.require_gpu {
+            refuse_software_frame(&decoder_name, frame)?;
+        }
+        output_pts.push(frame.pts());
+        Ok(())
+    };
     let mut decoded = frame::Video::empty();
     for (stream, packet) in input_context.packets() {
         if stream.index() != video_stream_index {
@@ -52,14 +62,14 @@ pub(super) fn run_au_table_only(
             .send_packet(&packet)
             .context("Failed to send packet to decoder")?;
         while decoder.receive_frame(&mut decoded).is_ok() {
-            output_pts.push(decoded.pts());
+            record(&decoded)?;
         }
     }
     decoder
         .send_eof()
         .context("Failed to send EOF to decoder")?;
     while decoder.receive_frame(&mut decoded).is_ok() {
-        output_pts.push(decoded.pts());
+        record(&decoded)?;
     }
 
     recorder.set_output_pts(output_pts);

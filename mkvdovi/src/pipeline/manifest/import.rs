@@ -263,6 +263,9 @@ fn au_table(request: &Request<'_>) -> Result<Option<AuTable>> {
             .arg("--hwaccel")
             .arg(request.args.hwaccel.to_string());
     }
+    if request.args.require_gpu {
+        command.arg("--require-gpu");
+    }
     progress::print_info(&format!(
         "Writing the AU table of {} into {} (no measurement)...",
         request.input_file,

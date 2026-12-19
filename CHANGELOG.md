@@ -42,6 +42,11 @@ This document provides a historical record of completed milestones, feature impl
   - `st2094-10` is refused before any temp work on HLG input, with `--analysis-quality balanced` or `fast`, and with an analyzer whose `--help` does not list it.
   - `--hdr10plus-l1 hybrid` accepts only `max`. The default HDR10+ mode uses the metadata with a notice.
   - Measurements taken with a different estimator are re-analyzed instead of reused. `mkvdovi manifest` does not accept this flag.
+- **Measure on a machine with a GPU and convert on another (`--measure-only`, `--require-measurements`, `--require-gpu`).** `mkvdovi --measure-only` writes the measurements beside the input and stops. With those two files beside the same input elsewhere, `mkvdovi --require-measurements` converts without analyzing, also with `--mdfix`.
+  - `--require-measurements` names the reason and stops, with exit status 66, when the measurements are missing or do not fit the file. The converting machine needs no `hdr_analyzer_mvp`.
+  - `--measure-only` measures even when a converted file exists. Together with `--require-measurements` it only checks whether a conversion would have to analyze.
+  - `--require-gpu`, on `mkvdovi`, `mkvdovi manifest` and `hdr_analyzer_mvp`, makes every fallback to the CPU an error, so a rented GPU is never billed for a CPU run.
+  - Reused measurements from another analyzer version now give a warning.
 
 ### Changed
 

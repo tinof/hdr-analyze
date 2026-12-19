@@ -95,6 +95,10 @@ pub struct ManifestArgs {
     #[arg(long, value_enum, default_value_t = HwAccel::Auto)]
     pub hwaccel: HwAccel,
 
+    /// As for conversion.
+    #[arg(long)]
+    pub require_gpu: bool,
+
     /// As for conversion (auto by default): the manifest carries each shot's L3, L8 and L2 so
     /// the player writes the conversion's RPUs. HDR10 and Dolby Vision only; an HLG manifest has
     /// no look, and a Dolby Vision file is refused without one. A manifest with a look writes its
@@ -125,6 +129,7 @@ impl ManifestArgs {
         args.trim_targets = self.trim_targets.clone();
         args.analysis_quality = self.analysis_quality;
         args.hwaccel = self.hwaccel;
+        args.require_gpu = self.require_gpu;
         args.verbose = self.verbose;
         args.quiet = self.quiet;
         // dovi_tool takes no part in a manifest; `raw` keeps `resolve_auto_settings` quiet about it.
@@ -284,6 +289,25 @@ pub struct Args {
     /// auto (default) detects an NVIDIA GPU at startup and uses CUDA when available.
     #[arg(long, value_enum, default_value_t = HwAccel::Auto)]
     pub hwaccel: HwAccel,
+
+    /// Fail instead of measuring on the CPU: a missing GPU, or an analysis or decode that leaves
+    /// it, ends the run, and no measurements are written. For a rented GPU, where a silent
+    /// fallback would cost money. Reused measurements pass, whichever device made them.
+    #[arg(long)]
+    pub require_gpu: bool,
+
+    /// Convert only with measurements that are already beside the input
+    /// (`<stem>_measurements.bin` and its `.l1.json`), for example made on another machine with
+    /// --measure-only. Without usable ones the run stops instead of analyzing, and exits with
+    /// status 66. Also makes --mdfix reuse them.
+    #[arg(long, conflicts_with = "legacy_madvr_l1")]
+    pub require_measurements: bool,
+
+    /// Measure the input as the conversion would, write `<stem>_measurements.bin` and its
+    /// `.l1.json` beside it, and stop: no output file, and the source is kept. With
+    /// --require-measurements it only checks whether a conversion would have to analyze.
+    #[arg(long, conflicts_with = "legacy_madvr_l1")]
+    pub measure_only: bool,
 
     /// How Dolby Vision inputs are fed to dovi_tool for remove/convert/demux.
     /// auto (default) passes the MKV directly when dovi_tool is 2.3.4+ (skipping a full-size

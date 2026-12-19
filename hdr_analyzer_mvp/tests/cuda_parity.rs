@@ -244,18 +244,23 @@ fn check_parity(
     extra_args: &[&str],
 ) -> Vec<u8> {
     let dir = tempfile::tempdir().expect("tempdir");
-    let run = |name: &str, hwaccel: &str| {
-        run_analyzer(
-            clip,
-            &dir.path().join(name),
-            hwaccel,
-            no_crop,
-            extra_args,
-            label,
-        )
-    };
-    let cpu = run("cpu.bin", "none");
-    let gpu = run("gpu.bin", "cuda");
+    let cpu = run_analyzer(
+        clip,
+        &dir.path().join("cpu.bin"),
+        "none",
+        no_crop,
+        extra_args,
+        label,
+    );
+    // With --require-gpu, which must accept a run that stays on the GPU and change nothing in it.
+    let gpu = run_analyzer(
+        clip,
+        &dir.path().join("gpu.bin"),
+        "cuda",
+        no_crop,
+        &[extra_args, &["--require-gpu"]].concat(),
+        label,
+    );
 
     assert_eq!(
         cpu.sidecar["analysis"]["gpu"],
@@ -477,6 +482,48 @@ fn check_frame_stats(label: &str, cpu: &Run, gpu: &Run, frame_count: usize, extr
     }
 }
 
+/// `--require-gpu` refuses a stream that FFmpeg opens for NVDEC and then decodes in software, in
+/// the measuring pass and in the AU table pass. The clip is 64x64, below NVDEC's smallest HEVC
+/// picture (144x144), so it needs no chroma format or profile that a newer GPU may learn to decode.
+fn assert_software_decode_is_refused() {
+    let dir = tempfile::tempdir().expect("tempdir");
+    let clip = dir.path().join("tiny.mkv");
+    let encoded = Command::new("ffmpeg")
+        .args(["-hide_banner", "-loglevel", "error", "-f", "lavfi"])
+        .args(["-i", "testsrc2=s=64x64:r=24", "-frames:v", "8"])
+        .args(["-c:v", "libx265", "-preset", "ultrafast"])
+        .args([
+            "-x265-params",
+            "log-level=error:ctu=16",
+            "-pix_fmt",
+            "yuv420p10le",
+        ])
+        .args(["-color_trc", "smpte2084"])
+        .arg(&clip)
+        .status()
+        .expect("run ffmpeg");
+    assert!(encoded.success(), "ffmpeg wrote no 64x64 clip");
+    for pass in [&[][..], &["--au-table-only"]] {
+        let bin = dir.path().join("tiny.bin");
+        let output = Command::new(env!("CARGO_BIN_EXE_hdr_analyzer_mvp"))
+            .arg(&clip)
+            .arg("-o")
+            .arg(&bin)
+            .args(["--no-crop", "--hwaccel", "cuda", "--require-gpu"])
+            .args(pass)
+            .output()
+            .expect("run analyzer");
+        let stderr = String::from_utf8_lossy(&output.stderr);
+        assert!(!output.status.success(), "{pass:?} succeeded:\n{stderr}");
+        assert!(
+            stderr.contains("--require-gpu: NVDEC does not decode this stream"),
+            "{pass:?}:\n{stderr}"
+        );
+        let left: Vec<_> = std::fs::read_dir(dir.path()).unwrap().collect();
+        assert_eq!(left.len(), 1, "{pass:?} left files: {left:?}");
+    }
+}
+
 // One test for all cases: parallel tests would run several CUDA processes at once.
 #[test]
 fn cuda_output_matches_cpu() {
@@ -488,6 +535,7 @@ fn cuda_output_matches_cpu() {
         eprintln!("Skipping: {reason}");
         return;
     }
+    assert_software_decode_is_refused();
     let pq = clip(PQ_VAR);
     let hlg = clip(HLG_VAR);
 

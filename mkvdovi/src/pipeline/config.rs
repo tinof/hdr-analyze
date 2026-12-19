@@ -293,7 +293,7 @@ fn check_hdr10plus_source(measured: &Measured, static_meta: &HashMap<String, f64
 
 /// Loads and validates the sidecar the analyzer wrote in this run, or drops it under
 /// `--legacy-madvr-l1`. False: refused, the phase printed why.
-fn load_fresh_sidecar(
+pub(super) fn load_fresh_sidecar(
     args: &Args,
     hlg_composer: Option<Composer>,
     measured: &mut Measured,
