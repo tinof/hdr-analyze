@@ -10,6 +10,7 @@ import contextlib
 import importlib.util
 import io
 import os
+import signal
 import stat
 import subprocess
 import sys
@@ -33,6 +34,7 @@ case "$1" in
 esac
 printf '%s|' "$@" >> "$CALLS"; echo >> "$CALLS"
 stem="${1%.mkv}"
+if [ -n "$OUTPUT_EXISTS" ]; then echo "Output file 'x' already exists. Skipping."; exit 0; fi
 if [ -s "${stem}_measurements.bin" ] && [ -s "${stem}_measurements.bin.l1.json" ]; then exit 0; fi
 echo "reason from mkvdovi"
 exit "${CHECK_STATUS-66}"
@@ -64,6 +66,7 @@ class FakeModal(types.ModuleType):
         self.Image = FakeImage()
         self.remote = lambda name, options: {}
         self.on_upload = lambda: None
+        self.offline = False
         fake = self
 
         class Batch:
@@ -77,6 +80,12 @@ class FakeModal(types.ModuleType):
                 fake.options["mount"] = options
                 return self
 
+            def remove_file(self, path):
+                if fake.offline:
+                    raise ConnectionError("offline")
+                del fake.uploads[path]
+                fake.events.append("upload deleted")
+
             @contextlib.contextmanager
             def batch_upload(self):
                 yield Batch()
@@ -87,8 +96,8 @@ class FakeModal(types.ModuleType):
                 try:
                     yield Volume()
                 finally:
-                    fake.uploads.clear()
-                    fake.events.append("volume deleted")
+                    # Modal drops it minutes later, so nothing is cleared here.
+                    fake.events.append("volume released")
 
         class App:
             def __init__(self, name):
@@ -169,7 +178,8 @@ class ModalConversion(unittest.TestCase):
 
     def assert_nothing_left(self):
         self.assertEqual(self.modal.uploads, {})
-        self.assertEqual(self.modal.events[-2:], ["app stopped", "volume deleted"])
+        self.assertEqual(self.modal.events[-1], "volume released")
+        self.assertIn("app stopped", self.modal.events)
 
     def test_measures_remotely_then_converts_here_with_the_same_options(self):
         seen = []
@@ -254,17 +264,65 @@ class ModalConversion(unittest.TestCase):
 
     def test_a_stale_frame_count_is_refused_before_the_upload(self):
         probe = "avg_frame_rate=25/1\nduration=62.120000\n"
-        for tagged, refused in (("101588", True), ("700", True), ("1550", False), ("", False)):
-            with self.subTest(tagged=tagged):
+        info = '{"media": {"track": [{"@type": "General"}, {"@type": "Video", "FrameCount": "%s"}, %s]}}'
+        second = '{"@type": "Video", "FrameCount": "1550"}'
+        for name, mediainfo, ffprobe, refused in (
+            ("a cut with the tags of the film", info % (101588, second), probe, True),
+            ("a true count, two video tracks", info % (1550, second), probe, False),
+            ("audio longer than the video", info % (700, second), probe, False),
+            ("only ffprobe", "", probe + "TAG:NUMBER_OF_FRAMES-eng=101588\n", True),
+            ("no count at all", "", probe, False),
+            ("no frame rate", info % (1550, second), "avg_frame_rate=0/0\n", False),
+        ):
+            with self.subTest(name):
                 self.modal.events.clear()
-                for name in (BIN, SIDECAR):
-                    (self.media / name).unlink(missing_ok=True)
-                with mock.patch.dict(os.environ, {"MEDIAINFO": tagged, "FFPROBE": probe}):
-                    self.assertEqual(self.run_script(), int(refused))
+                for result in (BIN, SIDECAR):
+                    (self.media / result).unlink(missing_ok=True)
+                with mock.patch.dict(os.environ, {"MEDIAINFO": mediainfo, "FFPROBE": ffprobe}):
+                    self.assertEqual(self.run_script(), int(refused), self.err.getvalue())
                 self.assertEqual("upload" in self.modal.events, not refused)
-        with mock.patch.dict(os.environ, {"MEDIAINFO": "1550", "FFPROBE": "avg_frame_rate=0/0\n"}):
-            (self.media / BIN).unlink()
+
+    def test_measure_only_measures_although_a_converted_file_exists(self):
+        with mock.patch.dict(os.environ, {"OUTPUT_EXISTS": "1"}):
             self.assertEqual(self.run_script(), 0)
+            self.assertEqual(self.modal.events, [])
+            self.assertEqual(self.run_script("--measure-only"), 0)
+        self.assertEqual(self.names(), [MOVIE, BIN, SIDECAR])
+
+    def test_a_stop_signal_cleans_up_as_ctrl_c_does(self):
+        number = signal.SIGTERM
+        self.addCleanup(signal.signal, number, signal.getsignal(number))
+        self.addCleanup(signal.signal, signal.SIGHUP, signal.getsignal(signal.SIGHUP))
+        signal.signal(signal.SIGHUP, signal.SIG_IGN)  # as under nohup
+
+        def stopped(name, options):
+            os.kill(os.getpid(), signal.SIGHUP)
+            os.kill(os.getpid(), number)
+            self.fail("the signal did not stop the run")
+
+        self.modal.remote = stopped
+        with contextlib.redirect_stderr(io.StringIO()):
+            self.assertEqual(self.script.main([str(self.movie)]), 130)
+        self.assertEqual(signal.getsignal(signal.SIGHUP), signal.SIG_IGN)
+        self.assert_nothing_left()
+
+    def test_a_failed_deletion_is_not_reported_as_done(self):
+        self.modal.offline = True
+        self.assertEqual(self.run_script(), 0)
+        self.assertIn("Modal deletes what was uploaded within minutes", self.err.getvalue())
+        self.assertNotIn("The upload is deleted", self.err.getvalue())
+
+    def test_a_source_archive_is_no_checkout(self):
+        root = self.root / "hdr-analyze-0.10.0"
+        script = root / "tools" / "modal_gpu" / "mkvdovi_modal.py"
+        for path in (script, root / "mkvdovi" / "Cargo.toml"):
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_text("")
+        self.assertIsNone(self.script.checkout_root(script))
+        git = ["git", "-C", str(root)]
+        subprocess.run([*git, "init", "-q"], check=True)
+        subprocess.run([*git, "add", "."], check=True)
+        self.assertEqual(self.script.checkout_root(script), root.resolve())
 
     def test_usage_errors_stop_before_mkvdovi_runs(self):
         for options in (["--hwaccel", "none"], ["--require-gpu"], ["other.mkv"], ["--hwaccel=none"]):
@@ -286,23 +344,40 @@ class ModalConversion(unittest.TestCase):
         self.assertEqual(remote(["--look", "off"]), ["--look", "off"])
         self.assertEqual(remote(["--look=l3", "x.json"]), ["--look=l3", "x.json"])
 
-    def test_the_gpu_command_repeats_no_option_of_the_user(self):
+    def test_the_gpu_side_measures_the_upload_under_its_name_and_returns_both_files(self):
         # mkvdovi refuses a flag that is given twice.
         commands = []
 
         def run(command, **kwargs):
             commands.append(command)
+            if command[0] == "mkvdovi":
+                source = Path(command[1])
+                self.assertEqual(source.read_bytes(), b"the upload")
+                (source.parent / BIN).write_bytes(b"bin")
+                (source.parent / SIDECAR).write_bytes(b"sidecar")
             return subprocess.CompletedProcess(command, 0, stdout="Tesla T4\n")
 
+        upload = self.root / "input"
+        upload.write_bytes(b"the upload")
+        work = self.root / "job"
         options = ["--keep-source", "--verify", "--mdfix"]
-        with mock.patch("subprocess.run", run), mock.patch.object(Path, "symlink_to"):
-            result = self.script.measure("never-there.mkv", options)
+        with mock.patch("subprocess.run", run):
+            result = self.script.measure(MOVIE, options, str(upload), str(work))
         command = commands[-1]
-        self.assertEqual(command[:2], ["mkvdovi", "/tmp/job/never-there.mkv"])
+        self.assertEqual(command[:2], ["mkvdovi", str(work / MOVIE)])
         self.assertEqual(len(command), len(set(command)), command)
         for flag in ("--measure-only", "--require-gpu", *options):
             self.assertIn(flag, command)
-        self.assertEqual((result["gpu"], result["code"], result["files"]), ("Tesla T4", 0, {}))
+        self.assertEqual(command[command.index("--hwaccel") + 1], "cuda")
+        self.assertEqual((result["gpu"], result["code"]), ("Tesla T4", 0))
+        self.script.save_results(self.movie, result)
+        self.assertEqual(self.names(), [MOVIE, BIN, SIDECAR])
+
+    def test_the_gpu_side_looks_where_the_upload_goes(self):
+        defaults = self.script.measure.__defaults__
+        self.run_script()
+        mount = next(iter(self.modal.options["volumes"]))
+        self.assertEqual(defaults[0], f"{mount}/input")
 
     def test_the_gpu_function_mounts_the_upload_read_only(self):
         self.run_script()

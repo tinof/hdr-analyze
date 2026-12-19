@@ -44,7 +44,8 @@ This document provides a historical record of completed milestones, feature impl
   - Measurements taken with a different estimator are re-analyzed instead of reused. `mkvdovi manifest` does not accept this flag.
 - **Convert without a GPU of your own (`tools/modal_gpu/mkvdovi_modal.py`).** `uv run tools/modal_gpu/mkvdovi_modal.py movie.mkv` sends the file to a GPU in your own Modal account for the measuring pass, fetches the measurements and converts on your machine with the same `mkvdovi` options.
   - A file that `mkvdovi` refuses, or that already has usable measurements, is never uploaded.
-  - The upload goes to a temporary Modal Volume that is deleted when the script ends, also after an error or Ctrl-C. Releases carry the script as an asset.
+  - The script deletes the upload after the measuring pass, an error or Ctrl-C. Releases carry the script as an asset.
+  - A file whose tags claim more frames than it can hold, as after a cut, is refused before the upload, with the command that fixes it.
 - **Measure on a machine with a GPU and convert on another (`--measure-only`, `--require-measurements`, `--require-gpu`).** `mkvdovi --measure-only` writes the measurements beside the input and stops. With those two files beside the same input elsewhere, `mkvdovi --require-measurements` converts without analyzing, also with `--mdfix`.
   - `--require-measurements` names the reason and stops, with exit status 66, when the measurements are missing or do not fit the file. The converting machine needs no `hdr_analyzer_mvp`.
   - `--measure-only` measures even when a converted file exists. Together with `--require-measurements` it only checks whether a conversion would have to analyze.

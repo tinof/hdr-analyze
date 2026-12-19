@@ -13,8 +13,8 @@ and converts here with the local mkvdovi, which never encodes video. The options
 
 Nothing is uploaded when the local mkvdovi refuses the file, or when usable measurements are there
 already. The upload goes to a temporary Volume in the Modal account of the token in use
-(`modal token info`). Modal deletes it when this script ends, also after an error or Ctrl-C. The
-source file is only ever touched by the local mkvdovi, which deletes it after a successful
+(`modal token info`). This script deletes it there after the measuring pass, an error or Ctrl-C;
+when the script is killed, Modal drops the Volume by itself within minutes. The source file is only ever touched by the local mkvdovi, which deletes it after a successful
 conversion unless --keep-source is given.
 
 In a checkout the GPU side runs that checkout's code; elsewhere, the release of the local mkvdovi.
@@ -23,6 +23,7 @@ Exit status: the local mkvdovi's, or 1 when the Modal part failed, 2 for a usage
 after Ctrl-C.
 """
 
+import json
 import os
 import re
 import shlex
@@ -118,7 +119,7 @@ def local_mkvdovi() -> tuple[str, str]:
     return path, version.group(0)
 
 
-def needs_measuring(mkvdovi: str, source: Path, options: list[str]) -> bool:
+def needs_measuring(mkvdovi: str, source: Path, options: list[str], measure_only: bool) -> bool:
     """Ask the local mkvdovi, before anything is uploaded or paid for."""
     run = subprocess.run(
         [mkvdovi, str(source), *options, "--measure-only", "--require-measurements"],
@@ -133,7 +134,8 @@ def needs_measuring(mkvdovi: str, source: Path, options: list[str]) -> bool:
     if run.returncode != 0:
         print(run.stdout, file=sys.stderr)
         raise Failure("the local mkvdovi refuses this file (see above); nothing was uploaded")
-    return False
+    # A converted file ends a conversion and so this check, but not a run that only measures.
+    return measure_only and "already exists" in run.stdout
 
 
 def tool_output(*command: str) -> str:
@@ -143,34 +145,50 @@ def tool_output(*command: str) -> str:
         return ""
 
 
+def video_frame_count(source: Path) -> int | None:
+    """The frame count the GPU side will read for the first video track: MediaInfo's, or where it
+    is not installed the statistics tag it takes the count from."""
+    try:
+        tracks = json.loads(tool_output("mediainfo", "--Output=JSON", str(source)))["media"]["track"]
+        return int(next(track for track in tracks if track["@type"] == "Video")["FrameCount"])
+    except (ValueError, KeyError, TypeError, StopIteration):
+        pass
+    entries = "stream_tags=NUMBER_OF_FRAMES,NUMBER_OF_FRAMES-eng"
+    probe = ("ffprobe", "-v", "error", "-select_streams", "v:0", "-show_entries", entries)
+    tag = re.search(r"NUMBER_OF_FRAMES\S*=(\d+)", tool_output(*probe, str(source)))
+    return int(tag[1]) if tag else None
+
+
 def check_frame_count_tag(source: Path) -> None:
     """Refuse a frame count that cannot be true: mkvdovi would refuse the paid measurements.
 
-    A cut can keep the statistics tags of the file it came from. Without MediaInfo mkvdovi does
-    not read them, and an unreadable value here only means no early warning.
+    A cut can keep the statistics tags of the longer file it came from. Only a count the file is too
+    short for is refused, because an audio track can be longer than the video.
     """
-    tagged = tool_output("mediainfo", "--Inform=Video;%FrameCount%", str(source)).strip()
+    tagged = video_frame_count(source)
     entries = "stream=avg_frame_rate:format=duration"
     probe = ("ffprobe", "-v", "error", "-select_streams", "v:0", "-show_entries", entries)
     out = tool_output(*probe, "-of", "default=noprint_wrappers=1", str(source))
     rate = re.search(r"avg_frame_rate=(\d+)/([1-9]\d*)", out)
     duration = re.search(r"duration=(\d+\.?\d*)", out)
-    if not (tagged.isdigit() and rate and duration):
+    if tagged is None or rate is None or duration is None:
         return
-    expected = float(duration[1]) * int(rate[1]) / int(rate[2])
-    if expected > 0 and abs(int(tagged) - expected) > max(0.1 * expected, 10):
+    most = float(duration[1]) * int(rate[1]) / int(rate[2])
+    if most > 0 and tagged > 1.1 * most + 10:
         raise Failure(
-            f"the file's tags claim {tagged} video frames, but it holds about {expected:.0f};"
+            f"the file's tags claim {tagged} video frames, but it holds at most about {most:.0f};"
             " remove them, then convert the new file: mkvmerge --no-track-tags"
             f" -o fixed.mkv {shlex.quote(source.name)}"
         )
 
 
-def checkout_root() -> Path | None:
-    """The checkout this script lies in, if it lies in one."""
-    parents = Path(__file__).resolve().parents
+def checkout_root(script: Path = Path(__file__)) -> Path | None:
+    """The git checkout this script lies in, if it lies in one. A source archive is none."""
+    parents = script.resolve().parents
     root = parents[2] if len(parents) > 2 else None
-    return root if root and (root / "mkvdovi" / "Cargo.toml").is_file() else None
+    if root is None or not (root / "mkvdovi" / "Cargo.toml").is_file():
+        return None
+    return root if tool_output("git", "-C", str(root), "ls-files", "mkvdovi/Cargo.toml") else None
 
 
 def stage_build_inputs(root: Path, stage: Path) -> None:
@@ -252,7 +270,7 @@ def release_image(version: str) -> modal.Image:
     )
 
 
-def measure(name: str, options: list[str]) -> dict:
+def measure(name: str, options: list[str], upload: str = "/job/input", at: str = "/tmp/job") -> dict:
     """In the container: measure the uploaded file under its own name, on the GPU or not at all."""
     import os
     import subprocess
@@ -262,11 +280,11 @@ def measure(name: str, options: list[str]) -> dict:
     query = ["nvidia-smi", "--query-gpu=name", "--format=csv,noheader"]
     gpu = subprocess.run(query, capture_output=True, text=True, check=True).stdout.strip()
     # A link, so that temporary files and results go to the fast local disk.
-    work = Path("/tmp/job")
+    work = Path(at)
     work.mkdir(exist_ok=True)
     source = work / name
     if not source.is_symlink():
-        source.symlink_to("/job/input")
+        source.symlink_to(upload)
     started = time.monotonic()
     # --measure-only keeps the source, and the upload is mounted read-only.
     command = ["mkvdovi", str(source), *options, "--measure-only"]
@@ -278,6 +296,16 @@ def measure(name: str, options: list[str]) -> dict:
         if (work / result).is_file():
             files[result] = (work / result).read_bytes()
     return {"code": code, "files": files, "gpu": gpu, "seconds": time.monotonic() - started}
+
+
+def delete_upload(volume: modal.Volume) -> None:
+    """Delete the file now; the Volume itself goes when Modal sees that this script has ended."""
+    try:
+        volume.remove_file("/input")
+    except Exception:  # not uploaded yet, or no network
+        say("Modal deletes what was uploaded within minutes.")
+    else:
+        say("The upload is deleted.")
 
 
 def measure_on_modal(source: Path, options: list[str], image: modal.Image) -> dict:
@@ -296,20 +324,23 @@ def measure_on_modal(source: Path, options: list[str], image: modal.Image) -> di
             volumes={"/job": volume.with_mount_options(read_only=True)},
             serialized=True,
         )(measure)
-        with app.run():
-            say(f"Uploading {before.st_size / 1e9:.2f} GB to a temporary Volume...")
-            started = time.monotonic()
-            with volume.batch_upload() as batch:
-                batch.put_file(str(source), "/input")
-            seconds = max(time.monotonic() - started, 0.001)
-            say(f"Uploaded in {seconds:.0f} s ({before.st_size / 1e6 / seconds:.0f} MB/s).")
-            after = source.stat()
-            if (after.st_size, after.st_mtime_ns) != (before.st_size, before.st_mtime_ns):
-                raise Failure("the input changed during the upload")
-            result = run.remote(source.name, options)
+        try:
+            with app.run():
+                say(f"Uploading {before.st_size / 1e9:.2f} GB to a temporary Volume...")
+                started = time.monotonic()
+                with volume.batch_upload() as batch:
+                    batch.put_file(str(source), "/input")
+                seconds = max(time.monotonic() - started, 0.001)
+                say(f"Uploaded in {seconds:.0f} s ({before.st_size / 1e6 / seconds:.0f} MB/s).")
+                after = source.stat()
+                if (after.st_size, after.st_mtime_ns) != (before.st_size, before.st_mtime_ns):
+                    raise Failure("the input changed during the upload")
+                result = run.remote(source.name, options)
+        finally:
+            delete_upload(volume)
     if result is None:  # app.run() swallows Ctrl-C and only ends its block
         raise KeyboardInterrupt
-    say(f"Measured on {result['gpu']} in {result['seconds']:.0f} s. The upload is deleted.")
+    say(f"Measured on {result['gpu']} in {result['seconds']:.0f} s.")
     return result
 
 
@@ -340,7 +371,7 @@ def convert(argv: list[str]) -> int:
     source, options, measure_only = parse(argv)
     mkvdovi, version = local_mkvdovi()
     say("Checking the file and any measurements beside it...")
-    if needs_measuring(mkvdovi, source, options):
+    if needs_measuring(mkvdovi, source, options, measure_only):
         check_frame_count_tag(source)
         with tempfile.TemporaryDirectory(prefix="mkvdovi-modal-") as stage:
             root = checkout_root()
@@ -369,9 +400,11 @@ def main(argv: list[str]) -> int:
         print(__doc__)
         return 0
     # A stopped terminal or service ends the run as Ctrl-C does, so the app stops too.
+    # Under nohup SIGHUP is ignored, and stays so.
     for name in ("SIGTERM", "SIGHUP"):
-        if hasattr(signal, name):
-            signal.signal(getattr(signal, name), signal.default_int_handler)
+        number = getattr(signal, name, None)
+        if number is not None and signal.getsignal(number) is not signal.SIG_IGN:
+            signal.signal(number, signal.default_int_handler)
     try:
         parse(argv)
     except Failure as failure:
@@ -383,7 +416,7 @@ def main(argv: list[str]) -> int:
         say(f"Error: {failure}. The source file is untouched.")
         return 1
     except KeyboardInterrupt:
-        say("Interrupted. The upload is deleted.")
+        say("Interrupted.")
         return 130
 
 
