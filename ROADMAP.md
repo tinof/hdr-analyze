@@ -63,6 +63,7 @@ Only IDs inside an owner-list entry's bold lead count as waiting for the owner.
 Steps that need a decision, material or a test only the owner can provide. Other steps of the
 same item stay startable. `/ship:roadmap-next` reads this list; remove an entry when it is settled.
 
+- **WS4.11:** view the HLG 8.4 pulse file on the C9 (built 2026-12-19).
 - **WS6.9: metered, on the "Metered tests (later)" list below** (owner, 2026-10-29).
 - **FEL:** offline work reopened (owner, 2026-11-12); no step or gate on `main` yet.
 
@@ -461,9 +462,10 @@ The detailed gap table and validation method live in
 - [WS4.10][desk] A failed look step stops and says why: `--look FILE` refuses an unusable file,
   the advisor retries, and one command runs analysis, advisor and conversion and asks on a
   failure. Gate: tests red on the parent.
-- [WS4.11][desk][reassess] Pulse L3 and L8 separately in 8.4 files and manifests on Shield Pro,
-  Nuvio and C9. Gate: decoded pulses agree and the owner reports which controls respond. Advance
-  only those controls. Replan dependencies for an L8-only result. Stop if neither responds. See [HLG trials](docs/ROADMAP_LOG.md#hlg-trials).
+- [WS4.11][owner][reassess] View one 8.4 file on the C9 (Plex, Shield Pro): L1 average, L3, L8
+  power and L8 saturation pulses and a steady control. Gate: the owner reports pulse or steady per
+  section. Advance only controls that respond; stop if neither L3 nor L8 does. Nuvio manifests and
+  the per-target L8 split come after a response. See [HLG trials](docs/ROADMAP_LOG.md#hlg-trials).
 - [WS4.12][gpu] Sidecar active-area linear luminance for both HLG composers. Gate: CPU/CUDA
   patches agree, stale caches miss, PQ unchanged, `scripts/cuda-parity.sh` passes. Needs: WS4.11.
 - [WS4.20][desk] Opt-in 8.4 L3 residuals against written L1. Gate: ordered effective levels on
