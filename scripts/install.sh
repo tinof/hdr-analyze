@@ -89,6 +89,16 @@ download_and_install() {
     fi
 
     info "Installing to ${INSTALL_DIR}..."
+    # The Linux analyzer loads its FFmpeg libraries from ../lib/hdr-analyze, seen from its own
+    # folder. The folder belongs to this program, so an update replaces it whole.
+    local lib_source="${bin_dir}/../lib/hdr-analyze"
+    if [[ -d "$lib_source" ]]; then
+        local lib_dir="${INSTALL_DIR}/../lib/hdr-analyze"
+        mkdir -p "${INSTALL_DIR}/../lib"
+        rm -rf "$lib_dir"
+        cp -R "$lib_source" "$lib_dir"
+        success "Installed: FFmpeg libraries for the analyzer, in $(cd "$lib_dir" && pwd -P)"
+    fi
     for binary in hdr_analyzer_mvp mkvdovi verifier mkvdovi_hifi_workflow.sh; do
         if [[ -f "${bin_dir}/${binary}" ]]; then
             cp "${bin_dir}/${binary}" "$INSTALL_DIR/"
@@ -96,6 +106,21 @@ download_and_install() {
             success "Installed: ${binary}"
         fi
     done
+}
+
+# Say now, not in the middle of a conversion, that the analyzer does not run on this system.
+check_analyzer() {
+    local output
+    if ! output=$("${INSTALL_DIR}/hdr_analyzer_mvp" --version 2>&1); then
+        warn "hdr_analyzer_mvp cannot start on this system:"
+        echo "  ${output}"
+        if [[ "$(uname -s)" == Darwin ]]; then
+            echo "  It needs Homebrew's FFmpeg: brew install ffmpeg"
+        else
+            echo "  Build it from source: https://github.com/${REPO}/blob/main/docs/INSTALLATION.md#build-from-source"
+        fi
+        echo ""
+    fi
 }
 
 # Check if install dir is in PATH
@@ -139,6 +164,7 @@ main() {
     success "Installation complete!"
     echo ""
 
+    check_analyzer
     check_path
 
     echo "Verify installation:"

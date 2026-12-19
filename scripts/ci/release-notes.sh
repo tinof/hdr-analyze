@@ -109,7 +109,7 @@ Linux and macOS (installs the latest stable release):
 curl -fsSL https://github.com/$repo/releases/latest/download/install.sh | bash
 \`\`\`
 
-Windows: extract the zip below and keep the bundled FFmpeg DLLs next to the \`.exe\` files. \`install.ps1\` is attached but not yet tested on Windows.
+Windows: extract the zip below and keep the bundled FFmpeg DLLs next to the \`.exe\` files. \`install.ps1\` is attached but not yet tested on Windows. Linux by hand: keep \`bin/\` and \`lib/\` together.
 
 | Platform | Archive | GPU analysis |
 |----------|---------|--------------|

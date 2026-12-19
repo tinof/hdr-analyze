@@ -430,6 +430,30 @@ class ModalConversion(unittest.TestCase):
         self.assertIn("SHA256SUMS | sha256sum -c -", commands)
         self.assertNotIn("cargo build", commands)
 
+    def test_the_release_image_installs_the_analyzers_libraries_when_the_archive_has_them(self):
+        self.script.release_image("1.2.3")
+        command = next(c[1][0] for c in self.modal.Image.calls if "SHA256SUMS" in str(c[1]))
+        install = command.split(" && tar -xzf ", 1)[1].split(" && ", 1)[1].split(" && cd /", 1)[0]
+        for libraries in (True, False):
+            with self.subTest(libraries=libraries), tempfile.TemporaryDirectory() as temp:
+                top, local = Path(temp, "x"), Path(temp, "local")
+                archive = top / "hdr-analyze-v1.2.3-x86_64-unknown-linux-gnu"
+                for folder in (archive / "bin", local / "bin", local / "lib"):
+                    folder.mkdir(parents=True)
+                for tool in ("mkvdovi", "hdr_analyzer_mvp", "verifier"):
+                    (archive / "bin" / tool).write_text(tool)
+                if libraries:
+                    (archive / "lib/hdr-analyze").mkdir(parents=True)
+                    (archive / "lib/hdr-analyze/libavutil.so.61").write_text("library")
+                subprocess.run(
+                    ["bash", "-ec", install.replace("/usr/local", str(local))], cwd=top, check=True
+                )
+                found = sorted(str(p.relative_to(local)) for p in local.rglob("*") if p.is_file())
+                expected = ["bin/hdr_analyzer_mvp", "bin/mkvdovi"]
+                self.assertEqual(
+                    found, expected + ["lib/hdr-analyze/libavutil.so.61"] * libraries
+                )
+
     def test_a_checkout_sends_tracked_build_inputs_and_nothing_else(self):
         root = self.root / "repo"
         for name in ("mkvdovi/Cargo.toml", "mkvdovi/secret.env", "docs/a.md", "Cargo.toml"):

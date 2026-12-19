@@ -3,12 +3,18 @@ description: >
   Install FFmpeg development files for ffmpeg-sys-next on the current runner OS.
   libclang (for bindgen) and pkg-config are preinstalled on all GitHub-hosted images.
   Windows uses a prebuilt LGPL shared FFmpeg from BtbN/FFmpeg-Builds instead of a
-  from-source vcpkg build.
+  from-source vcpkg build, and so do the Linux release archives, which ship its libraries.
 
 inputs:
   windows-ffmpeg-asset:
     description: BtbN release asset (in the rolling `latest` release) used on Windows.
     default: ffmpeg-n9.1-latest-win64-lgpl-shared-9.1
+  linux-ffmpeg-asset:
+    description: >
+      BtbN release asset to build against on Linux, in place of the distribution's dev packages.
+      Set by the release build only: an analyzer linked to Ubuntu's FFmpeg starts only where
+      that FFmpeg version is installed.
+    default: ''
   extra-packages:
     description: >
       More apt packages to install with the dev libs on Linux (one cached download), for example
@@ -27,12 +33,27 @@ runs:
       if: runner.os == 'Linux'
       uses: ./.github/actions/apt-install
       with:
-        packages: libclang-dev libavcodec-dev libavformat-dev libavutil-dev libswscale-dev ${{ inputs.extra-packages }}
+        packages: libclang-dev ${{ inputs.linux-ffmpeg-asset == '' && 'libavcodec-dev libavformat-dev libavutil-dev libswscale-dev' || '' }} ${{ inputs.extra-packages }}
 
     - name: Point bindgen at the system headers (Linux)
       if: runner.os == 'Linux'
       shell: bash
       run: echo "BINDGEN_EXTRA_CLANG_ARGS=-I/usr/include/$(gcc -dumpmachine)" >> "$GITHUB_ENV"
+
+    - name: Download prebuilt FFmpeg (Linux, release archives)
+      if: runner.os == 'Linux' && inputs.linux-ffmpeg-asset != ''
+      shell: bash
+      env:
+        ASSET: ${{ inputs.linux-ffmpeg-asset }}
+      run: |
+        base=https://github.com/BtbN/FFmpeg-Builds/releases/download/latest
+        cd "$RUNNER_TEMP"
+        for file in checksums.sha256 "$ASSET.tar.xz"; do
+          curl -fsSL --retry 3 -o "$file" "$base/$file"
+        done
+        grep -F "  $ASSET.tar.xz" checksums.sha256 | sha256sum -c -
+        tar -xJf "$ASSET.tar.xz"
+        echo "FFMPEG_DIR=$RUNNER_TEMP/$ASSET" >> "$GITHUB_ENV"
 
     - name: Install FFmpeg (macOS)
       if: runner.os == 'macOS'

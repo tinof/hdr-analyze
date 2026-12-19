@@ -31,6 +31,9 @@ works from any folder:
 curl -fsSLO https://github.com/tinof/hdr-analyze/releases/latest/download/mkvdovi_modal.py
 ```
 
+Download it again when you update `mkvdovi`. The script from v0.10.0 cannot set up the GPU side for
+v0.10.1 or newer; it stops before the upload.
+
 In a source checkout the script is `tools/modal_gpu/mkvdovi_modal.py`. There the GPU side builds and runs
 the checkout's own code, so keep your `mkvdovi` built from the same checkout.
 
