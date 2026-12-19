@@ -21,7 +21,7 @@ How tests are written, reviewed and gated in this repository. The rules are writ
 - Never delete, skip or loosen an existing test to make a change pass. If a test seems wrong, say so and change it in a separate, labelled commit.
 - **A bug fix starts with a failing test.** The test must fail on the parent commit and pass after the fix. State that in the PR body.
 - Use property tests (`proptest`) where an invariant holds for all inputs: parsers, serialisation round trips, encode and decode. Commit `proptest-regressions/`.
-- Analyzer numerics (`analysis/`, `kernels.cu`) are guarded by `scripts/cuda-parity.sh` (CPU = CUDA bit for bit) and the L1 regression gate (`scripts/ci/l1-regression-gate.sh`), plus synthetic ground truth. A spec-blind test author has nothing to assert there.
+- Analyzer numerics (`analysis/`, `kernels.cu`) are guarded by `scripts/gpu-parity.sh` (CPU = CUDA bit for bit, on a local GPU or on Modal) and the L1 regression gate (`scripts/ci/l1-regression-gate.sh`), plus synthetic ground truth. A spec-blind test author has nothing to assert there.
 
 ## 3. Mutation testing
 
