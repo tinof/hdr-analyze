@@ -15,13 +15,22 @@ rollout under H1.34–H1.37. Production HLG stays measured until the add-on's H1
 pre-production device test passes and the owner approves rollout. Stage Sweetpea S02E02
 and a brighter HLG title in the development corpus for WS4.13.
 
-- **WS4.11** Test Profile 8.4 on Shield Pro → Nuvio → LG C9. Use identical HLG
-  pictures with neutral, L1 control, isolated L3, L8 power and saturation pulses. Test preset
-  targets together then 100 and 600 nits separately, with an 8.1 control. Compare injected files
-  and manifest playback after seeking. Record APK, builder, output mode and applied RPUs by PTS.
-  Gate: decoded pulses match the plan and the owner reports repeatable responses per control.
-  Investigate differences between paths. Advance only responsive controls. If neither works,
-  retain measured playback and reassess before WS4.12.
+- **WS4.11** Cut to one short viewing (owner, 2026-12-19). 8.4 playback and the composer are already
+  confirmed on the C9 (P8, WS6.6). Open is whether the C9 applies L3 and L8 in an 8.4 RPU: the pulse
+  rounds that showed it used 8.1 files. One file, the same chain as those rounds (Plex, Shield TV
+  Pro, LG OLED C9, Dolby Vision Cinema). Dropped: the 8.1 control, which those rounds cover.
+  Deferred until a control responds: the 100 and 600-nit split, Nuvio manifest playback and seeking.
+  Gate: the owner reports pulse or steady per section, the same on a second play. Advance only
+  responsive controls; if only L8 responds, replan the steps that need L3. If neither responds, HLG conversions stay measured: reassess before
+  WS4.12. If the L1 section is steady too, the test says nothing about L3 and L8: check the chain.
+  Built 2026-12-19 at 274204d, not viewed yet: a 130 s lossless 4K HLG file (12 greys from 0.05 to
+  1000 nits, 12 colours) with the `bt2100` composer and CM v4.0. Five 24 s sections in a shuffled
+  order switch one field every 2 s: L1 average 1500 ↔ 2400 codes, L3 average offset 0 ↔ +900, L8
+  power 1024 ↔ 3072, L8 saturation gain 1024 ↔ 3072 (L8 on the 100, 600 and 1000-nit targets
+  together), and none (control). Scene refresh falls on the same cadence in every section. Checked on
+  the finished MKV: Profile 8.4 record (compatibility ID 4), the extracted RPUs equal the written ones
+  byte for byte, each section changes only its own field, and all 3250 decoded frames equal the
+  pattern. Files and key: `~/mkvdovi-work/ws4-11-pulse84-2026-12-19/` on the Oracle host.
 - **WS4.12** Record active-area mean linear BT.2020 luminance for HLG in the sidecar using
   the selected 8.4 reconstruction. Invalidate stale measurements by mapping, reference peak,
   crop and sampling. Gate: CPU reference and CUDA agree for both composers on ramps, bars,
