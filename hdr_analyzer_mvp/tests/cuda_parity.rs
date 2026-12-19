@@ -482,7 +482,6 @@ fn check_frame_stats(label: &str, cpu: &Run, gpu: &Run, frame_count: usize, extr
     }
 }
 
-// One test for all cases: parallel tests would run several CUDA processes at once.
 /// `--require-gpu` refuses a stream that FFmpeg opens for NVDEC and then decodes in software, in
 /// the measuring pass and in the AU table pass. HEVC 4:2:2 is such a stream on every NVIDIA GPU
 /// before the Blackwell generation, so on a newer one this check fails and needs another stream.
@@ -520,6 +519,7 @@ fn assert_software_decode_is_refused() {
     }
 }
 
+// One test for all cases: parallel tests would run several CUDA processes at once.
 #[test]
 fn cuda_output_matches_cpu() {
     if let Some(reason) = unavailable_reason() {
