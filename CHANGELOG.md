@@ -65,6 +65,11 @@ This document provides a historical record of completed milestones, feature impl
 
 ### Developer and internal
 
+- **The CPU/GPU parity gate runs from a computer without an NVIDIA GPU (`scripts/gpu-parity.sh`).**
+  It uses a local GPU when there is one. Otherwise it sends the git-tracked source, never media, to
+  a GPU container on your own [Modal](https://modal.com) account and runs the same checks there.
+  The kernel's PTX can now also be regenerated on ARM64 Linux with the pinned NVRTC wheel.
+
 - **Blind preview timestamps no longer reveal the input order.** `display_preview` writes frames
   in letter order. Its clipping counts allow for rounding at peak white. It refuses tracks with
   a Dolby Vision configuration record or possible Dolby Vision metadata in HEVC type 62 units.

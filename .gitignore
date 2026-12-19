@@ -110,3 +110,6 @@ dev-handoff.md
 dolby_vision_professional_tools*
 Dolby_Vision_Professional_Tools*
 docs/dovi_tool_readme.md
+
+# Python bytecode
+__pycache__/

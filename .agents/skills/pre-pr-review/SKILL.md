@@ -24,4 +24,10 @@ Report the reviewer, reviewed snapshot, and confirmed, rejected and deferred fin
 - **Ship builder self-check.** Return the scoped review result, verified fixes, unresolved findings and acceptance gaps to ship. Ship handles docs review, commits, gates, durable records and cold review. Leave completion and review labels to ship.
 - **Standalone.** Recompute the file list after fixes. Run the workflow contract's `gate` and every triggered `## Gates` entry for the final candidate, following `gate-skip`, the entry's `where` policy and `## Probes`. Use the real test gate and keep its skip checks. Apply the specified acceptance checks and preserve the distinction between passed, failed, skipped by policy, left to CI and pending for lack of hardware or media. Return the base and candidate reviewed, findings, fixes, commands and results. A standalone report does not create reusable ship review evidence.
 
-Read [Testing](../../../docs/TESTING.md) for coverage constraints. Keep real-media paths and names local. CUDA parity remains pending off the CUDA host, and corpus-dependent acceptance requires the designated development corpus.
+Read [Testing](../../../docs/TESTING.md) for coverage constraints. Keep real-media paths and names local. CUDA parity runs through `scripts/gpu-parity.sh` and remains pending where the `gpu` probe fails, and corpus-dependent acceptance requires the designated development corpus. Off a GPU host that script sends only git-tracked files. When the candidate has untracked files, run it with a temporary index, so that they are sent and the caller's index stays as it is:
+
+```bash
+index=$(mktemp) && cp "$(git rev-parse --git-path index)" "$index"
+GIT_INDEX_FILE=$index git add -N -- <untracked candidate files>
+GIT_INDEX_FILE=$index scripts/gpu-parity.sh; status=$?; rm -f "$index"; (exit "$status")
+```

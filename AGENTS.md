@@ -35,7 +35,7 @@ for release or acceptance evidence.
   order, the `_rn` intrinsics and the buffer layouts (`SUMS_WORD`, the `DOVI_*` offsets) on both
   sides. A new mkvdovi flag that changes any artifact goes into `pipeline::resume_settings`.
   Either miss is P1. Safe path: change both sides in the same commit and run
-  `scripts/cuda-parity.sh` on the CUDA host (CI has no GPU).
+  `scripts/gpu-parity.sh`, on a local NVIDIA GPU or on Modal (CI has no GPU).
 - **mkvdovi copies the video stream bit-exactly and never re-encodes; out-of-range metadata gets
   a visible warning or a refusal, never a silent clamp.** Every ffmpeg call on the video stream
   keeps `-c:v copy`; unsupported inputs are refused before any temp work, as

@@ -107,8 +107,8 @@ plan current, so the decision is made per step, not afterwards.
 5. **Pre-flight.** On an up-to-date `main`: `scripts/release-check.sh vX.Y.Z`. It checks the
    versions, `Cargo.lock`, the CHANGELOG section, that the tag is new, that CI passed and that a
    Release dry run (a non-push `release.yml` run) passed on HEAD. When the
-   release changes analysis or mkvdovi, also run `scripts/cuda-parity.sh` and
-   `scripts/rpu-baseline.sh compare` on the CUDA host.
+   release changes analysis or mkvdovi, also run `scripts/gpu-parity.sh` and
+   `scripts/rpu-baseline.sh compare`.
 6. **Tag.** `git tag -a vX.Y.Z -m "vX.Y.Z" && git push origin vX.Y.Z`.
 7. **Watch** the Release run. The release appears only after every job passed. Then open the page,
    try `install.sh` on Linux and the Windows zip.
@@ -135,7 +135,8 @@ steps 4 to 6 for `vX.Y.Z`: the final-version commit needs its own dry run. A fix
   x64 and Windows x64 analyzers are built with the `cuda` feature (embedded PTX, driver only): their
   `--version` must contain `(+cuda)`, the others' must not, and a `--hwaccel cuda` run on a small
   FFV1 PQ clip must fall back to CPU analysis on the driverless runner (`analysis.gpu == false`).
-  The runners have no GPU, so GPU analysis itself is tested on the CUDA host before an rc.
+  The runners have no GPU, so GPU analysis itself is tested with `scripts/gpu-parity.sh`
+  before an rc.
 - **publish**: writes `SHA256SUMS`, attests build provenance (`actions/attest`, pinned by SHA), creates the
   release as a draft with every asset, then publishes it. The release title comes from
   `scripts/ci/release-notes.sh --title` (using the `release-headline` comment in `CHANGELOG.md` if
