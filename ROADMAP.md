@@ -864,8 +864,9 @@ The detailed gap table and validation method live in
   `<stem>_measurements.bin` and its `.l1.json` beside the same file (name and size) skip the
   local analysis. Study, reuse test, numbers and the break-even rule:
   [log](docs/ROADMAP_LOG.md) 2026-11-25.
-- **Scope (owner, 2026-11-25):** a script outside the shipped binaries and the flags that
-  make it safe (a third, `--measure-only`, 2026-12-19). No Modal or Python call inside `mkvdovi` or the analyzer; no shared endpoint.
+- **Scope (owner, 2026-11-25):** a script outside the shipped binaries and the flags that make it
+  safe (a third, `--measure-only`, 2026-12-19). No Modal or Python call inside `mkvdovi` or the
+  analyzer; no shared endpoint.
   Pulled forward 2026-12-19 (owner): the Oracle ARM host replaces the RTX 4070 box, so GPU checks
   and conversions run on Modal.
 - [E19.1][gpu] `--require-gpu` on the analyzer and, passed through, on `mkvdovi` (convert and
