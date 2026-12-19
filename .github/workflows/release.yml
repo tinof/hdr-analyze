@@ -258,9 +258,20 @@ jobs:
             [[ $out != *"+cuda"* ]] || { echo "::error::$out: only the x86_64 Linux and Windows archives have cuda"; exit 1; }
           fi
           if [ "$RUNNER_OS" = "Linux" ]; then
-            # An older distribution without any FFmpeg: glibc 2.36.
-            docker run --rm -v "$PWD/$staging:/app:ro" -v "$smoke:/smoke" \
-              public.ecr.aws/docker/library/debian:12 sh -ec '
+            # An older distribution without any FFmpeg: glibc 2.36. Registries limit anonymous pulls
+            # per address, and runners share theirs, so one registry is not enough.
+            image=""
+            for try in 1 2 3; do
+              for registry in mirror.gcr.io public.ecr.aws/docker docker.io; do
+                if docker pull -q "$registry/library/debian:12"; then
+                  image="$registry/library/debian:12"
+                  break 2
+                fi
+              done
+              sleep $((try * 20))
+            done
+            [ -n "$image" ] || { echo "::error::no registry gave the Debian 12 image"; exit 1; }
+            docker run --rm -v "$PWD/$staging:/app:ro" -v "$smoke:/smoke" "$image" sh -ec '
                 for bin in mkvdovi verifier hdr_analyzer_mvp; do "/app/bin/$bin" --version; done
                 /app/bin/hdr_analyzer_mvp /smoke/smoke.mkv -o /smoke/debian.bin --transfer pq'
             cmp "$smoke/smoke.bin" "$smoke/debian.bin"
