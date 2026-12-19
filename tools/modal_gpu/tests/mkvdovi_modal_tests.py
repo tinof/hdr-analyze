@@ -300,6 +300,17 @@ class ModalConversion(unittest.TestCase):
         self.assertEqual(self.modal.events, [])
         self.assertEqual(self.names(), everything)
 
+    def test_measure_only_works_where_symbolic_links_are_not_allowed(self):
+        # Windows, for a user without Developer Mode.
+        denied = OSError(1314, "A required privilege is not held by the client")
+        with mock.patch.object(Path, "symlink_to", side_effect=denied):
+            self.assertEqual(self.run_script("--measure-only"), 0, self.err.getvalue())
+            self.assertEqual(self.names(), [MOVIE, BIN, SIDECAR])
+            with mock.patch.object(os, "link", side_effect=denied):
+                self.assertEqual(self.run_script("--measure-only"), 1)
+        self.assertIn("neither symbolic nor hard links", self.err.getvalue())
+        self.assertEqual(self.movie.read_bytes(), b"movie")
+
     def test_an_input_without_anything_to_measure_is_not_uploaded(self):
         (self.media / (self.movie.stem + ".DV.mkv")).write_bytes(b"converted")
         with mock.patch.dict(os.environ, {"NOTHING_TO_MEASURE": "1"}):

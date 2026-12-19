@@ -121,6 +121,17 @@ def local_mkvdovi() -> tuple[str, str]:
     return path, version.group(0)
 
 
+def link(target: Path, at: Path) -> None:
+    """A symbolic link, or a hard link where Windows does not allow one."""
+    try:
+        at.symlink_to(target)
+    except OSError:
+        try:
+            os.link(target, at)
+        except OSError as error:
+            raise Failure(f"{target.parent} allows neither symbolic nor hard links: {error}") from error
+
+
 def check(mkvdovi: str, source: Path, options: list[str], measure_only: bool):
     """Ask mkvdovi whether a conversion could start now. It converts and analyzes nothing.
 
@@ -145,7 +156,7 @@ def check(mkvdovi: str, source: Path, options: list[str], measure_only: bool):
     with tempfile.TemporaryDirectory(dir=source.parent, prefix=".mkvdovi-modal-") as folder:
         for path in (source, *result_paths(source)):
             if path.is_file():
-                (Path(folder) / path.name).symlink_to(path)
+                link(path, Path(folder) / path.name)
         return ask(Path(folder) / source.name)
 
 

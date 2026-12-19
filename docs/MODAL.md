@@ -22,6 +22,8 @@ conversion on the CPU, checked on one HLG and one HDR10 clip.
   the script.
 - A Modal account.
 
+The script has been tested on Linux only. It is written for macOS and Windows too.
+
 Until 0.10.0 is released, [build from source](INSTALLATION.md#build-from-source), put
 `target/release` on your `PATH` and run the script from that checkout. From 0.10.0 on, the script is
 also a download on the [releases page](https://github.com/tinof/hdr-analyze/releases), and it works
