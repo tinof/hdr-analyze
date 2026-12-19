@@ -89,7 +89,7 @@ tagged `Release: minor` merges.
 | Release | Content | Trigger / gate |
 |---|---|---|
 | none | WS4.11, E13.6–E13.21, E14.3–E14.6 (tests and the pre-PR gate only; order in E14) | No user-visible change |
-| next patch | WS4.10 | Batch with other fixes |
+| next patch | WS4.10, E7.6 | Batch with other fixes |
 | a later minor | WS4.12, WS4.20, WS4.13, WS4.14 (HLG sidecar and opt-in looks) | MINOR |
 | a later minor | WS1.6 (default estimator change; the opt-in WS1.5 shipped in v0.9.0) | MINOR |
 | 1.0.0 | P8 playback verified on the LG OLED C9 (met 2026-10-13) and the WS6 `code / 1023` question answered (met 2026-10-29, WS6.6); a second device is not required (owner, 2026-10-17); sidecar schema and CLI unchanged for one minor cycle (the semantics-only sidecars v7 and v8 do not restart it: owner, 2026-11-18 and 2026-11-27); no open priority-1 defect | Owner decision |
@@ -701,7 +701,7 @@ The detailed gap table and validation method live in
 
 ### E7: completeness
 
-- **Status:** Done, no step open: every conversion checks the output's RPU count, video timing
+- **Status:** Core complete, open: E7.6. Every conversion checks the output's RPU count, video timing
   and direct-MKV frame count, and muxes once at the source's rate (E7.1–E7.4;
   [log](docs/ROADMAP_LOG.md)). Kept because `mkvdovi/src/pipeline/mod.rs` and Priorities 4 cite
   the E7 gate.
@@ -710,6 +710,10 @@ The detailed gap table and validation method live in
   muxed video on every run (full `--verify` stays opt-in), tested on both sides, with the added time
   per file measured and reported. (3) (owner, 2026-11-07) a failed check of (2) or of E7.3 fails
   the run and keeps the source, tested.
+- [E7.6][desk] A run stopped in the final mux leaves a partial output. When its temp dir is discarded
+  (another version or settings), `settle_leftover_temp_dir` drops the missing `mux.done` with it and the
+  next run skips the file as converted (`pipeline/mod.rs`, found 2026-12-19). Treat such an output as
+  unfinished. Gate: a test red on the parent; a finished output without a temp dir is still skipped.
 
 ### E8: histogram percentile reader
 

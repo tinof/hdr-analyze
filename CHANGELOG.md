@@ -7,26 +7,28 @@ This document provides a historical record of completed milestones, feature impl
 ## [Unreleased]
 
 ## [0.10.0] - 2026-12-19
-<!-- release-headline: Convert without a GPU of your own, a graded look for HDR10, and faster conversions -->
+<!-- release-headline: Convert without a GPU of your own, a graded look for HDR10, and half the temp disk space -->
 
 ### Highlights
 
 - **Convert without a GPU of your own:** one command measures your movie on a rented GPU, in your own account at the cloud service Modal, and converts it on your computer. A 57-minute 4K episode took 11 minutes to upload and measure, for $0.10. Setup, spend limit and privacy: `docs/MODAL.md`.
 - **A graded look for HDR10 and HDR10+ conversions (`--look`):** generated Dolby Vision files now carry per-shot L3 offsets and L8 trims that lift the mid-tones of dark scenes, the version the owner preferred "clearly" in a blinded comparison on an LG OLED C9. HDR10 playback manifests carry the same look for the NuvioTV player. `--look off` keeps the neutral output of earlier versions.
-- **Faster conversions with half the temp disk space:** `mkvdovi` now injects Dolby Vision metadata straight into the video stream in process, cutting conversion time by ~20–30% on 4K episodes and removing a full-size temporary video copy (`--verify` also skips the extra temp copy).
+- **Half the temp disk space and a faster final stage:** `mkvdovi` now injects Dolby Vision metadata straight into the video stream in process, cutting the time after the measuring pass by ~20–30% on 4K episodes and removing a full-size temporary video copy (`--verify` also skips the extra temp copy).
 - **Opt-in peak estimators (`--peak-estimator`):** Try the ST 2094-10 or 99.99th-percentile peak estimator on fresh analyses to reduce bright-spike inflation on grainy sources.
 - **Safer input checks and fixes:** mislabeled Profile 7 FEL, Profile 8.2 (SDR) and Profile 8.0 files are caught upfront. Histogram target nits no longer read too low, and constant-rate files with a wrong frame-rate tag are no longer muxed twice.
 
 ### Upgrade notes
 
-- **HDR10 and HDR10+ outputs change, and older measurements are measured again once:** the default `--look auto` writes L3, L8 and L2 trims, so a new conversion differs from 0.9.0's; pass `--look off` for the neutral RPU. The look needs the light levels of L1 sidecar version 9, so a default conversion re-analyzes measurements made before it; `--look l3` and `--look off` reuse them. Convert with `--look off` for `mkvdovi manifest --rpu`.
+- **HDR10 and HDR10+ outputs change, and older measurements are measured again once:** the default `--look auto` writes L3, L8 and L2 trims, so a new conversion differs from 0.9.0's; pass `--look off` for the neutral RPU. The look needs the light levels of L1 sidecar version 9, so a default conversion re-analyzes measurements made before it; `--look l3` and `--look off` reuse them. Convert with `--look off` for `mkvdovi manifest --rpu`. Each conversion with a look also writes a small record, `<output stem>.look.json`, beside the output; set `MKVDOVI_RECORD_DIR` to collect the records elsewhere.
 - **New HDR10 playback manifests carry the look:** `mkvdovi manifest` now writes each shot's trims in a new `look` key by default. A player whose manifest reader predates the key ignores it and writes L1 only, as before. Pass `--look off` for the earlier manifest; manifests already made are unchanged.
 - **Update `mkvdovi` and `hdr_analyzer_mvp` together:** the analyzer writes L1 sidecar version 9, which `mkvdovi` 0.9.0 does not read.
-- **Interrupted conversions from 0.9.0 start fresh:** the resume fingerprint includes the `mkvdovi` version, so old `mkvdovi_temp_*` directories are discarded. Measurements next to the input are kept.
+- **Finish or clean up interrupted conversions before you upgrade:** 0.10.0 discards the `mkvdovi_temp_*` directories of 0.9.0 and keeps the measurements next to the input. If such a directory is still there, first delete the unfinished `.DV.mkv` beside it. Otherwise 0.10.0 takes it for a finished conversion and skips the file.
 - **A new warning for older measurements:** measurements that 0.9.0 made and 0.10.0 reuses (`--look l3` or `off`, and HLG) now name their analyzer version in a warning. The conversion goes on.
+- **Some Dolby Vision files are now refused:** Profile 8.2 (SDR base layer), Profile 8 with compatibility ID 0, and Profile 7 FEL labelled as Profile 8. Earlier versions printed "already converted" or rebuilt them with `--mdfix`. A batch that contains one now ends with an error, and the source is kept.
+- **`hdr_analyzer_mvp --pre-denoise` accepts only `off` and `median3`:** remove `nlmeans` from scripts. It never had an effect, so results do not change.
 - **Intel Macs need a source build:** releases no longer carry a macOS Intel archive, because Homebrew stopped shipping the prebuilt FFmpeg it was built with. v0.9.0 stays available; Apple Silicon is unchanged.
-- **CPU analysis is slower:** measuring each frame's light level costs about 23% of the CPU analysis rate (36 to 29 fps on a 4K clip). CUDA analysis shows no measurable change.
-- **Re-measure `--legacy-madvr-l1` and histogram peak files:** measurements made with `--peak-source histogram99` or `histogram999` re-analyze automatically with a warning. Users of `--legacy-madvr-l1` should delete older `.bin` files and re-measure because earlier target nits read too low.
+- **CPU analysis is slower:** measuring each frame's light level costs about 20% of the CPU analysis rate (36 to 29 fps on a 4K clip). CUDA analysis shows no measurable change.
+- **Measure again if you use the `.bin` files themselves:** target nits in `.bin` files made before 0.10.0 read too low (median 12 against 168 nits on one 4K clip). Delete older files that you use in madVR or with `--legacy-madvr-l1`. The Dolby Vision L1 of a normal conversion is not affected. Measurements made with `--peak-source histogram99` or `histogram999` are re-analyzed automatically, with a warning.
 
 ### Added
 
@@ -46,7 +48,7 @@ This document provides a historical record of completed milestones, feature impl
   - `st2094-10` is refused before any temp work on HLG input, with `--analysis-quality balanced` or `fast`, and with an analyzer whose `--help` does not list it.
   - `--hdr10plus-l1 hybrid` accepts only `max`. The default HDR10+ mode uses the metadata with a notice.
   - Measurements taken with a different estimator are re-analyzed instead of reused. `mkvdovi manifest` does not accept this flag.
-- **Convert without a GPU of your own (`tools/modal_gpu/mkvdovi_modal.py`).** `uv run tools/modal_gpu/mkvdovi_modal.py movie.mkv` sends the file to a GPU in your own Modal account for the measuring pass, fetches the measurements and converts on your machine with the same `mkvdovi` options.
+- **Convert without a GPU of your own (`mkvdovi_modal.py`, attached to the release).** `uv run mkvdovi_modal.py movie.mkv` sends the file to a GPU in your own Modal account for the measuring pass, fetches the measurements and converts on your machine with the same `mkvdovi` options.
   - A file that `mkvdovi` refuses, or that already has usable measurements, is never uploaded.
   - The script deletes the upload after the measuring pass, an error or Ctrl-C. Releases carry the script as an asset.
   - A 57-minute 4K HDR10 episode took 11 minutes to upload and measure and cost $0.10. Setup, costs and limits are in the new guide, `docs/MODAL.md`.
@@ -67,7 +69,7 @@ This document provides a historical record of completed milestones, feature impl
 
 ### Fixed
 
-- **Luminance histogram bin readings now match how they are written.** `hdr_analyzer_mvp` previously read bin `b` as PQ `b / 255`, making 1000 nits read as about 305. Written histograms are byte-identical and default L1 (`--peak-source max`) is unchanged, while optimizer per-frame target nits in `.bin` files rise to realistic levels (median 12 to 168 nits on a 471-frame 4K clip) and `--peak-source histogram99`/`histogram999` peaks read up to ~3× higher and are capped at the frame maximum. Bumps L1 sidecar to version 8 (no field changes); `mkvdovi` reads versions 1–8 and warns under `--legacy-madvr-l1` if no v8+ sidecar is present.
+- **Luminance histogram bin readings now match how they are written.** `hdr_analyzer_mvp` previously read bin `b` as PQ `b / 255`, making 1000 nits read as about 305. Written histograms are byte-identical and default L1 (`--peak-source max`) is unchanged, while optimizer per-frame target nits in `.bin` files rise to realistic levels (median 12 to 168 nits on a 471-frame 4K clip) and `--peak-source histogram99`/`histogram999` peaks read up to ~3× higher and are capped at the frame maximum. Sidecars from version 8 on mark the corrected reading (this release writes version 9); `mkvdovi` warns under `--legacy-madvr-l1` if no v8 or later sidecar is present.
 - **Constant-rate files with a mismatched stream frame rate no longer mux twice.** `mkvdovi` checks the stream rate with `mkvmerge -J` (defaulting to 25 fps when unstated) before the first mux; if frames would drift more than 3 ms by the end, it uses source timestamps on the first pass and logs a message.
 - **`hdr_analyzer_mvp --pre-denoise` rejects unsupported values.** Only `off` and `median3` are accepted; unknown values such as `nlmeans` are now refused with the list of valid options instead of being silently ignored.
 - **`mkvdovi` verifies Profile 8 headers against the actual RPU.** When the container record and RPU disagree, the RPU wins with a warning naming both:
