@@ -23,15 +23,21 @@ import sys
 import tarfile
 from pathlib import Path
 
-import modal
-
 CANNOT_RUN = 2
+
+try:
+    import modal
+except Exception as error:  # a broken Modal config fails at import
+    print(f"The gate did not run: {type(error).__name__}: {error}", file=sys.stderr)
+    sys.exit(CANNOT_RUN)
+
 GATE = "scripts/cuda-parity.sh"
 # Cheapest first; Modal takes the first one it can get. Any NVIDIA GPU runs the PTX kernel.
 GPUS = ["T4", "L4", "A10"]
 CPUS = 8
 MEMORY_MIB = 16384
 TIMEOUT_SECONDS = 3600
+SOURCE_ROOT = "/src"
 # Where an untracked file would change what the gate builds or runs.
 GATE_INPUTS = ("hdr_analyzer_mvp", "dovi84_composer", "scripts", "tools/l1_diff", ".cargo")
 
@@ -85,7 +91,7 @@ app = modal.App("hdr-analyze-gpu-parity")
 @app.function(image=parity_image(host_toolchain()), gpu=GPUS, cpu=CPUS, memory=MEMORY_MIB, timeout=TIMEOUT_SECONDS)
 def run_gate(source: bytes) -> int:
     """Unpack the source tree and run the gate script on this container's GPU."""
-    root = Path("/src")
+    root = Path(SOURCE_ROOT)
     root.mkdir(exist_ok=True)
     with tarfile.open(fileobj=io.BytesIO(source), mode="r:gz") as archive:
         archive.extractall(root, filter="tar")
@@ -93,6 +99,8 @@ def run_gate(source: bytes) -> int:
     query = ["nvidia-smi", "--query-gpu=name,driver_version", "--format=csv,noheader"]
     gpu = subprocess.run(query, capture_output=True, text=True, check=True).stdout.strip()
     print(f"GPU: {gpu}", flush=True)
+    # Apart from the gate, whose own exit status would call a failed download a parity failure.
+    subprocess.run(["cargo", "fetch", "--locked"], cwd=root, check=True)
     code = subprocess.run([f"./{GATE}"], cwd=root, check=False).returncode
     print(f"{GATE} on {gpu}: exit {code}", flush=True)
     return code
@@ -133,19 +141,26 @@ def main(argv: list[str]) -> int:
         )
         return CANNOT_RUN
     root = Path(__file__).resolve().parents[2]
-    untracked = untracked_inputs(root)
-    if untracked:
-        print("WARNING: untracked, so not part of this run (git add them first):", file=sys.stderr)
-        for name in untracked:
-            print(f"  {name}", file=sys.stderr)
-    source = pack_tracked(root)
-    print(f"Sending {len(source) / 1e6:.1f} MB of tracked source to Modal ({', '.join(GPUS)}).")
+    status = None
     try:
+        untracked = untracked_inputs(root)
+        if untracked:
+            print("WARNING: untracked, so not part of this run (git add them first):", file=sys.stderr)
+            for name in untracked:
+                print(f"  {name}", file=sys.stderr)
+        source = pack_tracked(root)
+        print(f"Sending {len(source) / 1e6:.1f} MB of tracked source to Modal ({', '.join(GPUS)}).")
         with modal.enable_output(), app.run():
-            return run_gate.remote(source)
-    except Exception as error:  # every Modal, network or container error means: no verdict
+            status = run_gate.remote(source)
+    except KeyboardInterrupt:
+        pass
+    except Exception as error:  # every git, Modal, network or container error means: no verdict
         print(f"The gate did not run: {type(error).__name__}: {error}", file=sys.stderr)
         return CANNOT_RUN
+    if status is None:  # app.run() swallows Ctrl-C, so the block above can end without a verdict
+        print("The gate did not run: interrupted", file=sys.stderr)
+        return CANNOT_RUN
+    return status
 
 
 if __name__ == "__main__":

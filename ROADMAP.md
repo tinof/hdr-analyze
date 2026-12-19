@@ -338,7 +338,7 @@ and 7 about how it is judged. The evidence for each priority is in its items and
   [`docs/RPU_BUILDER.md`](docs/RPU_BUILDER.md) "Library plan".
 - [P16.1][gpu][corpus] An analysis-core lib crate: per-frame statistics on plain planes, the HLG
   decode and shot L1, without FFmpeg, CUDA or file I/O; `hdr_analyzer_mvp` calls it. Gate: `.bin`,
-  sidecars, the L1 gate, `scripts/cuda-parity.sh` and the RPU baselines byte-identical; CI checks
+  sidecars, the L1 gate, `scripts/gpu-parity.sh` and the RPU baselines byte-identical; CI checks
   the crate for `aarch64-linux-android`. Needs: P16.7.
 - [P16.2][desk] A C ABI for `dovi_rpu_builder` and its manifest reader (`capi` feature, cargo-c;
   unstable, with a versioned header).
@@ -467,7 +467,7 @@ The detailed gap table and validation method live in
   section. Advance only controls that respond; stop if neither L3 nor L8 does. Nuvio manifests and
   the per-target L8 split come after a response. See [HLG trials](docs/ROADMAP_LOG.md#hlg-trials).
 - [WS4.12][gpu] Sidecar active-area linear luminance for both HLG composers. Gate: CPU/CUDA
-  patches agree, stale caches miss, PQ unchanged, `scripts/cuda-parity.sh` passes. Needs: WS4.11.
+  patches agree, stale caches miss, PQ unchanged, `scripts/gpu-parity.sh` passes. Needs: WS4.11.
 - [WS4.20][desk] Opt-in 8.4 L3 residuals against written L1. Gate: ordered effective levels on
   synthetic fixtures from Sweetpea edge cases, unchanged off and frame parity with `--verify`. Needs: WS4.12.
 - [WS4.13][corpus][reassess] Opt-in auto with bounded L8 power and saturation. Gate: target tests
@@ -613,16 +613,16 @@ The detailed gap table and validation method live in
 ### E1: regression gates
 
 - **Status:** Core complete. CI runs the L1 regression gate, the `--features cuda` clippy and
-  synthetic accuracy; history in [the log](docs/ROADMAP_LOG.md) (2026-10-29). Open: E1.2, E1.3.
-- **Gate:** (owner, 2026-10-17) (1) the WS0 gate (step 1 merged into WS0.1). (2) A CI job runs
-  `scripts/gpu-parity.sh` on Modal for pushes to `main`/`fix-*` and PRs from branches of this
-  repository, never for fork PRs (they would run outside code with the token), and blocks on
-  failure. (3) A CI job compiles `kernels.cu` with NVRTC from the pip wheel, without a GPU, and is
+  synthetic accuracy; history in [the log](docs/ROADMAP_LOG.md) (2026-10-29). Open: E1.2–E1.4.
+- **Gate:** (owner, 2026-10-17; (2) on Modal since 2026-12-19) (1) the WS0 gate (step 1 merged
+  into WS0.1). (2) A CI job runs `scripts/gpu-parity.sh` on Modal for pushes to `main`/`fix-*` and
+  PRs from this repository's branches, never for fork PRs (outside code with the token), and blocks
+  on failure. (3) A CI job compiles `kernels.cu` with NVRTC from the pip wheel, without a GPU, and is
   red on a deliberately broken kernel.
-- **Checked 2026-12-04 @688c99a:** CI's lint job already compiles `kernels.cu` with the pinned
-  NVRTC 12.6.77 wheel and no GPU (`.github/workflows/ci.yml:73-78`, `scripts/gen-kernels-ptx.sh
-  --check`, exit 1 on a compile error); E1.3 has only the broken-kernel proof left.
-- [E1.2][owner] Decide whether CI gets the owner's Modal token as a secret. Gate: gate (2).
+- **Checked 2026-12-04 @688c99a:** CI's lint job already compiles `kernels.cu` without a GPU
+  (`scripts/gen-kernels-ptx.sh --check`); E1.3 has only the broken-kernel proof left.
+- [E1.2][owner] Decide whether CI gets the owner's Modal token as a secret. Gate: the answer, here.
+- [E1.4][desk] The CI job of gate (2). Gate: gate (2). Needs: E1.2 (yes).
 - [E1.3][desk] Spike: an NVRTC compile-only check of `kernels.cu` without a GPU. Gate: the item's
   gate (3).
 
@@ -742,7 +742,7 @@ The detailed gap table and validation method live in
   [the log](docs/ROADMAP_LOG.md). Open: E13.6-E13.10, E13.12, E13.13 and E13.18-E13.22; each
   function over 150 lines carries an `#[expect]` marker naming its step.
 - **Gate:** per move (E13.18, E13.19): fmt, clippy (also `--features cuda`), tests;
-  the L1 regression gate without `--update`; `scripts/cuda-parity.sh` for analysis paths; for
+  the L1 regression gate without `--update`; `scripts/gpu-parity.sh` for analysis paths; for
   mkvdovi, `scripts/rpu-baseline.sh compare --require-identical-l1` against the baselines captured
   at main@e6d63ed in `~/mkvdovi-work/rpu-baseline/refactor-e6d63ed/` (HDR10, HDR10+ captured with
   `-- --hdr10plus-l1 hdr10plus`, HLG, two MEL incl. an open-GOP start; `--mdfix` on MEL and Profile 8; HLG with `--hlg-composer preset`, the
@@ -758,7 +758,7 @@ The detailed gap table and validation method live in
   P12.1; they equal `0.8.0/` except `mdfix/r5`, which P12.1 changed on purpose).
 - [E13.6][gpu][corpus] Split `run_native_analysis_pipeline` (455 lines, `pipeline/analyze.rs`) by
   phase. Gate: fmt, clippy (also `--features cuda`), tests; the L1 regression gate without
-  `--update`; `scripts/cuda-parity.sh` PASS; optimizer-enabled CPU and CUDA `.bin` and sidecar
+  `--update`; `scripts/gpu-parity.sh` PASS; optimizer-enabled CPU and CUDA `.bin` and sidecar
   byte-identical to main on the step 5 run set; for mkvdovi code,
   `scripts/rpu-baseline.sh compare --require-identical-l1` (owner, 2026-10-17: the step 5
   evidence).
@@ -787,7 +787,7 @@ The detailed gap table and validation method live in
 - [E13.21][gpu] Turn on clippy's `style`, `complexity` and `perf` groups (warn) and fix what they
   report: about 30 warnings at @dc4882d (doc list indentation, empty format literals, a regex
   compiled in a loop, one function with 11 arguments). Gate: fmt, clippy (also `--features cuda`),
-  tests; the L1 gate without `--update`; `scripts/cuda-parity.sh` when analysis code changes.
+  tests; the L1 gate without `--update`; `scripts/gpu-parity.sh` when analysis code changes.
 - [E13.22][corpus][batch] Split `mkvdovi/src/pipeline/measure.rs` (828 lines, limit 800) as a pure
   move. Gate: the mkvdovi gate, plus a diff that shows only moved blocks.
 - **Simplification candidates for later PRs (not in a move):** `read_static_metadata` stores
@@ -864,8 +864,8 @@ The detailed gap table and validation method live in
   `<stem>_measurements.bin` and its `.l1.json` beside the same file (name and size) skip the
   local analysis. Study, reuse test, numbers and the break-even rule:
   [log](docs/ROADMAP_LOG.md) 2026-11-25.
-- **Scope (owner, 2026-11-25):** a script outside the shipped binaries and two flags that make
-  it safe. No Modal or Python call inside `mkvdovi` or the analyzer; no shared endpoint.
+- **Scope (owner, 2026-11-25):** a script outside the shipped binaries and the flags that
+  make it safe (a third, `--measure-only`, 2026-12-19). No Modal or Python call inside `mkvdovi` or the analyzer; no shared endpoint.
   Pulled forward 2026-12-19 (owner): the Oracle ARM host replaces the RTX 4070 box, so GPU checks
   and conversions run on Modal.
 - [E19.1][gpu] `--require-gpu` on the analyzer and, passed through, on `mkvdovi` (convert and
@@ -873,7 +873,7 @@ The detailed gap table and validation method live in
   software decode (`pipeline/analyze.rs`, `ffmpeg_io.rs`) becomes an error. Gate: tests red on
   the parent: without CUDA the run fails with the GPU error and writes no `.bin`, also under
   `--pre-denoise median3`; mkvdovi passes the flag on; without it nothing changes (the L1 gate
-  without `--update`, `scripts/cuda-parity.sh`).
+  without `--update`, `scripts/gpu-parity.sh`).
 - [E19.2][desk] `mkvdovi --require-measurements`: refuse, naming the reason, instead of analyzing
   when no measurements beside the input validate; warn when a reused sidecar's `analyzer_version`,
   without its ` (+cuda)`, is not mkvdovi's version. `mkvdovi --measure-only`: run the conversion's

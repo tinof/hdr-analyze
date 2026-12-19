@@ -6,7 +6,7 @@
 # output for kernels.cu, pinned to one NVRTC version and one option set below: another NVRTC
 # version emits different float code (13.1 contracts more operations into FMAs than 12.6), and
 # nvcc -ptx does not produce NVRTC's bytes. After any change to kernels.cu: run this script,
-# then scripts/cuda-parity.sh, and commit both files.
+# then scripts/gpu-parity.sh, and commit both files.
 #
 # Usage:
 #   scripts/gen-kernels-ptx.sh            # rewrite kernels.ptx
@@ -56,7 +56,7 @@ if [ "$check" = 1 ]; then
         echo "$PTX is current (NVRTC $NVRTC_BUILD, ${OPTIONS[*]})"
         exit 0
     fi
-    echo "::error::$PTX is stale: run scripts/gen-kernels-ptx.sh, then scripts/cuda-parity.sh, and commit both files" >&2
+    echo "::error::$PTX is stale: run scripts/gen-kernels-ptx.sh, then scripts/gpu-parity.sh, and commit both files" >&2
     diff -u "$PTX" "$tmp/kernels.ptx" | head -n 40 >&2 || true
     exit 1
 fi

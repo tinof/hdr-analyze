@@ -18,4 +18,6 @@ command -v uv >/dev/null 2>&1 || {
     echo "no NVIDIA GPU here, and uv is missing: the Modal run needs it (docs.astral.sh/uv)" >&2
     exit 2
 }
+# uv exits 1 when it cannot install the script's dependencies, which would read as a failed gate.
+uv run --no-project tools/modal_gpu/parity.py --help >/dev/null || exit 2
 exec uv run --no-project tools/modal_gpu/parity.py "$@"
