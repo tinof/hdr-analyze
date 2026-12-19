@@ -83,6 +83,8 @@ def parse(argv: list[str]) -> tuple[Path, list[str], bool]:
         raise Failure(f"no such file: {source}")
     options = [option for option in argv[1:] if option != "--measure-only"]
     for option in options:
+        if option == "--":
+            raise Failure("--: not available here; every argument after the file is an option")
         if option.split("=", 1)[0] in OWN_OPTIONS:
             raise Failure(f"{option}: not available here; this script decides where to measure")
         if option.lower().endswith(".mkv"):
@@ -119,23 +121,47 @@ def local_mkvdovi() -> tuple[str, str]:
     return path, version.group(0)
 
 
+def check(mkvdovi: str, source: Path, options: list[str], measure_only: bool):
+    """Ask mkvdovi whether a conversion could start now. It converts and analyzes nothing.
+
+    The two flags come first: after an option of the user they could be read as something else,
+    and the check would be a conversion.
+    """
+
+    def ask(path: Path) -> subprocess.CompletedProcess:
+        return subprocess.run(
+            [mkvdovi, "--measure-only", "--require-measurements", str(path), *options],
+            stdout=subprocess.PIPE,
+            stderr=subprocess.STDOUT,
+            text=True,
+            errors="replace",
+            check=False,
+        )
+
+    if not measure_only:
+        return ask(source)
+    # A converted file beside the input ends this check, as it ends a conversion. A run that only
+    # measures goes on, so it asks in a folder that has links to the input and its measurements.
+    with tempfile.TemporaryDirectory(dir=source.parent, prefix=".mkvdovi-modal-") as folder:
+        for path in (source, *result_paths(source)):
+            if path.is_file():
+                (Path(folder) / path.name).symlink_to(path)
+        return ask(Path(folder) / source.name)
+
+
 def needs_measuring(mkvdovi: str, source: Path, options: list[str], measure_only: bool) -> bool:
     """Ask the local mkvdovi, before anything is uploaded or paid for."""
-    run = subprocess.run(
-        [mkvdovi, str(source), *options, "--measure-only", "--require-measurements"],
-        stdout=subprocess.PIPE,
-        stderr=subprocess.STDOUT,
-        text=True,
-        errors="replace",
-        check=False,
-    )
-    if run.returncode == MEASUREMENTS_REQUIRED:
-        return True
-    if run.returncode != 0:
+    run = check(mkvdovi, source, options, measure_only)
+    if run.returncode not in (0, MEASUREMENTS_REQUIRED):
         print(run.stdout, file=sys.stderr)
         raise Failure("the local mkvdovi refuses this file (see above); nothing was uploaded")
-    # A converted file ends a conversion and so this check, but not a run that only measures.
-    return measure_only and "already exists" in run.stdout
+    return run.returncode == MEASUREMENTS_REQUIRED
+
+
+def result_paths(source: Path) -> tuple[Path, Path]:
+    """Where mkvdovi looks for the measurements of `source`, and their sidecar."""
+    binary = source.parent / f"{source.stem}_measurements.bin"
+    return binary, binary.with_name(binary.name + ".l1.json")
 
 
 def tool_output(*command: str) -> str:
@@ -287,8 +313,8 @@ def measure(name: str, options: list[str], upload: str = "/job/input", at: str =
         source.symlink_to(upload)
     started = time.monotonic()
     # --measure-only keeps the source, and the upload is mounted read-only.
-    command = ["mkvdovi", str(source), *options, "--measure-only"]
-    command += ["--hwaccel", "cuda", "--require-gpu"]
+    command = ["mkvdovi", "--measure-only", "--hwaccel", "cuda", "--require-gpu"]
+    command += [str(source), *options]
     code = subprocess.run(command, check=False).returncode
     stem = os.path.splitext(name)[0]
     files = {}
@@ -346,8 +372,7 @@ def measure_on_modal(source: Path, options: list[str], image: modal.Image) -> di
 
 def save_results(source: Path, result: dict) -> None:
     """Write the two files beside the input, each in one step."""
-    binary = f"{source.stem}_measurements.bin"
-    names = (binary, f"{binary}.l1.json")
+    names = [path.name for path in result_paths(source)]
     if result["code"] != 0:
         raise Failure(f"mkvdovi failed on the GPU with exit status {result['code']} (see above)")
     missing = [name for name in names if not result["files"].get(name)]
@@ -389,9 +414,14 @@ def convert(argv: list[str]) -> int:
         save_results(source, result)
     else:
         say("Nothing to measure; Modal is not used.")
-    # With --measure-only this checks that a conversion can use the files.
-    last = ["--measure-only"] if measure_only else []
-    command = [mkvdovi, str(source), *options, *last, "--require-measurements"]
+    if measure_only:
+        run = check(mkvdovi, source, options, measure_only)
+        if run.returncode != 0:
+            print(run.stdout, file=sys.stderr)
+            raise Failure("a conversion cannot use the measurements (see above)")
+        say("Done. A conversion of this file needs no measuring now.")
+        return 0
+    command = [mkvdovi, "--require-measurements", str(source), *options]
     return subprocess.run(command, check=False).returncode
 
 

@@ -33,8 +33,12 @@ case "$1" in
 --version) echo "mkvdovi 9.8.7"; exit 0;;
 esac
 printf '%s|' "$@" >> "$CALLS"; echo >> "$CALLS"
-stem="${1%.mkv}"
-if [ -n "$OUTPUT_EXISTS" ]; then echo "Output file 'x' already exists. Skipping."; exit 0; fi
+movie= measure= require=
+for a in "$@"; do case "$a" in --) break;; --measure-only) measure=1;; --require-measurements) require=1;; *.mkv) movie=$a;; esac; done
+[ -n "$require" ] || { echo "a conversion without measurements"; rm -f "$movie"; exit 0; }
+stem="${movie%.mkv}"
+if [ -e "$stem.DV.mkv" ]; then echo "Output file '$stem.DV.mkv' already exists. Skipping."; exit 0; fi
+if [ -n "$NOTHING_TO_MEASURE" ]; then exit 0; fi
 if [ -s "${stem}_measurements.bin" ] && [ -s "${stem}_measurements.bin.l1.json" ]; then exit 0; fi
 echo "reason from mkvdovi"
 exit "${CHECK_STATUS-66}"
@@ -195,8 +199,8 @@ class ModalConversion(unittest.TestCase):
         self.assertEqual(
             self.local_calls(),
             [
-                [str(self.movie), *options, "--measure-only", "--require-measurements"],
-                [str(self.movie), *options, "--require-measurements"],
+                ["--measure-only", "--require-measurements", str(self.movie), *options],
+                ["--require-measurements", str(self.movie), *options],
             ],
         )
         self.assertEqual(self.names(), [MOVIE, BIN, SIDECAR])
@@ -206,9 +210,9 @@ class ModalConversion(unittest.TestCase):
 
     def test_measure_only_stops_after_checking_the_files(self):
         self.assertEqual(self.run_script("--measure-only"), 0)
-        last = [str(self.movie), "--measure-only", "--require-measurements"]
-        self.assertEqual(self.local_calls()[-1], last)
-        self.assertNotIn([str(self.movie), "--require-measurements"], self.local_calls())
+        self.assertEqual(self.names(), [MOVIE, BIN, SIDECAR])
+        for call in self.local_calls():
+            self.assertEqual(call[:2], ["--measure-only", "--require-measurements"])
 
     def test_usable_measurements_or_a_refused_file_never_reach_modal(self):
         (self.media / BIN).write_bytes(b"old")
@@ -238,7 +242,7 @@ class ModalConversion(unittest.TestCase):
                 self.assertEqual(self.run_script(), 1)
                 self.assertIn(reason, self.err.getvalue())
                 self.assertEqual(self.names(), [MOVIE])
-                self.assertNotIn([str(self.movie), "--require-measurements"], self.local_calls())
+                self.assertNotIn(["--require-measurements", str(self.movie)], self.local_calls())
                 self.assert_nothing_left()
 
     def test_ctrl_c_deletes_the_upload(self):
@@ -282,12 +286,33 @@ class ModalConversion(unittest.TestCase):
                     self.assertEqual(self.run_script(), int(refused), self.err.getvalue())
                 self.assertEqual("upload" in self.modal.events, not refused)
 
-    def test_measure_only_measures_although_a_converted_file_exists(self):
-        with mock.patch.dict(os.environ, {"OUTPUT_EXISTS": "1"}):
-            self.assertEqual(self.run_script(), 0)
-            self.assertEqual(self.modal.events, [])
+    def test_a_converted_file_ends_a_conversion_but_not_a_measuring_run(self):
+        converted = self.media / (self.movie.stem + ".DV.mkv")
+        converted.write_bytes(b"converted")
+        everything = sorted([MOVIE, converted.name, BIN, SIDECAR])
+        self.assertEqual(self.run_script(), 0)
+        self.assertEqual(self.modal.events, [])
+        self.assertEqual(self.run_script("--measure-only"), 0)
+        self.assertEqual(self.names(), everything)
+        # Measured already, so nothing is uploaded a second time.
+        self.modal.events.clear()
+        self.assertEqual(self.run_script("--measure-only"), 0)
+        self.assertEqual(self.modal.events, [])
+        self.assertEqual(self.names(), everything)
+
+    def test_an_input_without_anything_to_measure_is_not_uploaded(self):
+        (self.media / (self.movie.stem + ".DV.mkv")).write_bytes(b"converted")
+        with mock.patch.dict(os.environ, {"NOTHING_TO_MEASURE": "1"}):
             self.assertEqual(self.run_script("--measure-only"), 0)
-        self.assertEqual(self.names(), [MOVIE, BIN, SIDECAR])
+        self.assertEqual(self.modal.events, [])
+
+    def test_a_separator_cannot_turn_the_check_into_a_conversion(self):
+        self.assertEqual(self.run_script("--measure-only", "--"), 2)
+        self.assertEqual(self.local_calls(), [])
+        # The order holds it too: no option of the user comes before the flags.
+        for measure_only in (False, True):
+            self.script.check(str(self.root / "bin" / "mkvdovi"), self.movie, ["--"], measure_only)
+        self.assertTrue(self.movie.exists())
 
     def test_a_stop_signal_cleans_up_as_ctrl_c_does(self):
         number = signal.SIGTERM
@@ -351,7 +376,7 @@ class ModalConversion(unittest.TestCase):
         def run(command, **kwargs):
             commands.append(command)
             if command[0] == "mkvdovi":
-                source = Path(command[1])
+                source = Path(next(part for part in command if part.endswith(".mkv")))
                 self.assertEqual(source.read_bytes(), b"the upload")
                 (source.parent / BIN).write_bytes(b"bin")
                 (source.parent / SIDECAR).write_bytes(b"sidecar")
@@ -364,7 +389,7 @@ class ModalConversion(unittest.TestCase):
         with mock.patch("subprocess.run", run):
             result = self.script.measure(MOVIE, options, str(upload), str(work))
         command = commands[-1]
-        self.assertEqual(command[:2], ["mkvdovi", str(work / MOVIE)])
+        self.assertIn(str(work / MOVIE), command)
         self.assertEqual(len(command), len(set(command)), command)
         for flag in ("--measure-only", "--require-gpu", *options):
             self.assertIn(flag, command)
