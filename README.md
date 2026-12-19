@@ -253,4 +253,4 @@ quietvoid wrote [`dovi_tool`](https://github.com/quietvoid/dovi_tool), [`hdr10pl
 
 ## License and notice
 
-MIT. HDR-Analyze is an independent project, not affiliated with or endorsed by Dolby Laboratories; Dolby Vision is a Dolby trademark ([provenance](docs/PROVENANCE.md)). Current version: 0.10.0.
+MIT. HDR-Analyze is an independent project, not affiliated with or endorsed by Dolby Laboratories; Dolby Vision is a Dolby trademark ([provenance](docs/PROVENANCE.md)). Current version: 0.10.1.

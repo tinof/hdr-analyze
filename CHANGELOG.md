@@ -6,9 +6,24 @@ This document provides a historical record of completed milestones, feature impl
 
 ## [Unreleased]
 
+## [0.10.1] - 2026-12-20
+<!-- release-headline: Linux downloads that no longer need FFmpeg 6, and a safer installer -->
+
+### Highlights
+
+- **The Linux downloads work without FFmpeg 6:** measuring a movie with v0.10.0 and earlier failed on Ubuntu 26.04 and every other distribution with a different FFmpeg version. The downloads now bring the FFmpeg libraries they need and run on distributions with glibc 2.35 or newer, such as Ubuntu 22.04 and Debian 12. The downloads do not run on Alpine and other musl systems.
+- **A safer installer:** `install.sh` warns when the analyzer cannot start on your system, keeps the installed version working when an update fails, and no longer overwrites a source build through a symbolic link.
+- **Same output:** conversions are byte-identical to v0.10.0's, checked on one HDR10 and one HLG clip. The Windows and macOS programs change only in their version number.
+
+### Upgrade notes
+
+- **Linux, installed by hand:** copy the new `lib/` folder along with `bin/`. `install.sh` does it for you.
+- **If you convert with a rented GPU:** download `mkvdovi_modal.py` again. The script from v0.10.0 stops before the upload with this version.
+- **Finish or clean up interrupted conversions before you upgrade:** 0.10.1 discards the `mkvdovi_temp_*` directories of 0.10.0. If such a directory is still there, first delete the unfinished `.DV.mkv` beside it, or 0.10.1 takes it for a finished conversion and skips the file.
+
 ### Fixed
 
-- **The Linux downloads now measure movies on every current distribution, not only where FFmpeg 6 is installed.** In earlier releases `hdr_analyzer_mvp` stopped on Ubuntu 26.04 and others with `libavutil.so.58: cannot open shared object file`. The Linux archives now bring the analyzer's FFmpeg libraries in `lib/hdr-analyze`, as the Windows zip does, and need only glibc 2.35 or newer. The download grows from 3 MB to about 55 MB.
+- **The Linux downloads now measure movies whatever FFmpeg version is installed.** In earlier releases `hdr_analyzer_mvp` stopped on Ubuntu 26.04 and others with `libavutil.so.58: cannot open shared object file`. The Linux archives now bring the analyzer's FFmpeg libraries in `lib/hdr-analyze`, as the Windows zip does, and need only glibc 2.35 or newer. The download grows from 3 MB to about 55 MB.
 - **`install.sh` says so when the analyzer cannot start.** It now tries `hdr_analyzer_mvp` after installing and prints the reason and the way out, instead of leaving it to the first conversion.
 - **`install.sh` no longer overwrites a source build through a symbolic link.** A link with the name of a program in the install directory is now replaced by the downloaded program.
 
