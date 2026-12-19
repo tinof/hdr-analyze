@@ -61,7 +61,7 @@ else
     bad "CI on ${head:0:7}: $ci (wait for a green run on main)"
 fi
 
-# The release gate (integration tests with their tools, all five builds) runs only in
+# The release gate (integration tests with their tools, all four builds) runs only in
 # release.yml. A dry run on this commit proves it before the tag makes it public.
 dry=$(gh run list --workflow release.yml --commit "$head" --json status,conclusion,event \
     --jq '[.[] | select(.status == "completed" and .event != "push")][0].conclusion // "none"' 2>/dev/null || echo "unknown")

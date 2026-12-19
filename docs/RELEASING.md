@@ -145,7 +145,7 @@ steps 4 to 6 for `vX.Y.Z`: the final-version commit needs its own dry run. A fix
 A pull request that changes the release workflow, its scripts, `.cargo/config.toml` or
 `rust-toolchain.toml` runs everything except publishing, for the version in the manifests (a dry
 run). So does a manual run (`workflow_dispatch`). `Cargo.lock` and the manifests are left out on
-purpose, so a dependency bump does not start five release builds; the pre-flight requires a dry
+purpose, so a dependency bump does not start four release builds; the pre-flight requires a dry
 run on the commit to be tagged instead.
 
 ## When something goes wrong

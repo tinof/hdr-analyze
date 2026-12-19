@@ -38,6 +38,11 @@ detect_platform() {
         *)            error "Unsupported architecture: $arch" ;;
     esac
 
+    # A shell under Rosetta calls an Apple Silicon Mac x86_64.
+    if [[ "$os" == "apple-darwin" && "$(sysctl -n sysctl.proc_translated 2>/dev/null || true)" == 1 ]]; then
+        arch="aarch64"
+    fi
+
     target="${arch}-${os}"
     if [[ "$target" == "x86_64-apple-darwin" ]]; then
         error "Releases after v0.9.0 have no Intel Mac build. Build from source, or download v0.9.0: https://github.com/${REPO}/blob/main/docs/INSTALLATION.md"
