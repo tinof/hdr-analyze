@@ -80,7 +80,8 @@ under "Waiting for the owner", which is the list `/ship:roadmap-next` reads.
 ### Release plan (2026-11-04)
 
 Which steps ship in which release. Rules for the bump and the timing: [`docs/RELEASING.md`](docs/RELEASING.md).
-`/ship:roadmap-next` keeps this table current. Latest release: v0.10.0 (2026-12-19; E8.1, E9.1, E7.4, P6.3,
+`/ship:roadmap-next` keeps this table current. Latest release: v0.10.1 (2026-12-20; Linux
+archives with their FFmpeg libraries); v0.10.0 (2026-12-19; E8.1, E9.1, E7.4, P6.3,
 E12.3, E20.1, WS1.7, WS4.2, WS4.3, E19.1–E19.4); v0.9.0 (2026-11-26) shipped P15, E15.1, E15.2 and E12.2.
 
 **Next release point:** a batched patch when fixes have collected (rule 2), or a minor when a step

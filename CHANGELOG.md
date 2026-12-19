@@ -6,6 +6,21 @@ This document provides a historical record of completed milestones, feature impl
 
 ## [Unreleased]
 
+## [0.10.1] - 2026-12-20
+<!-- release-headline: Linux downloads that run on every current distribution, and a safer installer -->
+
+### Highlights
+
+- **The Linux downloads work without FFmpeg 6:** measuring a movie with v0.10.0 and earlier failed on Ubuntu 26.04 and every other distribution with a different FFmpeg version. The downloads now bring the libraries they need and run on Ubuntu 22.04, Debian 12 and newer.
+- **A safer installer:** `install.sh` warns when the analyzer cannot start on your system, keeps the installed version working when an update fails, and no longer overwrites a source build through a symbolic link.
+- **Same output:** conversions are byte-identical to v0.10.0's, checked on one HDR10 and one HLG clip. On Windows and macOS only the version number changes.
+
+### Upgrade notes
+
+- **Linux, installed by hand:** copy the new `lib/` folder along with `bin/`. `install.sh` does it for you.
+- **If you convert with a rented GPU:** download `mkvdovi_modal.py` again. The script from v0.10.0 stops before the upload with this version.
+- **Finish or clean up interrupted conversions before you upgrade:** 0.10.1 discards the `mkvdovi_temp_*` directories of 0.10.0. If such a directory is still there, first delete the unfinished `.DV.mkv` beside it, or 0.10.1 takes it for a finished conversion and skips the file.
+
 ### Fixed
 
 - **The Linux downloads now measure movies on every current distribution, not only where FFmpeg 6 is installed.** In earlier releases `hdr_analyzer_mvp` stopped on Ubuntu 26.04 and others with `libavutil.so.58: cannot open shared object file`. The Linux archives now bring the analyzer's FFmpeg libraries in `lib/hdr-analyze`, as the Windows zip does, and need only glibc 2.35 or newer. The download grows from 3 MB to about 55 MB.
