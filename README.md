@@ -83,13 +83,13 @@ To build from source, run `cargo build --release --workspace`. For NVIDIA GPU su
 
 Most of a conversion is spent measuring the brightness of every frame. The script `mkvdovi_modal.py` does that part on a rented NVIDIA GPU at [Modal](https://modal.com), a cloud service billed by the second. It uploads the movie to your own Modal account, fetches two small result files and deletes the upload. The conversion then runs on your computer.
 
-**This needs a `mkvdovi` newer than the latest release, 0.9.0.** Until 0.10.0 is released, use a source checkout: install the [build requirements](docs/INSTALLATION.md#build-from-source), [uv](https://docs.astral.sh/uv/) and the tools listed above. From 0.10.0 on, the script is also a download on the [releases page](https://github.com/tinof/hdr-analyze/releases).
+This needs version 0.10.0 or newer, the tools listed above and [uv](https://docs.astral.sh/uv/).
 
-[Sign up at Modal](https://modal.com/signup), then set up once in the checkout:
+[Sign up at Modal](https://modal.com/signup), then set up once:
 
 ```bash
-# Build mkvdovi, then put target/release on your PATH
-cargo build --release --workspace
+# Download the script from the latest release
+curl -fsSLO https://github.com/tinof/hdr-analyze/releases/latest/download/mkvdovi_modal.py
 
 # Connect this computer to your Modal account (opens the browser)
 uvx modal token new
@@ -98,7 +98,7 @@ uvx modal token new
 Convert a movie, with `mkvdovi` options after the file name:
 
 ```bash
-uv run tools/modal_gpu/mkvdovi_modal.py movie.mkv --keep-source
+uv run mkvdovi_modal.py movie.mkv --keep-source
 ```
 
 Without `--keep-source`, a successful conversion deletes the source file here too.
@@ -253,4 +253,4 @@ quietvoid wrote [`dovi_tool`](https://github.com/quietvoid/dovi_tool), [`hdr10pl
 
 ## License and notice
 
-MIT. HDR-Analyze is an independent project, not affiliated with or endorsed by Dolby Laboratories; Dolby Vision is a Dolby trademark ([provenance](docs/PROVENANCE.md)). Current version: 0.9.0.
+MIT. HDR-Analyze is an independent project, not affiliated with or endorsed by Dolby Laboratories; Dolby Vision is a Dolby trademark ([provenance](docs/PROVENANCE.md)). Current version: 0.10.0.

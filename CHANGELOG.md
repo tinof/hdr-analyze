@@ -5,21 +5,25 @@ This document provides a historical record of completed milestones, feature impl
 ---
 
 ## [Unreleased]
-<!-- release-headline: A graded look for HDR10 conversions, faster in-process RPU injection, and opt-in peak estimators -->
+
+## [0.10.0] - 2026-12-19
+<!-- release-headline: Convert without a GPU of your own, a graded look for HDR10, and faster conversions -->
 
 ### Highlights
 
+- **Convert without a GPU of your own:** one command measures your movie on a rented GPU, in your own account at the cloud service Modal, and converts it on your computer. A 57-minute 4K episode took 11 minutes to upload and measure, for $0.10. Setup, spend limit and privacy: `docs/MODAL.md`.
 - **A graded look for HDR10 and HDR10+ conversions (`--look`):** generated Dolby Vision files now carry per-shot L3 offsets and L8 trims that lift the mid-tones of dark scenes, the version the owner preferred "clearly" in a blinded comparison on an LG OLED C9. HDR10 playback manifests carry the same look for the NuvioTV player. `--look off` keeps the neutral output of earlier versions.
 - **Faster conversions with half the temp disk space:** `mkvdovi` now injects Dolby Vision metadata straight into the video stream in process, cutting conversion time by ~20–30% on 4K episodes and removing a full-size temporary video copy (`--verify` also skips the extra temp copy).
 - **Opt-in peak estimators (`--peak-estimator`):** Try the ST 2094-10 or 99.99th-percentile peak estimator on fresh analyses to reduce bright-spike inflation on grainy sources.
-- **Safer Dolby Vision input checks:** `mkvdovi` now cross-checks Profile 8 headers against the actual RPU so mislabeled FEL, Profile 8.2 (SDR), and Profile 8.0 files are caught upfront.
-- **Fixes for luminance histograms, frame rates, and CUDA hue parity:** Fixes low histogram target nits, avoids double-muxing constant-rate files with mismatched VUI rates, and aligns GPU and CPU hue histograms.
+- **Safer input checks and fixes:** mislabeled Profile 7 FEL, Profile 8.2 (SDR) and Profile 8.0 files are caught upfront. Histogram target nits no longer read too low, and constant-rate files with a wrong frame-rate tag are no longer muxed twice.
 
 ### Upgrade notes
 
 - **HDR10 and HDR10+ outputs change, and older measurements are measured again once:** the default `--look auto` writes L3, L8 and L2 trims, so a new conversion differs from 0.9.0's; pass `--look off` for the neutral RPU. The look needs the light levels of L1 sidecar version 9, so a default conversion re-analyzes measurements made before it; `--look l3` and `--look off` reuse them. Convert with `--look off` for `mkvdovi manifest --rpu`.
 - **New HDR10 playback manifests carry the look:** `mkvdovi manifest` now writes each shot's trims in a new `look` key by default. A player whose manifest reader predates the key ignores it and writes L1 only, as before. Pass `--look off` for the earlier manifest; manifests already made are unchanged.
 - **Update `mkvdovi` and `hdr_analyzer_mvp` together:** the analyzer writes L1 sidecar version 9, which `mkvdovi` 0.9.0 does not read.
+- **Interrupted conversions from 0.9.0 start fresh:** the resume fingerprint includes the `mkvdovi` version, so old `mkvdovi_temp_*` directories are discarded. Measurements next to the input are kept.
+- **A new warning for older measurements:** measurements that 0.9.0 made and 0.10.0 reuses (`--look l3` or `off`, and HLG) now name their analyzer version in a warning. The conversion goes on.
 - **Intel Macs need a source build:** releases no longer carry a macOS Intel archive, because Homebrew stopped shipping the prebuilt FFmpeg it was built with. v0.9.0 stays available; Apple Silicon is unchanged.
 - **CPU analysis is slower:** measuring each frame's light level costs about 23% of the CPU analysis rate (36 to 29 fps on a 4K clip). CUDA analysis shows no measurable change.
 - **Re-measure `--legacy-madvr-l1` and histogram peak files:** measurements made with `--peak-source histogram99` or `histogram999` re-analyze automatically with a warning. Users of `--legacy-madvr-l1` should delete older `.bin` files and re-measure because earlier target nits read too low.
