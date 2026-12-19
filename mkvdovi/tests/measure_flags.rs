@@ -173,8 +173,9 @@ fn require_measurements_does_not_depend_on_the_local_analyzer() {
     let old_dir = dir.path().join("old");
     let old = mkvdovi_with_stand_in_analyzer(&old_dir, "Usage: hdr_analyzer_mvp");
     let source = pq_source(dir.path(), &[]);
+    let estimator = ["--peak-estimator", "st2094-10"];
     let whole = copy_into(dir.path(), "whole", &source);
-    let (status, log) = mkvdovi(&whole, &[]);
+    let (status, log) = mkvdovi(&whole, &estimator);
     assert_eq!(status, Some(0), "{log}");
 
     let work = copy_into(dir.path(), "work", &source);
@@ -191,6 +192,7 @@ fn require_measurements_does_not_depend_on_the_local_analyzer() {
             "none",
             "--require-measurements",
         ])
+        .args(estimator)
         .output()
         .unwrap();
     let log = log_of(&output);
