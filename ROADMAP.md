@@ -103,7 +103,7 @@ improvements with measured evidence; then research. Items 1 to 5 are about what 
 and 7 about how it is judged. The evidence for each priority is in its items and in
 [`docs/ROADMAP_LOG.md`](docs/ROADMAP_LOG.md#priority-table).
 
-**Focus (set 2026-12-19):** E19.3, E19.4, E19.7, WS4.11, WS4.10; move GPU work to Modal, then which 8.4 trims reach the C9, and failed look requests. Keep the v0.10.0 release decision.
+**Focus (set 2026-12-19):** E19.7, WS4.11, WS4.10; move GPU work to Modal, then which 8.4 trims reach the C9, and failed look requests. Keep the v0.10.0 release decision.
 
 1. **HLG → Profile 8.4 composer and grading** (P8, WS6.9, WS4.11, WS4.12, WS4.20, WS4.13, WS4.21, WS4.14, WS4.22, WS4.23). `--hlg-composer bt2100` is the default (owner);
    `preset` is the fallback.
@@ -861,21 +861,13 @@ The detailed gap table and validation method live in
 
 ### E19: remote GPU measurement (Modal)
 
-- **Status:** Partial. The parity gate runs on Modal (E19.6) and the flags shipped (E19.1, E19.2;
-  [log](docs/ROADMAP_LOG.md) 2026-12-19). Open: the conversion script, its docs, the corpus.
+- **Status:** Partial. The parity gate (E19.6) and one-command conversions (E19.1–E19.4) run on
+  Modal ([log](docs/ROADMAP_LOG.md) 2026-12-19). Open: the user docs, the corpus.
 - **Scope (owner, 2026-11-25):** a script outside the shipped binaries and the flags that make it
   safe (a third, `--measure-only`, 2026-12-19). No Modal or Python call inside `mkvdovi` or the
   analyzer; no shared endpoint.
   Pulled forward 2026-12-19 (owner): the Oracle ARM host replaces the RTX 4070 box, so GPU checks
   and conversions run on Modal.
-- [E19.3][desk] `tools/modal_gpu/mkvdovi_modal.py` (the user's own Modal account): upload the file
-  to a Volume, run `mkvdovi --measure-only --hwaccel cuda --require-gpu` there, fetch the two files
-  beside the input, check them, delete the upload, then convert locally with
-  `--require-measurements`. Gate: `tool:modal_gpu` runs the check and cleanup logic against a
-  stand-in Modal package. Needs: E19.1, E19.2.
-- [E19.4][owner] One paid T4 run (about $0.10, the owner's account) on an HLG file. Gate:
-  `mkvdovi --require-measurements` converts without analysis and its RPU equals a local CPU
-  run's; upload, T4 and total times in the log. Needs: E19.3.
 - [E19.5][owner] Decide the `rtx-vsr-modal` HDR10-to-DV handoff (`--peak-estimator percentile`,
   `--look auto`, `--require-gpu`): run inside `rtx-vsr-modal`'s Modal GPU worker or locally after
   download; document in `docs/INSTALLATION.md` once settled. Gate: decision recorded here and in

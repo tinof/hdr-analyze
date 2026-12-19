@@ -25,6 +25,8 @@ runs:
         # matches this version's `inject-rpu` byte for byte: on a bump, check its `hevc_parser`
         # pin (`=0.6.12` in mkvdovi/Cargo.toml) against the new dovi_tool's and regenerate
         # mkvdovi/tests/fixtures/inject/ with its make_fixtures.sh.
+        # tools/modal_gpu/mkvdovi_modal.py (TOOLS) pins both tools for its GPU image; CI's lint job
+        # fails when it differs.
         DOVI_TOOL_VERSION: 2.3.4
         DOVI_TOOL_SHA256: 1844258e13c26607b32224bf1fa82b595d3b35949f5467405fda560daad32b3f
         # hdr10plus_tool for the HDR10+ integration test (mkvdovi/tests/hdr10plus_hybrid.rs);

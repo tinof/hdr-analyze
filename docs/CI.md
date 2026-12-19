@@ -7,7 +7,7 @@ how an edit is made; the release workflow is in [RELEASING.md](RELEASING.md).
 
 - **Triggers:** pushes to `main` and `fix-*`, and PRs to `main`. Other branches (for example
   `perf/*`) get CI only through a PR.
-- **Job order:** `changes` → lint (the kernel PTX check, then fmt + clippy, including clippy with
+- **Job order:** `changes` → lint (the kernel PTX check, the Modal scripts' unit tests, then fmt + clippy, including clippy with
   the analyzer's `cuda` feature) → test, `l1-regression`, `rpu-builder` and the cross-platform release build
   (Ubuntu/macOS/Windows) side by side. The build does not wait for test.
 - **`changes`** (`scripts/ci/ci-changes.sh`, tested by `scripts/ci/tests/ci-changes-test.sh` in the
