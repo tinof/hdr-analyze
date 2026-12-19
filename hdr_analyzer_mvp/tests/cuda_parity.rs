@@ -483,23 +483,28 @@ fn check_frame_stats(label: &str, cpu: &Run, gpu: &Run, frame_count: usize, extr
 }
 
 /// `--require-gpu` refuses a stream that FFmpeg opens for NVDEC and then decodes in software, in
-/// the measuring pass and in the AU table pass. HEVC 4:2:2 is such a stream on every NVIDIA GPU
-/// before the Blackwell generation, so on a newer one this check fails and needs another stream.
+/// the measuring pass and in the AU table pass. The clip is 64x64, below NVDEC's smallest HEVC
+/// picture (144x144), so it needs no chroma format or profile that a newer GPU may learn to decode.
 fn assert_software_decode_is_refused() {
     let dir = tempfile::tempdir().expect("tempdir");
-    let clip = dir.path().join("422.mkv");
+    let clip = dir.path().join("tiny.mkv");
     let encoded = Command::new("ffmpeg")
         .args(["-hide_banner", "-loglevel", "error", "-f", "lavfi"])
-        .args(["-i", "testsrc2=s=640x360:r=24", "-frames:v", "8"])
+        .args(["-i", "testsrc2=s=64x64:r=24", "-frames:v", "8"])
         .args(["-c:v", "libx265", "-preset", "ultrafast"])
-        .args(["-x265-params", "log-level=error", "-pix_fmt", "yuv422p10le"])
+        .args([
+            "-x265-params",
+            "log-level=error:ctu=16",
+            "-pix_fmt",
+            "yuv420p10le",
+        ])
         .args(["-color_trc", "smpte2084"])
         .arg(&clip)
         .status()
         .expect("run ffmpeg");
-    assert!(encoded.success(), "ffmpeg wrote no 4:2:2 clip");
+    assert!(encoded.success(), "ffmpeg wrote no 64x64 clip");
     for pass in [&[][..], &["--au-table-only"]] {
-        let bin = dir.path().join("422.bin");
+        let bin = dir.path().join("tiny.bin");
         let output = Command::new(env!("CARGO_BIN_EXE_hdr_analyzer_mvp"))
             .arg(&clip)
             .arg("-o")

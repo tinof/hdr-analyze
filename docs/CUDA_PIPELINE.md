@@ -259,10 +259,9 @@ composer). For each clip and composer, with crop detection and with `--no-crop`,
   `dovi84-v3` (preset) or `dovi84-bt2100-v1-spec420` (bt2100).
 
 The CUDA run also passes `--require-gpu`, which must accept a run that stays on the GPU. Before the
-clips, the test encodes an 8-frame HEVC 4:2:2 stream and requires `--require-gpu` to refuse it.
-It checks both the measuring pass and `--au-table-only`, and neither may leave a file behind.
-NVIDIA GPUs before the Blackwell generation cannot decode 4:2:2. On a newer GPU this check fails
-and needs another stream.
+clips, the test encodes an 8-frame 64x64 HEVC stream and requires `--require-gpu` to refuse it: NVDEC
+decodes no HEVC picture below 144x144, so FFmpeg falls back to software. It checks both the
+measuring pass and `--au-table-only`, and neither may leave a file behind.
 
 The PQ clip is also analyzed with `--hlg-composer bt2100`, and its `.bin` must be byte-identical to
 the default PQ run: the option must not touch PQ input.
