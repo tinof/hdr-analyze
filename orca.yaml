@@ -1,0 +1,9 @@
+# Orca (the editor) reads this file when it creates a new git worktree of this repository.
+# It downloads the locked crates (and the toolchain of rust-toolchain.toml) before an agent starts,
+# so a network or lockfile problem shows up here and not in the middle of a build. Cargo still
+# compiles everything once per worktree: target/ is not shared.
+scripts:
+  setup: |
+    cargo fetch --locked
+# An agent started together with the worktree waits until the download has finished.
+setupAgentStartupPolicy: wait-for-setup
