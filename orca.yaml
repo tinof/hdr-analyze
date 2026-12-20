@@ -3,8 +3,10 @@
 # each worktree still compiles its own target/.
 # Only a worktree that starts from a commit on the default branch installs by itself. Installing
 # can run code of the checked-out branch, so a pull request needs to be read first.
+# On native Windows this needs Git Bash as Orca's terminal shell; cmd.exe cannot run it.
 scripts:
   setup: |
+    #!/usr/bin/env bash
     if ! git merge-base --is-ancestor HEAD origin/main; then
       echo "Nothing installed: this branch is not on main yet. Read its diff, then run: cargo fetch --locked"
       exit 0
