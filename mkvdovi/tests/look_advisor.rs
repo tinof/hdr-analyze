@@ -659,16 +659,26 @@ fn a_failed_call_or_answer_writes_no_look_file() {
             "the answer's reason for target_100.saturation is over 200 characters",
         ),
     ];
-    for (text, status, expected) in cases {
+    for (index, (text, status, expected)) in cases.into_iter().enumerate() {
         reply(dir, &text, status);
-        let output = advise(dir, &path, &[SOURCE, "--out", LOOK]);
+        let output = advise(dir, &path, &[SOURCE, "--out", LOOK, "--retry-wait", "0"]);
         let log = stderr_of(&output);
         assert_eq!(status_of(&output), 1, "{expected}: {log}");
         assert!(
             log.contains(&format!("No look file written: {expected}")),
             "{log}"
         );
-        assert!(log.contains("mkvdovi falls back to --look auto."), "{log}");
+        assert!(
+            log.contains("Run the advisor again, or convert with --look auto."),
+            "{log}"
+        );
+        // Two more calls after a claude error, one after a refused answer, none without budget.
+        let made = match index {
+            0..=3 => 3,
+            4 => 1,
+            _ => 2,
+        };
+        assert_eq!(calls(dir), made, "{expected}: {log}");
         assert_nothing_written(dir, expected);
     }
     // The other side: a reason of 200 characters is taken.
@@ -682,8 +692,11 @@ fn a_failed_call_or_answer_writes_no_look_file() {
     // A claude that does not answer in time is stopped.
     std::fs::write(dir.join("hang"), "").unwrap();
     let started = Instant::now();
-    let output = advise(dir, &path, &[SOURCE, "--out", LOOK, "--timeout", "1"]);
+    reply(dir, "", 0);
+    let quick = ["--timeout", "1", "--retry-wait", "0"];
+    let output = advise(dir, &path, &[&[SOURCE, "--out", LOOK][..], &quick].concat());
     assert_eq!(status_of(&output), 1, "{}", log_of(&output));
+    assert_eq!(calls(dir), 3);
     assert!(stderr_of(&output).contains("claude did not answer within 1 s"));
     assert!(started.elapsed() < Duration::from_secs(30));
     assert_nothing_written(dir, "timeout");
@@ -763,55 +776,176 @@ fn the_look_is_each_control_s_median_of_three_answers() {
     assert_eq!(note["reasons"], answers[2]["reasons"]);
 }
 
+/// ROADMAP WS4.10: the run's two retries after a claude error and its one after a refused answer
+/// count over all three answers; past them no file is written, and the message counts every call.
 #[test]
-fn a_failed_second_call_or_a_refused_third_answer_writes_no_look_file() {
+fn a_run_past_its_retries_writes_no_look_file() {
     require_tools!();
     let temp = tempfile::tempdir().unwrap();
     let dir = temp.path();
     let path = one_shot_title(dir);
-    let good = envelope(&answer()).to_string();
-    let outside = envelope(&answer_with("/target_100/gamma/dark", json!(0.41))).to_string();
+    let good = (envelope(&answer()).to_string(), 0);
+    let outside = answer_with("/target_100/gamma/dark", json!(0.41));
+    let outside = (envelope(&outside).to_string(), 0);
     let mut budget = envelope(&answer());
     budget["subtype"] = json!("error_max_budget_usd");
+    let budget = (budget.to_string(), 0);
+    let prose = ("hello".to_owned(), 0);
+    let boom = ("boom".to_owned(), 1);
+    let refused = "the answer's target_100.gamma.dark = 0.41 is outside -0.15 to 0.4";
     let cases = [
-        // A run that ran out of budget is billed: its cost counts.
+        // A run that ran out of budget is billed: its cost counts, and it is not repeated.
         (
-            vec![(good.clone(), 0), (budget.to_string(), 0)],
-            2,
+            vec![&good, &budget],
             "claude's run ended as error_max_budget_usd (answer 2 of 3; spent USD 0.5000 on 2 \
-             calls)",
+             calls)"
+                .to_owned(),
         ),
         // A reply that is not JSON has no cost to read.
         (
-            vec![(good.clone(), 0), ("hello".to_owned(), 0)],
-            2,
+            vec![&good, &boom, &boom, &prose],
             "claude's output is not JSON (Expecting value: line 1 column 1 (char 0)) (answer 2 \
-             of 3; spent USD 0.2500 on 2 calls, 1 of unknown cost)",
+             of 3; spent USD 0.2500 on 4 calls, 3 of unknown cost)"
+                .to_owned(),
         ),
         (
-            vec![(good.clone(), 0), ("boom".to_owned(), 1)],
-            2,
-            "claude exited with status 1: boom (answer 2 of 3; spent USD 0.2500 on 2 calls, 1 of \
-             unknown cost)",
+            vec![&prose, &good, &boom, &good, &boom],
+            "claude exited with status 1: boom (answer 3 of 3; spent USD 0.5000 on 5 calls, 3 of \
+             unknown cost)"
+                .to_owned(),
         ),
         (
-            vec![(good.clone(), 0), (good.clone(), 0), (outside, 0)],
-            3,
-            "the answer's target_100.gamma.dark = 0.41 is outside -0.15 to 0.4 (answer 3 of 3; \
-             spent USD 0.7500 on 3 calls)",
+            vec![&good, &good, &outside, &outside],
+            format!("{refused} (answer 3 of 3; spent USD 1.0000 on 4 calls)"),
+        ),
+        (
+            vec![&outside, &good, &outside],
+            format!("{refused} (answer 2 of 3; spent USD 0.7500 on 3 calls)"),
         ),
     ];
-    for (each, made, expected) in cases {
+    for (each, expected) in cases {
+        let each: Vec<(String, i32)> = each.into_iter().cloned().collect();
         replies(dir, &each);
-        let output = advise(dir, &path, &[SOURCE, "--out", LOOK]);
+        let output = advise(dir, &path, &[SOURCE, "--out", LOOK, "--retry-wait", "0"]);
         let log = stderr_of(&output);
         assert_eq!(status_of(&output), 1, "{expected}: {log}");
         assert!(
             log.contains(&format!("No look file written: {expected}.")),
             "{log}"
         );
-        assert_eq!(calls(dir), made, "{expected}");
-        assert_nothing_written(dir, expected);
+        assert_eq!(calls(dir) as usize, each.len(), "{expected}");
+        assert_nothing_written(dir, &expected);
+    }
+}
+
+/// ROADMAP WS4.10: a run whose failed calls stay within the retries writes the look. Only the call
+/// after a refusal carries it, and the note counts every call.
+#[test]
+fn a_failed_call_and_a_refused_answer_are_asked_again() {
+    require_tools!();
+    let temp = tempfile::tempdir().unwrap();
+    let dir = temp.path();
+    let path = one_shot_title(dir);
+    let good = (envelope(&answer()).to_string(), 0);
+    let outside = answer_with("/target_100/gamma/dark", json!(0.41));
+    let outside = (envelope(&outside).to_string(), 0);
+    let boom = ("boom".to_owned(), 1);
+    let retry = [SOURCE, "--out", LOOK, "--overwrite", "--retry-wait", "0"];
+    replies(
+        dir,
+        &[
+            boom.clone(),
+            outside.clone(),
+            good.clone(),
+            boom,
+            good.clone(),
+            good.clone(),
+        ],
+    );
+    let output = advise(dir, &path, &retry);
+    assert_eq!(status_of(&output), 0, "{}", log_of(&output));
+    assert_eq!(calls(dir), 6);
+    let prompt = |n: u32| std::fs::read_to_string(dir.join(format!("claude.{n}.stdin"))).unwrap();
+    let refusal = "was refused: the answer's target_100.gamma.dark = 0.41 is outside -0.15 to 0.4.";
+    for n in 1..=6 {
+        assert_eq!(prompt(n).contains(refusal), n == 3, "call {n}");
+        assert!(prompt(n).starts_with(&prompt(1)), "call {n}");
+    }
+    let note = read_json(&dir.join(NOTE));
+    assert_eq!(note["answers"].as_array().unwrap().len(), 3);
+    assert_eq!(note["cost_usd"], Value::Null, "two calls told no cost");
+    let failed: Vec<(&Value, &Value, &Value)> = note["failed_calls"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|call| (&call["answer"], &call["result"], &call["cost_usd"]))
+        .collect();
+    let (one, two, null) = (json!(1), json!(2), Value::Null);
+    let (errored, refused, quarter) = (json!("failed"), json!("refused"), json!(0.25));
+    assert_eq!(
+        failed,
+        [
+            (&one, &errored, &null),
+            (&one, &refused, &quarter),
+            (&two, &errored, &null),
+        ]
+    );
+
+    // A refused answer is billed: four calls of USD 0.25 and 900 Opus tokens.
+    replies(dir, &[outside, good.clone(), good.clone(), good]);
+    let output = advise(dir, &path, &retry);
+    assert_eq!(status_of(&output), 0, "{}", log_of(&output));
+    let note = read_json(&dir.join(NOTE));
+    assert_eq!(note["cost_usd"], 1.0);
+    assert_eq!(note["usage"]["claude-opus-5-5"]["output_tokens"], 3600);
+}
+
+/// ROADMAP WS4.10: after the last failure the sheets and what claude printed stay in a folder the
+/// message names: a new one beside `--out`, or `--sheets-dir`. No call sees an earlier answer.
+#[test]
+fn a_failed_run_keeps_the_sheets_and_the_raw_answers() {
+    require_tools!();
+    let temp = tempfile::tempdir().unwrap();
+    let dir = temp.path();
+    let path = one_shot_title(dir);
+    let outside = envelope(&answer_with("/target_100/gamma/dark", json!(0.41))).to_string();
+    for sheets_dir in [None, Some("sheets")] {
+        reply(dir, &outside, 0);
+        let mut args = vec![SOURCE, "--out", LOOK];
+        args.extend(sheets_dir.iter().flat_map(|name| ["--sheets-dir", name]));
+        let output = advise(dir, &path, &args);
+        let log = stderr_of(&output);
+        assert_eq!(status_of(&output), 1, "{log}");
+        let folder = match sheets_dir {
+            Some(name) => name.to_owned(),
+            None => listing(dir)
+                .into_iter()
+                .find(|name| name.starts_with("advised.look.failed-"))
+                .expect("no kept folder"),
+        };
+        assert!(
+            log.contains("The sheets and claude's answers are in "),
+            "{log}"
+        );
+        assert!(
+            log.contains(&format!("{folder}. Run the advisor again")),
+            "{log}"
+        );
+        let kept = listing(&dir.join(&folder));
+        let expected = [
+            "call-1-answer-1.json",
+            "call-2-answer-1.json",
+            "dark-1-lifted.png",
+            "dark-1.png",
+            "sheets.tsv",
+        ];
+        assert_eq!(kept, expected, "{folder}");
+        for name in &expected[..2] {
+            let raw = std::fs::read_to_string(dir.join(&folder).join(name)).unwrap();
+            assert_eq!(raw, outside);
+        }
+        let seen = std::fs::read_to_string(dir.join("claude.files")).unwrap();
+        assert!(!seen.contains("call-"), "{seen}");
     }
 }
 

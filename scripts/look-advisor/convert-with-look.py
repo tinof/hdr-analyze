@@ -1,0 +1,165 @@
+#!/usr/bin/env python3
+"""Convert one HDR10 title to Dolby Vision with the look Claude advises for it (ROADMAP WS4.10).
+
+Runs three steps, each only when the one before it succeeded:
+
+1. `mkvdovi INPUT --measure-only`: the analysis, or a check of the measurements already there.
+2. look-advisor.py beside this script: the title's look file and its note.
+3. `mkvdovi INPUT --look FILE`: the conversion.
+
+    convert-with-look.py INPUT.mkv [--out LOOK.json] [--model opus] [--effort low] [--overwrite]
+        [--mkvdovi PATH] [-- MKVDOVI FLAGS]
+
+The flags after -- go to both mkvdovi runs, for example `-- --keep-source --verify`. As with
+mkvdovi itself, a successful conversion deletes the source unless --keep-source is among them.
+The look file defaults to <input stem>.advised.json beside the input.
+
+When the advisor fails, the script never converts with another look on its own. On a terminal it
+asks: try again, convert with --look auto, or stop. Without a terminal it stops.
+
+Exit status: 0 converted; 1 stopped after the advisor failed; 2 refused before any work; 130
+interrupted; otherwise the status of the mkvdovi run that failed.
+
+Standard library only. Needs mkvdovi with its tools, and what look-advisor.py needs.
+"""
+
+import argparse
+import shlex
+import shutil
+import subprocess
+import sys
+from pathlib import Path
+
+ADVISOR = Path(__file__).resolve().parent / "look-advisor.py"
+# Set by this script, one per step.
+OWN_FLAGS = ("--look", "--measure-only")
+
+
+def say(text):
+    print(f"convert-with-look: {text}", file=sys.stderr, flush=True)
+
+
+def parse_args(argv):
+    split = argv.index("--") if "--" in argv else len(argv)
+    parser = argparse.ArgumentParser(
+        description="Analyze, advise a look and convert one HDR10 title (ROADMAP WS4.10).",
+        epilog="Flags after -- go to mkvdovi, for example: -- --keep-source --verify",
+    )
+    parser.add_argument("input", type=Path, help="the HDR10 source (MKV)")
+    parser.add_argument("--out", type=Path, help="the look file (<input stem>.advised.json)")
+    parser.add_argument("--model", help="the advisor's Claude model")
+    parser.add_argument("--effort", help="the advisor's Claude effort")
+    parser.add_argument("--overwrite", action="store_true", help="replace the look file")
+    parser.add_argument("--mkvdovi", default="mkvdovi", help="the mkvdovi to run")
+    args = parser.parse_args(argv[:split])
+    args.flags = argv[split + 1 :]
+    if args.out is None:
+        args.out = args.input.with_name(f"{args.input.stem}.advised.json")
+    return args
+
+
+def refusal(args):
+    """Why nothing can start, before the analysis takes its time and the advisor costs money."""
+    for flag in args.flags:
+        if flag.split("=", 1)[0] in OWN_FLAGS:
+            return f"{flag} is set by this script; leave it out"
+    if not args.input.is_file():
+        return f"the input {args.input} is not a file"
+    if shutil.which(args.mkvdovi) is None:
+        return f"{args.mkvdovi} is not on PATH"
+    if args.out.exists() and not args.overwrite:
+        return (
+            f"{args.out} exists; convert with it (mkvdovi --look), or pass --overwrite to ask for "
+            "a new look"
+        )
+    # mkvdovi would skip the file as converted, after the advisor was paid.
+    output = args.input.with_name(f"{args.input.stem}.DV.mkv")
+    leftover = args.input.with_name(f"mkvdovi_temp_{args.input.stem}")
+    if "--mdfix" not in args.flags and output.exists() and not leftover.exists():
+        return f"{output} exists; the title is already converted"
+    return None
+
+
+def call(command):
+    """A step's exit status. Its stdin is empty: the terminal's input is for `ask` alone, and an
+    ffmpeg below mkvdovi would read it."""
+    return subprocess.call(command, stdin=subprocess.DEVNULL)
+
+
+def mkvdovi(args, *own):
+    return [args.mkvdovi, str(args.input), *args.flags, *own]
+
+
+def advisor(args):
+    command = [sys.executable, str(ADVISOR), str(args.input), "--out", str(args.out)]
+    for name in ("model", "effort"):
+        if getattr(args, name) is not None:
+            command += [f"--{name}", getattr(args, name)]
+    return command + (["--overwrite"] if args.overwrite else [])
+
+
+def ask():
+    """What to do after a failed advisor: "again", "auto" or "stop"."""
+    if not sys.stdin.isatty():
+        return "stop"
+    choices = {"t": "again", "a": "auto", "s": "stop"}
+    while True:
+        print(
+            "No look was advised. [t]ry again, convert with --look [a]uto, or [s]top? ",
+            end="", file=sys.stderr, flush=True,
+        )
+        line = sys.stdin.readline()
+        if not line:
+            return "stop"
+        choice = choices.get(line.strip().lower()[:1])
+        if choice is not None:
+            return choice
+
+
+def run(args):
+    reason = refusal(args)
+    if reason is not None:
+        say(f"{reason}. Nothing was done.")
+        return 2
+    say("measuring the title.")
+    # --look auto here makes mkvdovi refuse flags no look can go with before the advisor is paid.
+    status = call(mkvdovi(args, "--measure-only", "--look", "auto"))
+    if status != 0:
+        say(f"the analysis failed (status {status}); nothing was converted.")
+        return status
+    look = str(args.out)
+    while True:
+        say("asking for the title's look.")
+        status = call(advisor(args))
+        if status == 0:
+            break
+        choice = ask()
+        if choice == "auto":
+            look = "auto"
+            break
+        if choice == "stop":
+            say(
+                "stopped: the look advisor failed (see above); nothing was converted. The "
+                "measurements stay, so a new run starts at the look."
+            )
+            return 1
+    say(f"converting with --look {look}.")
+    command = mkvdovi(args, "--look", look)
+    status = call(command)
+    if status != 0:
+        say(f"the conversion failed (status {status}). To run it again: {shlex.join(command)}")
+    return status
+
+
+def main(argv=None):
+    try:
+        status = run(parse_args(sys.argv[1:] if argv is None else argv))
+    except KeyboardInterrupt:
+        say("interrupted.")
+        return 130
+    # A child killed by a signal has a negative status.
+    return status if status >= 0 else 128 - status
+
+
+if __name__ == "__main__":
+    sys.exit(main())

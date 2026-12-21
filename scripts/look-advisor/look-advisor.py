@@ -9,18 +9,24 @@ the controls of a version 1 look file (docs/LOOK.md). It asks three times; each 
 may only read the sheets and answers numbers and a reason per control. This script checks each
 answer against bounds.json and writes the median of the three per control as the look file, plus
 a note beside it with every answer and the spread. `mkvdovi --look FILE` reads the file; no model
-runs inside mkvdovi, and when no file is written mkvdovi falls back to --look auto.
+runs inside mkvdovi. convert-with-look.py beside this script runs the analysis, this advisor and
+the conversion in one command.
+
+A run asks again after a timeout or a claude error (at most twice, after --retry-wait seconds) and
+once after an answer the check refuses, with the refusal in the prompt. A call that ran out of its
+budget is not repeated. When it gives up it keeps the sheets and the raw answers in a folder it
+names: --sheets-dir, or a new <out stem>.failed-* beside --out.
 
     look-advisor.py INPUT.mkv --out LOOK.json [--sidecar FILE] [--sheets-dir DIR]
         [--max-sheets 4] [--model opus] [--effort low] [--timeout 600]
-        [--max-budget-usd 2] [--overwrite]
+        [--max-budget-usd 2] [--retry-wait 10] [--overwrite]
     look-advisor.py INPUT.mkv --sheets-only --sheets-dir DIR
 
 The sidecar defaults to <input stem>_measurements.bin.l1.json beside the input, where mkvdovi
-leaves it. --timeout and --max-budget-usd hold for each of the three calls. The note
+leaves it. --timeout and --max-budget-usd hold for each call. The note
 <out stem>.advice.json holds the model, the sheet count, the reasons of the answer closest to the
-medians, every answer, each control's spread and the look's name in the conversion record
-(file:<12 hex digits of the file's SHA-256>). Neither file, the prompt nor the sheets hold a file
+medians, every answer, the failed calls, each control's spread and the look's name in the
+conversion record (file:<12 hex digits of the file's SHA-256>). Neither file, the prompt nor the sheets hold a file
 name, title or path.
 
 Exit status: 0 written (or, with --sheets-only, sheets rendered); 1 no look file written (a sheet,
@@ -42,6 +48,7 @@ import signal
 import subprocess
 import sys
 import tempfile
+import time
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
@@ -98,6 +105,9 @@ def view(white_nits):
 VIEWS = {"plain": view(PLAIN_WHITE_NITS), "lifted": view(PLAIN_WHITE_NITS / LIFT)}
 # The script asks claude this many times and writes each control's median.
 ANSWERS = 3
+# How often one run asks again: after a timeout or a claude error, and after a refused answer.
+CALL_RETRIES = 2
+REFUSAL_RETRIES = 1
 
 # One headless Claude call; the script makes ANSWERS of them, one after the other, alike. The
 # values in braces are filled in per run; the prompt goes to stdin and the working directory is the
@@ -133,6 +143,17 @@ class Refused(Exception):
 
 class Failed(Exception):
     """No look file written: exit 1."""
+
+    # Set on the error that ends a run whose sheets and raw answers were kept: where they are.
+    kept = None
+
+
+class CallFailed(Failed):
+    """A timeout or a claude error: asking again can help."""
+
+
+class AnswerRefused(Failed):
+    """An answer that is not a usable look: asking again, with the reason, can help."""
 
 
 def is_int(value):
@@ -174,6 +195,9 @@ def parse_args(argv):
     parser.add_argument(
         "--max-budget-usd", type=float, default=2.0, help="budget of each Claude call (2)"
     )
+    parser.add_argument(
+        "--retry-wait", type=float, default=10, help="seconds before a failed call is repeated (10)"
+    )
     parser.add_argument("--overwrite", action="store_true", help="replace --out and its note")
     return parser.parse_args(argv)
 
@@ -192,6 +216,8 @@ def check_arguments(args):
         raise Refused("--timeout must be a positive number of seconds")
     if not (args.max_budget_usd > 0 and math.isfinite(args.max_budget_usd)):
         raise Refused("--max-budget-usd must be positive")
+    if not (args.retry_wait >= 0 and math.isfinite(args.retry_wait)):
+        raise Refused("--retry-wait must be a number of seconds, 0 or more")
     if not args.input.is_file():
         raise Refused(f"the input {args.input} is not a file")
     if args.sidecar is None:
@@ -643,10 +669,11 @@ def ask_claude(args, prompt, schema, cwd):
         except ProcessLookupError:
             pass
         child.communicate()
-        raise Failed(f"claude did not answer within {args.timeout:g} s")
+        raise CallFailed(f"claude did not answer within {args.timeout:g} s")
     if child.returncode != 0:
         detail = last_line(err.decode("utf-8", "replace") or out.decode("utf-8", "replace"))
-        failed = Failed(f"claude exited with status {child.returncode}: {detail}")
+        kind = Failed if out_of_budget(out) else CallFailed
+        failed = kind(f"claude exited with status {child.returncode}: {detail}")
         # A run that ends as an error (its budget, its turns) still prints a billed result.
         failed.out = out
         raise failed
@@ -702,14 +729,24 @@ def add_usage(rows):
     return total
 
 
+def loose_envelope(out):
+    """The JSON object a call printed, or {} when it printed none."""
+    try:
+        envelope = strict_json(out) if out else None
+    except ValueError:
+        envelope = None
+    return envelope if isinstance(envelope, dict) else {}
+
+
 def envelope_cost(out):
     """A call's `total_cost_usd`, or None, whatever else its output holds."""
-    try:
-        envelope = strict_json(out)
-    except ValueError:
-        return None
-    cost = envelope.get("total_cost_usd") if isinstance(envelope, dict) else None
+    cost = loose_envelope(out).get("total_cost_usd")
     return cost if is_number(cost) else None
+
+
+def out_of_budget(out):
+    """Whether the call ended on --max-budget-usd: the same call again would only bill again."""
+    return loose_envelope(out).get("subtype") == "error_max_budget_usd"
 
 
 def read_envelope(out):
@@ -718,13 +755,15 @@ def read_envelope(out):
     try:
         envelope = strict_json(out)
     except ValueError as error:
-        raise Failed(f"claude's output is not JSON ({error})")
+        raise CallFailed(f"claude's output is not JSON ({error})")
     if not isinstance(envelope, dict):
-        raise Failed("claude's output is not a JSON object")
+        raise CallFailed("claude's output is not a JSON object")
+    if out_of_budget(out):
+        raise Failed("claude's run ended as error_max_budget_usd")
     if envelope.get("is_error") is not False:
-        raise Failed(f"claude reported an error: {last_line(str(envelope.get('result')))}")
+        raise CallFailed(f"claude reported an error: {last_line(str(envelope.get('result')))}")
     if envelope.get("subtype") != "success":
-        raise Failed(f"claude's run ended as {envelope.get('subtype')}")
+        raise CallFailed(f"claude's run ended as {envelope.get('subtype')}")
     answer = envelope.get("structured_output")
     if not isinstance(answer, dict):
         result = envelope.get("result")
@@ -733,7 +772,7 @@ def read_envelope(out):
         except ValueError:
             answer = None
         if not isinstance(answer, dict):
-            raise Failed("claude's answer is not the JSON object the schema asks for")
+            raise AnswerRefused("claude's answer is not the JSON object the schema asks for")
     cost = envelope.get("total_cost_usd")
     return answer, cost if is_number(cost) else None, read_usage(envelope)
 
@@ -744,40 +783,40 @@ def check_answer(answer, bounds):
     def check(value, template, limits, path):
         if isinstance(template, dict):
             if not isinstance(value, dict):
-                raise Failed(f"the answer's {path} is not an object")
+                raise AnswerRefused(f"the answer's {path} is not an object")
             allowed = set(template) | ({"reasons"} if not path else set())
             for key in value:
                 if key not in allowed:
-                    raise Failed(f"the answer has an unknown key {f'{path}.' if path else ''}{key}")
+                    raise AnswerRefused(f"the answer has an unknown key {f'{path}.' if path else ''}{key}")
             for key in template:
                 if key not in value:
-                    raise Failed(f"the answer has no {f'{path}.' if path else ''}{key}")
+                    raise AnswerRefused(f"the answer has no {f'{path}.' if path else ''}{key}")
             return {
                 key: check(value[key], template[key], limits[key], f"{path}.{key}" if path else key)
                 for key in template
             }
         if not is_number(value):
-            raise Failed(f"the answer's {path} is not a number")
+            raise AnswerRefused(f"the answer's {path} is not a number")
         if not limits["min"] <= value <= limits["max"]:
             low, high = limits["min"], limits["max"]
-            raise Failed(f"the answer's {path} = {value} is outside {low} to {high}")
+            raise AnswerRefused(f"the answer's {path} = {value} is outside {low} to {high}")
         return value
 
     controls = check(answer, controls_of(bounds["auto"]), bounds["bounds"], "")
     weight = controls["dark_weight"]
     if not weight["full_at_nits"] < weight["none_at_nits"]:
-        raise Failed("the answer's dark_weight.full_at_nits is not below none_at_nits")
+        raise AnswerRefused("the answer's dark_weight.full_at_nits is not below none_at_nits")
     reasons = answer.get("reasons")
     if not isinstance(reasons, dict) or set(reasons) != set(REASONS):
-        raise Failed(f"the answer's reasons are not exactly {', '.join(REASONS)}")
+        raise AnswerRefused(f"the answer's reasons are not exactly {', '.join(REASONS)}")
     for name in REASONS:
         text = reasons[name]
         if not isinstance(text, str) or not text.strip():
-            raise Failed(f"the answer's reason for {name} is empty or not text")
+            raise AnswerRefused(f"the answer's reason for {name} is empty or not text")
         if "\n" in text or "\r" in text:
-            raise Failed(f"the answer's reason for {name} is not one line")
+            raise AnswerRefused(f"the answer's reason for {name} is not one line")
         if len(text) > MAX_REASON:
-            raise Failed(f"the answer's reason for {name} is over {MAX_REASON} characters")
+            raise AnswerRefused(f"the answer's reason for {name} is over {MAX_REASON} characters")
     return controls, {name: reasons[name].strip() for name in REASONS}
 
 
@@ -900,31 +939,89 @@ def closest_answer(answers, medians, bounds):
     return min(range(len(answers)), key=lambda k: (distance(answers[k]), k))
 
 
-def ask_for_answers(args, prompt, schema, cwd, bounds):
-    """ANSWERS calls, one after the other: each answer's controls, reasons, cost and usage. Any
-    failed call or refused answer fails the run, naming the answer and what the calls so far cost,
+def ask_for_answers(args, prompt, schema, cwd, bounds, calls):
+    """ANSWERS answers, one after the other: each one's controls, reasons, cost and usage.
+
+    Every call is appended to `calls` (its answer number, what became of it, its raw output, cost
+    and usage). A failed call or a refused answer is asked again within the run's CALL_RETRIES and
+    REFUSAL_RETRIES; past them the run fails, naming the answer and what the calls so far cost,
     since no note is written then."""
     answers = []
-    spent = []
-    for number in range(1, ANSWERS + 1):
-        print(f"Asking claude ({args.model}, effort {args.effort}), answer {number} of {ANSWERS}.",
-              file=sys.stderr)
-        out = None
-        try:
-            out = ask_claude(args, prompt, schema, cwd)
-            answer, cost, usage = read_envelope(out)
-            spent.append(cost)
-            controls, reasons = check_answer(answer, bounds)
-        except Failed as error:
-            if len(spent) < number:
+    left = {CallFailed: CALL_RETRIES, AnswerRefused: REFUSAL_RETRIES}
+    while len(answers) < ANSWERS:
+        number = len(answers) + 1
+        refusal = ""
+        while True:
+            print(f"Asking claude ({args.model}, effort {args.effort}), answer {number} of "
+                  f"{ANSWERS}.", file=sys.stderr)
+            out = None
+            try:
+                out = ask_claude(args, prompt + refusal, schema, cwd)
+                answer, cost, usage = read_envelope(out)
+                controls, reasons = check_answer(answer, bounds)
+            except Failed as error:
                 # A call that failed before its answer was read may still have been billed.
                 printed = out if out is not None else getattr(error, "out", None)
-                spent.append(None if printed is None else envelope_cost(printed))
-            raise Failed(f"{error} (answer {number} of {ANSWERS}; {spent_text(spent)})")
-        answers.append(
-            {"controls": controls, "reasons": reasons, "cost_usd": cost, "usage": usage}
-        )
+                calls.append({
+                    "answer": number,
+                    "result": "refused" if isinstance(error, AnswerRefused) else "failed",
+                    "raw": printed,
+                    "cost_usd": envelope_cost(printed),
+                    "usage": read_usage(loose_envelope(printed)),
+                })
+                if left.get(type(error), 0) == 0:
+                    spent = spent_text([call["cost_usd"] for call in calls])
+                    raise Failed(f"{error} (answer {number} of {ANSWERS}; {spent})")
+                left[type(error)] -= 1
+                print(f"{error}; asking again.", file=sys.stderr)
+                if isinstance(error, AnswerRefused):
+                    refusal = REFUSED_BEFORE.format(reason=error)
+                else:
+                    time.sleep(args.retry_wait)
+                continue
+            calls.append({
+                "answer": number, "result": "taken", "raw": out, "cost_usd": cost, "usage": usage,
+            })
+            answers.append(
+                {"controls": controls, "reasons": reasons, "cost_usd": cost, "usage": usage}
+            )
+            break
     return answers
+
+
+# Added to the prompt when an answer is asked for again after the check refused it.
+REFUSED_BEFORE = """
+An earlier answer to this request was refused: {reason}. Give a whole new answer that keeps to the
+bounds and the form above.
+"""
+
+
+def look_of(answers, costs):
+    """The medians of the answers' controls and their spread, or why they are no look."""
+    controls, spread = median_look([answer["controls"] for answer in answers])
+    weight = controls["dark_weight"]
+    if not weight["full_at_nits"] < weight["none_at_nits"]:
+        raise Failed(
+            "the median dark_weight.full_at_nits is not below the median none_at_nits "
+            f"({spent_text(costs)})"
+        )
+    return controls, spread
+
+
+def keep_failed(args, sheets_dir, calls):
+    """Keeps a failed run's sheets and what each call printed; the folder, or why there is none.
+    Called after the last call, so no call reads an earlier answer."""
+    try:
+        folder = args.sheets_dir
+        if folder is None:
+            folder = Path(tempfile.mkdtemp(prefix=f"{args.out.stem}.failed-", dir=args.out.parent))
+            shutil.copytree(sheets_dir, folder, dirs_exist_ok=True)
+        for index, call in enumerate(calls, 1):
+            if call["raw"]:
+                (folder / f"call-{index}-answer-{call['answer']}.json").write_bytes(call["raw"])
+    except OSError as error:
+        return f"The sheets and answers could not be kept ({error.strerror})."
+    return f"The sheets and claude's answers are in {folder}."
 
 
 def spent_text(costs):
@@ -964,15 +1061,16 @@ def run(args):
             print(f"Sheets in {sheets_dir}: {', '.join(names)}")
             return 0
         prompt = build_prompt(template, bounds, shots, sheets, args.max_sheets)
-        answers = ask_for_answers(args, prompt, answer_schema(bounds), sheets_dir, bounds)
-    costs = [answer["cost_usd"] for answer in answers]
-    controls, spread = median_look([answer["controls"] for answer in answers])
-    weight = controls["dark_weight"]
-    if not weight["full_at_nits"] < weight["none_at_nits"]:
-        raise Failed(
-            "the median dark_weight.full_at_nits is not below the median none_at_nits "
-            f"({spent_text(costs)})"
-        )
+        calls = []
+        try:
+            answers = ask_for_answers(
+                args, prompt, answer_schema(bounds), sheets_dir, bounds, calls
+            )
+            costs = [call["cost_usd"] for call in calls]
+            controls, spread = look_of(answers, costs)
+        except Failed as error:
+            error.kept = keep_failed(args, sheets_dir, calls)
+            raise
     reasons = answers[closest_answer([a["controls"] for a in answers], controls, bounds)]["reasons"]
     look = {"version": LOOK_VERSION, **controls}
     look_bytes = (json.dumps(look, indent=2, allow_nan=False) + "\n").encode("utf-8")
@@ -986,10 +1084,16 @@ def run(args):
         "shots": len(shots),
         "shots_shown": shown,
         "cost_usd": None if None in costs else sum(costs),
-        "usage": add_usage([answer["usage"] for answer in answers]),
+        "usage": add_usage([call["usage"] for call in calls]),
         "reasons": reasons,
         "spread": spread,
         "answers": answers,
+        # The calls that gave no answer; cost_usd and usage above count them too.
+        "failed_calls": [
+            {key: call[key] for key in ("answer", "result", "cost_usd", "usage")}
+            for call in calls
+            if call["result"] != "taken"
+        ],
     }
     note_bytes = (json.dumps(note, indent=2, allow_nan=False) + "\n").encode("utf-8")
     try:
@@ -1019,7 +1123,8 @@ def main(argv=None):
             print(f"look-advisor: {error}.", file=sys.stderr)
         else:
             print(
-                f"No look file written: {error}. mkvdovi falls back to --look auto.",
+                f"No look file written: {error}. {f'{error.kept} ' if error.kept else ''}"
+                "Run the advisor again, or convert with --look auto.",
                 file=sys.stderr,
             )
         return 1
