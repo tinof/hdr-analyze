@@ -89,8 +89,10 @@ result.
   (2026-12-07, same chain) pulsed L8 slope at 100 and 600 nits, L8 saturation and mid contrast,
   L3, and L2 in a CM v2.9 RPU; L8 slope at 1000 nits stayed steady. A pulse result holds
   only for the CM version of its RPU, so a guide names it: on the C9, L8 acts with L254 and L2
-  without it. Round 3 (WS4.11, 2026-12-21, Jellyfin on the Nvidia Shield) played a Profile 8.4 HLG file
-  (Dolby Vision badge shown): L1 average, L3, L8 power and L8 saturation pulsed, the control stayed steady.
+  without it. Round 3 (WS4.11, 2026-12-21, Jellyfin on the Nvidia Shield, DV Cinema) played a
+  Profile 8.4 HLG file with the `bt2100` composer in a CM v4.0 RPU (Dolby Vision badge shown): L1
+  average, L3, L8 power and L8 saturation pulsed, the control stayed steady. L8 pulsed the 100,
+  600 and 1000-nit targets together, so the round says nothing about a single target.
 - **Reference renders.** libplacebo with pinned settings: `apply_dolbyvision=1`,
   `upscaler=bilinear`, clip tone mapping and clip gamut mapping for numeric checks. The libplacebo
   version goes into `versions.txt`. With its default chroma upscaler, vf_libplacebo v7.374.0
@@ -114,23 +116,24 @@ result.
   the work directory. Sections 0 to 3 go into the collection's overview (a locked field), so the
   owner reads them on the TV; section 4, the key, stays in the work directory.
 - Before hand-off, Jellyfin's `VideoRangeType` must read `DOVIWithHLG` for every 8.4 file and
-  `DOVIWithHDR10` for every 8.1 file; any other value refuses the file. The server never
-  transcodes video, so a file the Shield cannot direct-play fails instead of playing.
-- `cmp` every file after copying. Add the collection with the API (`POST /Collections`); the admin
-  credentials are in `~/.config/jellyfin/admin.txt` on the host.
+  `DOVIWithHDR10` for every 8.1 file (`DOVIWithHDR10Plus` when the source carried HDR10+,
+  which the copied base layer keeps); any other value refuses the file. The server never
+  transcodes video, so a file the Nvidia Shield cannot direct-play fails instead of playing.
+- `cmp` every file after copying. Real-time monitoring is off, so start a scan of the library
+  (`POST /Items/<library id>/Refresh?Recursive=true`) before the range check above and before adding the
+  collection with the API (`POST /Collections`); the admin credentials are in
+  `~/.config/jellyfin/admin.txt` on the host.
 - Delete a finished test's folder and collection only when the owner asks.
 - Work files, logs, `versions.txt` and a `run.sh` that rebuilds the set go to
   `~/mkvdovi-work/<test>-<date>/`, never into the repository.
 
 ## Blinding
 
-- File names carry no answer: titles such as `Page 1`, `Page 2`, ... in an order that does not follow the hypothesis. The control
-  may be named, because it is not compared for preference.
-- The guide has the questions and the report form first. The key and the interpretation table
-  come last, under "read after you have written down your answers". Reference renders sit in a
-  subfolder the guide asks the owner not to open before answering.
-- For preference tests (P10), the key stays in the work directory and is revealed only after
-  the report.
+- File names carry no answer: titles such as `Page 1`, `Page 2`, ... in an order that does not
+  follow the hypothesis. The control may be named, because it is not compared for preference.
+- The guide has the questions and the report form first. The key, the interpretation table and
+  the reference renders stay in the work directory for every test; Claude reveals them only after
+  the owner's report ("Naming and hand-off").
 - The guide never says where the answer is expected ("grey should sit near the middle"): the
   WS6.9 pass-2 guide did, and its answers then repeated the same patch positions across gains
   and arms, although a code was a 4× larger colour step at the high gain. Answers that do not
