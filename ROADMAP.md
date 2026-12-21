@@ -761,9 +761,8 @@ The detailed gap table and validation method live in
   `scripts/rpu-baseline.sh compare --require-identical-l1` (owner, 2026-10-17: the step 5
   evidence).
 - [E13.7][gpu] Chore PR (comments and strings only): stale `gpu.rs` references, now
-  `analysis/gpu/mod.rs`, in `kernels.cu:23`, `:52` and the `:54` static_assert message,
-  `.claude/workflows/pre-pr-panel.js:133` and `pre-pr-gemini.prompt.md:25`. Gate: a CUDA parity run
-  (for the `kernels.cu` edit) and `gemini-harness` (for the prompt edit) pass.
+  `analysis/gpu/mod.rs`, in `kernels.cu:26`, `:55` and the `:57` static_assert message.
+  Gate: a CUDA parity run passes.
 - [E13.8][gpu][corpus] Split `analyze_native_frame_cropped` (276 lines, `analysis/frame/mod.rs`) by
   phase, after E8.1, which edits its bin edges. Gate: as E13.6. Needs: E8.1.
 - [E13.9][gpu][corpus] Split `run` (281 lines, `pipeline/mod.rs`) by phase. Gate: as E13.6.

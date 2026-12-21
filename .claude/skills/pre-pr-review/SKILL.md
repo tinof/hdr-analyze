@@ -22,10 +22,10 @@ Both modes end with the record in step 8. `/ship:land` step 3b reuses that recor
 running this review again while HEAD is unchanged, so a standalone run followed by `/ship:land`
 costs one review, not two.
 
-The user's command (`/pre-pr-review` or `/ship:land`) is the opt-in for the `pre-pr-panel` review run
+The `/ship:land` run, or the user's `/pre-pr-review` command, is the opt-in for the `pre-pr-panel` review run
 in step 3 (and its resume in step 4); in standalone mode also for the Gemini pass in step 2b (with `--gemini`) and
 the `gatesOnly` calls in step 5, which start no agents.
-Codex runs read-only and follows `~/.claude/rules/codex-routing.md` (`command codex`). Gemini runs
+Codex runs read-only and follows `~/.claude/skills/ship/reference/codex-routing.md` (`command codex`). Gemini runs
 read-only through `.claude/workflows/pre-pr-gemini.sh`. Claude makes every fix.
 
 ## 1. Scope, once
@@ -65,12 +65,12 @@ their findings before step 4.
 
 ### 2a. Codex focused pass
 
-Run it through the stall watchdog that `~/.claude/rules/codex-routing.md` requires for
+Run it through the stall watchdog that `~/.claude/skills/ship/reference/codex-routing.md` requires for
 background Codex runs (it kills a silent run after 8 minutes, retries once, and adds `--json`
 and `-o <prefix>.md`):
 
 ```
-~/.claude/skills/ship/scripts/codex-watch.sh <scratchpad>/prepr-codex exec --sandbox read-only "Read CLAUDE.md, then <scratchpad>/prepr-scope.md, and review exactly that scope (the diff origin/<base>...HEAD). Focus on what generic review misses in this repo: the rules in <scratchpad>/prepr-review-rules.md. Report only real defects: [P0-P3], file:line, failure scenario, suggested fix. Say plainly if you find none."
+~/.claude/skills/ship/scripts/codex-watch.sh <scratchpad>/prepr-codex exec --sandbox read-only -m gpt-6.3-astra -c 'model_reasoning_effort="medium"' "Read CLAUDE.md, then <scratchpad>/prepr-scope.md, and review exactly that scope (the diff origin/<base>...HEAD). Focus on what generic review misses in this repo: the rules in <scratchpad>/prepr-review-rules.md. Report only real defects: [P0-P3], file:line, failure scenario, suggested fix. Say plainly if you find none."
 ```
 
 Write `<scratchpad>/prepr-review-rules.md` first: the `## Code Review Rules` section of
@@ -89,12 +89,9 @@ Claude review for it.
 ### 2b. Gemini pass (only with `--gemini`; skipped for a docs-only diff)
 
 Run it only when the user passed `--gemini`; otherwise record `geminiPass: "skipped"`. It is opt-in
-since 2026-11-14 (owner): on the 14 cases of `.claude/review-eval/cases.json` (24 known defects),
-`gemini-4-hydrogen-high` reported 1 as P0/P1 and 2 as minor notes in 39 minutes, with no false
-alarm on the controls. Argon medium found none, Argon high 2 minor in 10 cases, Carbon medium
-(diff only) 2 minor in 10 cases, Hydrogen xhigh 2 P0/P1 and 1 minor in 12 cases.
-Since 2026-12-21 (owner) the pass runs `gemini-4-neon-medium` (Neon high from 2026-11-19), not yet
-measured on these cases.
+(owner decision) because earlier Gemini models found few of the known defects in
+`.claude/review-eval/cases.json`. The current `gemini-4-neon-medium` is not measured on them. The
+scores are in `.claude/workflow.md` "## Notes".
 
 Skip it too when every scope file matches `\.md$|^docs/|^LICENSE`. Otherwise run, as a background Bash:
 
@@ -126,8 +123,8 @@ Gemini pass is not a blocker; never substitute a Claude review for it. The scrip
 Call the Workflow tool with
 `scriptPath: "<git rev-parse --show-toplevel>/.claude/workflows/pre-pr-panel.js"` (an absolute
 path in the checkout under review) and `args`. Never call it by `name`: a named run loads the
-script from the checkout the session started in, which can be on another branch (verified
-2026-10-08: two named runs during #35 used the pre-#35 copy, so the gate list came back empty).
+script from the checkout the session started in, which can be on another branch and
+return a stale or empty gate list.
 No `Workflow(...)` permission rule matches a `scriptPath` call (Claude Code 2.1.294), so outside
 bypass or auto mode each call, its resume and each `gatesOnly` recompute ask for approval.
 
@@ -186,7 +183,7 @@ run the full panel.
     on that commit's parent. Then prove the formatting commit: in a worktree at `<fmt commit>^`,
     `cargo fmt --all` followed by `git diff --quiet <fmt commit>` must succeed. The formatting
     commit touches only `moveFiles`, and no non-Markdown commit follows it. Without this split,
-    re-wrapped lines fail the proof (in #33, `pipeline/analyzer.rs` would have).
+    re-wrapped lines fail the proof.
 
   Each move proof exits 0 and prints `PURE MOVE OK`.
 - **Test list.** `cargo test -p <crate> -- --list` on the pre-move commit and on HEAD gives the
@@ -222,8 +219,7 @@ spec lens and Fable. The gates and the item's acceptance checks (`rpu-baseline c
    reason that cites code) / deferred (real, out of scope). Settle the priority yourself too: when
    `priority` and `finderPriority` differ, the skeptic's `verdictReason` says why. A deferred or rejected P0/P1 is not a
    blocker here: it goes into the record and the report, for the owner to see before the merge.
-4. Call the `advisor` tool once with the merged list before you settle on the fixes.
-5. Fix the confirmed findings; add a regression test where the defect is testable. In
+4. Fix the confirmed findings; add a regression test where the defect is testable. In
    self-check mode commit the fixes now (step 6 gives the message); `/ship:land` gates them.
 
 ## 5. Gates, on the final code (standalone mode only)
