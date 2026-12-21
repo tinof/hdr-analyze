@@ -431,3 +431,24 @@ fn the_advisor_never_reads_measurements_mkvdovi_passed_over() {
     assert_eq!(status_of(&output), 0, "{}", log_of(&output));
     assert_eq!(calls(dir), 3);
 }
+
+/// Review F5: a look file called `off`, `auto` or `l3` is passed as a path, not as that mode.
+#[test]
+fn a_look_file_named_like_a_mode_is_passed_as_a_file() {
+    require_tools!();
+    let temp = tempfile::tempdir().unwrap();
+    let dir = temp.path();
+    let path = one_shot_title(dir);
+    let fake = recorder(dir);
+    for out in ["off", "./auto", "l3"] {
+        let _ = std::fs::remove_file(dir.join("mkvdovi.argv"));
+        let args = ["--mkvdovi", &fake, "--out", out];
+        let output = convert_with_look(dir, &path, None, &args);
+        assert_eq!(status_of(&output), 0, "{out}: {}", log_of(&output));
+        let run = recorded(dir).pop().unwrap();
+        let at = run.iter().position(|arg| arg == "--look").unwrap();
+        let name = out.trim_start_matches("./");
+        assert_eq!(run[at + 1], format!("./{name}"), "{run:?}");
+        assert!(dir.join(name).is_file());
+    }
+}

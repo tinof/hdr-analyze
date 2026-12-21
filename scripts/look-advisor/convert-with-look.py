@@ -174,6 +174,12 @@ def call(command):
     return subprocess.call(command, stdin=subprocess.DEVNULL)
 
 
+def look_argument(out):
+    """The look file as --look takes it: `auto`, `l3` and `off` alone name built-in modes."""
+    text = str(out)
+    return f"./{text}" if text in ("auto", "l3", "off") else text
+
+
 def mkvdovi(args, *own):
     return [args.mkvdovi, str(args.input), *args.flags, *own]
 
@@ -231,7 +237,7 @@ def run(args):
             "converted."
         )
         return 1
-    look, measured = str(args.out), accepted[0] if accepted else None
+    look, measured = look_argument(args.out), accepted[0] if accepted else None
     while True:
         say("asking for the title's look.")
         status = call(advisor(args, measured))
