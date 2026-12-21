@@ -135,8 +135,8 @@ pub fn check_expected_looks(candidates: &[Variant], expected: &[String]) -> Resu
         ensure!(
             candidate.look() == expected,
             "the {} manifest {} carries look '{}', not the expected '{}': it is not an \
-             evaluation of the requested look (a look file that failed to load falls back to \
-             auto or l3 with a warning)",
+             evaluation of the requested look (the manifest was written with another --look, or \
+             by an mkvdovi that replaced an unusable look file with auto)",
             candidate.label,
             candidate.path.display(),
             candidate.look(),

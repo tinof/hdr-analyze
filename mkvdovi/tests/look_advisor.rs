@@ -949,6 +949,103 @@ fn a_failed_run_keeps_the_sheets_and_the_raw_answers() {
     }
 }
 
+/// Three paid answers are not lost when the look file cannot be written.
+#[test]
+fn a_look_file_that_cannot_be_written_keeps_the_answers() {
+    require_tools!();
+    let temp = tempfile::tempdir().unwrap();
+    let dir = temp.path();
+    let path = one_shot_title(dir);
+    // The rename onto --out fails: a folder takes its name during the last call.
+    let shim = dir.join("bin").join("claude");
+    let text = std::fs::read_to_string(&shim).unwrap();
+    let blocked = format!("mkdir -p '{}'\n", dir.join(LOOK).join("x").display());
+    executable(&shim, &text.replacen("[ -f", &format!("{blocked}[ -f"), 1));
+    let output = advise(dir, &path, &[SOURCE, "--out", LOOK]);
+    let log = stderr_of(&output);
+    assert_eq!(status_of(&output), 1, "{log}");
+    assert!(log.contains("the look file cannot be written ("), "{log}");
+    assert!(log.contains("(spent USD 0.7500 on 3 calls)"), "{log}");
+    let folder = listing(dir)
+        .into_iter()
+        .find(|name| name.starts_with("advised.look.failed-"))
+        .expect("no kept folder");
+    for n in 1..=3 {
+        let raw = dir.join(&folder).join(format!("call-{n}-answer-{n}.json"));
+        assert_eq!(read_json(&raw), envelope(&answer()));
+    }
+    assert!(!dir.join(NOTE).exists());
+}
+
+/// The wait before a failed call is repeated; a wait that is no number of seconds is refused.
+#[test]
+fn a_failed_call_is_repeated_after_the_wait() {
+    require_tools!();
+    let temp = tempfile::tempdir().unwrap();
+    let dir = temp.path();
+    let path = one_shot_title(dir);
+    for wait in ["-1", "nan", "inf"] {
+        let wait = format!("--retry-wait={wait}");
+        let args = [SOURCE, "--out", LOOK, &wait];
+        assert_refused(
+            dir,
+            &path,
+            &args,
+            "--retry-wait must be a number of seconds",
+        );
+        assert_eq!(calls(dir), 0);
+    }
+    replies(dir, &[("boom".to_owned(), 1)]);
+    let started = Instant::now();
+    let output = advise(dir, &path, &[SOURCE, "--out", LOOK, "--retry-wait", "3"]);
+    assert_eq!(status_of(&output), 0, "{}", log_of(&output));
+    assert_eq!(calls(dir), 4);
+    assert!(started.elapsed() >= Duration::from_secs(3));
+}
+
+/// Ctrl-C stops the claude call too: it runs in a session of its own and would bill on.
+#[test]
+fn an_interrupted_advisor_stops_its_claude_call() {
+    require_tools!();
+    let temp = tempfile::tempdir().unwrap();
+    let dir = temp.path();
+    let path = one_shot_title(dir);
+    std::fs::write(dir.join("hang"), "").unwrap();
+    // A test run from a background shell inherits an ignored SIGINT; a terminal's does not.
+    let python = which("python3");
+    let with_sigint = "import os, signal, sys\n\
+                       signal.signal(signal.SIGINT, signal.SIG_DFL)\n\
+                       os.execv(sys.argv[1], sys.argv[1:])";
+    let mut advisor = Command::new(&python)
+        .args(["-c", with_sigint])
+        .arg(&python)
+        .arg(script())
+        .args([SOURCE, "--out", LOOK])
+        .current_dir(dir)
+        .env("PATH", &path)
+        .stderr(std::process::Stdio::null())
+        .spawn()
+        .unwrap();
+    let signal = |flag: &str, pid: &str| {
+        let kill = Command::new("kill").args([flag, pid]).output().unwrap();
+        kill.status.success()
+    };
+    let started = Instant::now();
+    // The shim writes this file last before it hangs.
+    while !dir.join("claude.1.stdin").exists() {
+        assert!(started.elapsed() < Duration::from_secs(30), "no call");
+        std::thread::sleep(Duration::from_millis(50));
+    }
+    let claude = std::fs::read_to_string(dir.join("claude.pid")).unwrap();
+    assert!(signal("-0", claude.trim()), "the call is not running");
+    assert!(signal("-INT", &advisor.id().to_string()));
+    let interrupted = Instant::now();
+    assert!(!advisor.wait().unwrap().success());
+    // The shim hangs for 60 s: the signal ended the call, not its own end.
+    assert!(interrupted.elapsed() < Duration::from_secs(20));
+    assert!(!signal("-0", claude.trim()), "claude still runs");
+}
+
 /// A call that exits non-zero after printing a billed result still counts its cost.
 #[test]
 fn a_billed_call_that_exits_non_zero_counts_its_cost() {

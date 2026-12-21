@@ -116,7 +116,7 @@ pub fn sandbox(dir: &Path, bin: &str, claude: bool, hidden: Option<&str>) -> Str
             &format!(
                 "#!/bin/sh\nPATH=/usr/bin:/bin\nD='{}'\n\
                  N=$(( $(cat \"$D/calls\" 2>/dev/null || echo 0) + 1 ))\necho $N > \"$D/calls\"\n\
-                 printf '%s\\n' \"$@\" > \"$D/claude.argv\"\npwd > \"$D/claude.cwd\"\n\
+                 printf '%s\\n' \"$@\" > \"$D/claude.argv\"\necho $$ > \"$D/claude.pid\"\npwd > \"$D/claude.cwd\"\n\
                  ls -A > \"$D/claude.files\"\nenv > \"$D/claude.env\"\n\
                  cat > \"$D/claude.stdin\"\ncp \"$D/claude.stdin\" \"$D/claude.$N.stdin\"\n\
                  [ -f \"$D/hang\" ] && exec sleep 60\n\

@@ -192,12 +192,89 @@ fn a_title_that_cannot_take_a_look_is_refused_before_the_advisor() {
         1,
         "the analysis failed (status 1); nothing was converted.",
     );
+    refused(
+        &["--", "--mdfix"],
+        2,
+        "a Dolby Vision file, which gets no look",
+    );
+    refused(
+        &["--", "--hdr10plus-l1=hdr10plus"],
+        2,
+        "--hdr10plus-l1 hdr10plus measures nothing",
+    );
+    refused(
+        &["--out", "none/look.json"],
+        2,
+        "the folder of --out none does not exist",
+    );
+    refused(&["--out", "bin"], 2, "bin is a folder");
+    let note = dir.join("clip.advised.advice.json");
+    std::fs::write(&note, "old").unwrap();
+    refused(&[], 2, "clip.advised.advice.json exists; pass --overwrite");
+    std::fs::remove_file(&note).unwrap();
     std::fs::write(dir.join(ADVISED), "mine").unwrap();
     refused(&[], 2, "clip.advised.json exists; convert with it");
     assert_eq!(std::fs::read(dir.join(ADVISED)).unwrap(), b"mine");
     std::fs::remove_file(dir.join(ADVISED)).unwrap();
     std::fs::write(dir.join(OUTPUT), "converted").unwrap();
     refused(&[], 2, "clip.DV.mkv exists; the title is already converted");
+    // An interrupted run's output and temp folder: neither is touched.
+    let leftover = dir.join("mkvdovi_temp_clip");
+    std::fs::create_dir(&leftover).unwrap();
+    refused(
+        &[],
+        2,
+        "clip.DV.mkv may be the unfinished output of an interrupted run",
+    );
+    assert!(leftover.is_dir());
+}
+
+/// The advisor's options reach it, and it reads the measurements mkvdovi accepted, whatever their
+/// name; `--overwrite` replaces an old look.
+#[test]
+fn the_options_and_the_accepted_measurements_reach_the_advisor() {
+    require_tools!();
+    let temp = tempfile::tempdir().unwrap();
+    let dir = temp.path();
+    let path = title(dir);
+    let measured = mkvdovi_cmd()
+        .current_dir(dir)
+        .args([SOURCE, "--measure-only", "--hwaccel", "none"])
+        .output()
+        .unwrap();
+    assert!(measured.status.success(), "{}", log_of(&measured));
+    for end in ["", ".l1.json"] {
+        std::fs::rename(
+            dir.join(format!("clip_measurements.bin{end}")),
+            dir.join(format!("clip.measurements{end}")),
+        )
+        .unwrap();
+    }
+    std::fs::write(dir.join("other.json"), "old").unwrap();
+    let args = [
+        "--out",
+        "other.json",
+        "--overwrite",
+        "--model",
+        "some-model",
+        "--effort",
+        "high",
+        "--",
+        "--hwaccel",
+        "none",
+    ];
+    let output = convert_with_look(dir, &path, None, &args);
+    let log = log_of(&output);
+    assert_eq!(status_of(&output), 0, "{log}");
+    assert!(!dir.join(SIDECAR).exists(), "the title was measured again");
+    let argv = std::fs::read_to_string(dir.join("claude.argv")).unwrap();
+    assert!(
+        argv.contains("--model\nsome-model\n--effort\nhigh\n"),
+        "{argv}"
+    );
+    let look = std::fs::read(dir.join("other.json")).unwrap();
+    let name = format!("file:{}", &sha256(&look)[..12]);
+    assert_eq!(read_json(&dir.join(RECORD))["look"], name);
 }
 
 /// A failed conversion passes its status on and says how to run it again with the paid look.

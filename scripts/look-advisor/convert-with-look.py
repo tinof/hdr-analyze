@@ -24,15 +24,18 @@ Standard library only. Needs mkvdovi with its tools, and what look-advisor.py ne
 """
 
 import argparse
+import json
 import shlex
 import shutil
 import subprocess
 import sys
+import time
 from pathlib import Path
 
 ADVISOR = Path(__file__).resolve().parent / "look-advisor.py"
 # Set by this script, one per step.
 OWN_FLAGS = ("--look", "--measure-only")
+SIDECAR_VERSION = 9
 
 
 def say(text):
@@ -63,20 +66,63 @@ def refusal(args):
     for flag in args.flags:
         if flag.split("=", 1)[0] in OWN_FLAGS:
             return f"{flag} is set by this script; leave it out"
+    # mkvdovi would convert without a look, after the advisor was paid.
+    if "--mdfix" in args.flags:
+        return "--mdfix rebuilds a Dolby Vision file, which gets no look; run mkvdovi itself"
+    if "--hdr10plus-l1 hdr10plus" in " ".join(args.flags).replace("=", " "):
+        return "--hdr10plus-l1 hdr10plus measures nothing, so the title gets no look"
     if not args.input.is_file():
         return f"the input {args.input} is not a file"
     if shutil.which(args.mkvdovi) is None:
         return f"{args.mkvdovi} is not on PATH"
+    if not args.out.parent.is_dir():
+        return f"the folder of --out {args.out.parent} does not exist"
+    if args.out.is_dir():
+        return f"{args.out} is a folder"
     if args.out.exists() and not args.overwrite:
         return (
             f"{args.out} exists; convert with it (mkvdovi --look), or pass --overwrite to ask for "
             "a new look"
         )
-    # mkvdovi would skip the file as converted, after the advisor was paid.
+    # The advisor replaces its note only under --overwrite too.
+    note = args.out.with_name(f"{args.out.stem}.advice.json")
+    if note.exists() and not args.overwrite:
+        return f"{note} exists; pass --overwrite to replace it"
+    # mkvdovi would skip the file as converted, after the advisor was paid. A temp folder does not
+    # help: it resumes only with the look it was made with, never with a new one.
     output = args.input.with_name(f"{args.input.stem}.DV.mkv")
     leftover = args.input.with_name(f"mkvdovi_temp_{args.input.stem}")
-    if "--mdfix" not in args.flags and output.exists() and not leftover.exists():
+    if output.exists() and leftover.exists():
+        return (
+            f"{output} may be the unfinished output of an interrupted run ({leftover} is still "
+            "there); run that mkvdovi command again to finish it, or remove both"
+        )
+    if output.exists():
         return f"{output} exists; the title is already converted"
+    return None
+
+
+def sidecar(args, started):
+    """The L1 sidecar of the measurements mkvdovi just made or accepted: its own output when this
+    run wrote it, else the first of the names it looks for (mkvdovi/src/metadata/sidecar.rs
+    `measurements_candidates`) that is this input's. None leaves the advisor its default."""
+    stem, name = args.input.stem, args.input.name
+    names = (
+        f"{stem}_measurements.bin", f"{stem}.measurements", f"{name}.measurements",
+        f"{stem}.mkv.measurements", "measurements.bin",
+    )
+    paths = [args.input.with_name(f"{measured}.l1.json") for measured in names]
+    if paths[0].is_file() and paths[0].stat().st_mtime >= started:
+        return paths[0]
+    for path in paths:
+        try:
+            document = json.loads(path.read_bytes())
+            source = document["source"]
+            mine = (source["file_name"], source["size_bytes"]) == (name, args.input.stat().st_size)
+            if mine and document["version"] == SIDECAR_VERSION:
+                return path
+        except (OSError, ValueError, KeyError, TypeError):
+            continue
     return None
 
 
@@ -90,11 +136,13 @@ def mkvdovi(args, *own):
     return [args.mkvdovi, str(args.input), *args.flags, *own]
 
 
-def advisor(args):
+def advisor(args, measured):
     command = [sys.executable, str(ADVISOR), str(args.input), "--out", str(args.out)]
     for name in ("model", "effort"):
         if getattr(args, name) is not None:
             command += [f"--{name}", getattr(args, name)]
+    if measured is not None:
+        command += ["--sidecar", str(measured)]
     return command + (["--overwrite"] if args.overwrite else [])
 
 
@@ -122,15 +170,17 @@ def run(args):
         say(f"{reason}. Nothing was done.")
         return 2
     say("measuring the title.")
+    # Two seconds of slack for a coarse file clock.
+    started = time.time() - 2
     # --look auto here makes mkvdovi refuse flags no look can go with before the advisor is paid.
     status = call(mkvdovi(args, "--measure-only", "--look", "auto"))
     if status != 0:
         say(f"the analysis failed (status {status}); nothing was converted.")
         return status
-    look = str(args.out)
+    look, measured = str(args.out), sidecar(args, started)
     while True:
         say("asking for the title's look.")
-        status = call(advisor(args))
+        status = call(advisor(args, measured))
         if status == 0:
             break
         choice = ask()

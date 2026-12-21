@@ -663,12 +663,15 @@ def ask_claude(args, prompt, schema, cwd):
         raise Failed(f"claude cannot be started ({error.strerror})")
     try:
         out, err = child.communicate(prompt.encode("utf-8"), timeout=args.timeout)
-    except subprocess.TimeoutExpired:
+    except BaseException as error:
+        # claude runs in a session of its own, so Ctrl-C does not reach it: it would bill on.
         try:
             os.killpg(child.pid, signal.SIGKILL)
         except ProcessLookupError:
             pass
         child.communicate()
+        if not isinstance(error, subprocess.TimeoutExpired):
+            raise
         raise CallFailed(f"claude did not answer within {args.timeout:g} s")
     if child.returncode != 0:
         detail = last_line(err.decode("utf-8", "replace") or out.decode("utf-8", "replace"))
@@ -1014,7 +1017,11 @@ def keep_failed(args, sheets_dir, calls):
     try:
         folder = args.sheets_dir
         if folder is None:
-            folder = Path(tempfile.mkdtemp(prefix=f"{args.out.stem}.failed-", dir=args.out.parent))
+            prefix = f"{args.out.stem}.failed-"
+            try:
+                folder = Path(tempfile.mkdtemp(prefix=prefix, dir=args.out.parent))
+            except OSError:  # --out's folder may be what failed
+                folder = Path(tempfile.mkdtemp(prefix=prefix))
             shutil.copytree(sheets_dir, folder, dirs_exist_ok=True)
         for index, call in enumerate(calls, 1):
             if call["raw"]:
@@ -1032,6 +1039,37 @@ def spent_text(costs):
     unknown = sum(1 for cost in costs if cost is None)
     calls = f"{len(costs)} call{'s' if len(costs) > 1 else ''}"
     return f"spent USD {known:.4f} on {calls}" + (f", {unknown} of unknown cost" if unknown else "")
+
+
+def write_look(args, controls, spread, reasons, answers, calls, shown_sheets):
+    """Writes the look file and its note; the look's name in the conversion record."""
+    costs = [call["cost_usd"] for call in calls]
+    look = {"version": LOOK_VERSION, **controls}
+    look_bytes = (json.dumps(look, indent=2, allow_nan=False) + "\n").encode("utf-8")
+    name = f"file:{hashlib.sha256(look_bytes).hexdigest()[:HASH_DIGITS]}"
+    note = {
+        "look": name,
+        "model": args.model,
+        "effort": args.effort,
+        **shown_sheets,
+        "cost_usd": None if None in costs else sum(costs),
+        "usage": add_usage([call["usage"] for call in calls]),
+        "reasons": reasons,
+        "spread": spread,
+        "answers": answers,
+        # The calls that gave no answer; cost_usd and usage above count them too.
+        "failed_calls": [
+            {key: call[key] for key in ("answer", "result", "cost_usd", "usage")}
+            for call in calls
+            if call["result"] != "taken"
+        ],
+    }
+    note_bytes = (json.dumps(note, indent=2, allow_nan=False) + "\n").encode("utf-8")
+    try:
+        write_files([(note_path(args.out), note_bytes), (args.out, look_bytes)])
+    except Failed as error:
+        raise Failed(f"{error} ({spent_text(costs)})")
+    return name
 
 
 def run(args):
@@ -1068,38 +1106,16 @@ def run(args):
             )
             costs = [call["cost_usd"] for call in calls]
             controls, spread = look_of(answers, costs)
+            nearest = closest_answer([a["controls"] for a in answers], controls, bounds)
+            reasons = answers[nearest]["reasons"]
+            shown_sheets = {
+                "sheets": len(sheets), "lifted_sheets": lifted, "shots": len(shots),
+                "shots_shown": shown,
+            }
+            name = write_look(args, controls, spread, reasons, answers, calls, shown_sheets)
         except Failed as error:
             error.kept = keep_failed(args, sheets_dir, calls)
             raise
-    reasons = answers[closest_answer([a["controls"] for a in answers], controls, bounds)]["reasons"]
-    look = {"version": LOOK_VERSION, **controls}
-    look_bytes = (json.dumps(look, indent=2, allow_nan=False) + "\n").encode("utf-8")
-    name = f"file:{hashlib.sha256(look_bytes).hexdigest()[:HASH_DIGITS]}"
-    note = {
-        "look": name,
-        "model": args.model,
-        "effort": args.effort,
-        "sheets": len(sheets),
-        "lifted_sheets": lifted,
-        "shots": len(shots),
-        "shots_shown": shown,
-        "cost_usd": None if None in costs else sum(costs),
-        "usage": add_usage([call["usage"] for call in calls]),
-        "reasons": reasons,
-        "spread": spread,
-        "answers": answers,
-        # The calls that gave no answer; cost_usd and usage above count them too.
-        "failed_calls": [
-            {key: call[key] for key in ("answer", "result", "cost_usd", "usage")}
-            for call in calls
-            if call["result"] != "taken"
-        ],
-    }
-    note_bytes = (json.dumps(note, indent=2, allow_nan=False) + "\n").encode("utf-8")
-    try:
-        write_files([(note_path(args.out), note_bytes), (args.out, look_bytes)])
-    except Failed as error:
-        raise Failed(f"{error} ({spent_text(costs)})")
     auto = bounds["auto"]
     print(f"Wrote {args.out} ({name}) and {note_path(args.out)}: the median of {ANSWERS} answers.")
     for path, _ in limits_of(bounds["bounds"]):
