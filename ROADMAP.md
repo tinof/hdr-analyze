@@ -452,8 +452,8 @@ The detailed gap table and validation method live in
 
 ### WS4: generated L3 and trims (the look)
 
-- **Status:** Open; Focus. WS4.1–WS4.4, WS4.7–WS4.9, WS4.11 (the C9 applies L3 and L8 in 8.4)
-  and WS4.19 (`auto` holds on a TrueHDR upconversion) are in ([log](docs/ROADMAP_LOG.md)); open:
+- **Status:** Open; Focus. WS4.1–WS4.4, WS4.7–WS4.9, WS4.11 (the C9 applies L3 and L8 in 8.4) and
+  WS4.19 (`auto` does no harm on a TrueHDR upconversion) are in ([log](docs/ROADMAP_LOG.md)); open:
   CPU cost, review, a failed look step, HLG grading, the colourist.
 - **Gate:** HDR10 default validated on one title and one display (owner). WS4.16 widens it. HLG requires WS4.22 and WS4.23.
 - **Checked 2026-12-15 @bcc365a:** `mkvdovi/src/pipeline/config.rs:82` applies the look to shots.
