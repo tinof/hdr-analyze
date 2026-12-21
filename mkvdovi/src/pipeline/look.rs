@@ -61,8 +61,8 @@ pub(super) fn in_scope(hdr_type: HdrFormat) -> bool {
     )
 }
 
-/// The look of a file of `hdr_type`, or the refusal of an explicit look the analyzer cannot
-/// measure for. Settled before the fingerprint, which carries its token, and before any temp
+/// The look of a file of `hdr_type`, or the refusal of a look file that cannot be used or an
+/// explicit look the analyzer cannot measure for. Settled before the fingerprint, which carries its token, and before any temp
 /// work. The scope is checked before the analyzer is probed and before a look file is read.
 /// `analyzer_capable` runs only for a look that needs light levels.
 pub(super) fn settle(
@@ -107,12 +107,13 @@ pub(super) fn settle(
                     sha256: loaded.sha256,
                 },
             },
+            // Never a fallback: a conversion deletes its source, so the look could not be made
+            // again from the output (docs/LOOK.md, WS4.10).
             Err(reason) => {
-                progress::print_warn(&format!(
-                    "The look file '{}' {reason}; using --look auto.",
+                return Err(format!(
+                    "The look file '{}' {reason}. Nothing was converted: fix the file, run the look advisor again, or pass --look auto.",
                     path.display()
                 ));
-                Look::auto()
             }
         },
         _ => Look::auto(),
@@ -394,7 +395,7 @@ mod tests {
                 assert!(scope || !probed, "{format:?} {flags:?}");
             }
         }
-        // An out-of-scope input never reads the look file, so a missing one does not warn.
+        // An out-of-scope input never reads the look file, so a missing one is no refusal.
         let setting = settled(&["--look", "/nonexistent/look.json"], HdrFormat::Hlg, true).0;
         assert_eq!(setting.unwrap().look, None);
     }
