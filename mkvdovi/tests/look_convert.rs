@@ -297,3 +297,31 @@ fn a_failed_conversion_passes_its_status_on_and_keeps_the_look() {
     assert!(log.contains(&again), "{log}");
     assert!(dir.join(ADVISED).is_file());
 }
+
+/// Review F1: a second `--` or another file would make mkvdovi convert during the analysis, with
+/// its default look, and delete the source.
+#[test]
+fn a_stray_argument_never_reaches_mkvdovi_as_a_file() {
+    require_tools!();
+    let temp = tempfile::tempdir().unwrap();
+    let dir = temp.path();
+    let path = title(dir);
+    std::fs::copy(dir.join(SOURCE), dir.join("other.mkv")).unwrap();
+    for flags in [
+        &["--", "--"][..],
+        &["--", "other.mkv"],
+        &["--", "--hwaccel", "none", "other.mkv"],
+        // Joined to the flag before it, which takes no value: mkvdovi refuses it.
+        &["--", "--keep-source", "other.mkv"],
+        &["--", "--verify", "inspect"],
+    ] {
+        let output = convert_with_look(dir, &path, None, flags);
+        assert_eq!(status_of(&output), 2, "{flags:?}: {}", log_of(&output));
+        assert_eq!(calls(dir), 0, "{flags:?}");
+        for name in [SOURCE, "other.mkv"] {
+            assert!(dir.join(name).is_file(), "{flags:?}: {name} is gone");
+        }
+        assert!(!dir.join(OUTPUT).exists(), "{flags:?}");
+        assert!(!dir.join("other.DV.mkv").exists(), "{flags:?}");
+    }
+}

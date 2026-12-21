@@ -55,15 +55,31 @@ def parse_args(argv):
     parser.add_argument("--overwrite", action="store_true", help="replace the look file")
     parser.add_argument("--mkvdovi", default="mkvdovi", help="the mkvdovi to run")
     args = parser.parse_args(argv[:split])
-    args.flags = argv[split + 1 :]
+    args.flags = joined(argv[split + 1 :])
     if args.out is None:
         args.out = args.input.with_name(f"{args.input.stem}.advised.json")
     return args
 
 
+def joined(flags):
+    """The flags with each value joined to its flag (`--hwaccel=none`), so that mkvdovi can never
+    read a stray word after a flag as another input file, which it would convert."""
+    result = []
+    for flag in flags:
+        if result and not flag.startswith("-") and result[-1].startswith("--") and (
+            result[-1] != "--" and "=" not in result[-1]
+        ):
+            result[-1] += f"={flag}"
+        else:
+            result.append(flag)
+    return result
+
+
 def refusal(args):
     """Why nothing can start, before the analysis takes its time and the advisor costs money."""
     for flag in args.flags:
+        if flag in ("-", "--") or not flag.startswith("-"):
+            return f"'{flag}' is no mkvdovi flag; this script converts one title"
         if flag.split("=", 1)[0] in OWN_FLAGS:
             return f"{flag} is set by this script; leave it out"
     # mkvdovi would convert without a look, after the advisor was paid.
