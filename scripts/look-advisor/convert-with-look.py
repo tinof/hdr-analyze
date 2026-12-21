@@ -17,8 +17,8 @@ The look file defaults to <input stem>.advised.json beside the input.
 When the advisor fails, the script never converts with another look on its own. On a terminal it
 asks: try again, convert with --look auto, or stop. Without a terminal it stops.
 
-Exit status: 0 converted; 1 stopped after the advisor failed; 2 refused before any work; 130
-interrupted; otherwise the status of the mkvdovi run that failed.
+Exit status: 0 converted; 1 stopped after the advisor failed or by several measurements of the
+title; 2 refused before any work; 130 interrupted; otherwise the status of the mkvdovi run that failed.
 
 Standard library only. Needs mkvdovi with its tools, and what look-advisor.py needs.
 """

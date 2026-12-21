@@ -273,15 +273,20 @@ convert-with-look.py INPUT.mkv [--out LOOK.json] [--model opus] [--effort low] [
 - When the advisor fails, the script asks on a terminal: try again, convert with `--look auto`, or
   stop. Without a terminal it stops. The measurements stay, so a new run starts at the look.
 - It refuses before any work what would waste a paid look:
-  - `--look` or `--measure-only` after `--`, which the script sets itself;
-  - `--mdfix` and `--hdr10plus-l1 hdr10plus`, which get no look;
+  - `--look`, `--measure-only` or `--hdr10plus-l1` after `--`: the script sets the first two and
+    asks for `--hdr10plus-l1 hybrid`, so an HDR10+ title that would lose its look stops instead;
+  - `--mdfix`, which gets no look, and any word after `--` that is no flag or flag value;
+  - an `--out` that is the title, its output, its look record or its measurements;
   - an existing look file or note without `--overwrite`;
   - an existing `<input stem>.DV.mkv`. With a `mkvdovi_temp_<input stem>` folder beside it, the
     message says the output may be unfinished.
+- With several measurements of the title beside it, the run stops after the analysis, before the
+  advisor is asked: keep the ones the conversion uses.
 - The analysis runs with `--look auto`, so `mkvdovi` refuses flags that allow no look, such as
   `--cm-version v29`, before the advisor is asked.
 - When the conversion fails, the message gives the command that runs it again with the same look.
-- Exit status 0: converted. 1: stopped after the advisor failed. 2: refused before any work. 130:
+- Exit status 0: converted. 1: stopped after the advisor failed, or by
+  several measurements. 2: refused before any work. 130:
   interrupted. Otherwise it is the status of the `mkvdovi` run that failed.
 
 ### Decisions for WS4.4 (owner, 2026-12-08)
