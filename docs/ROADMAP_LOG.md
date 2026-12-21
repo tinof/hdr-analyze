@@ -81,6 +81,28 @@ and a brighter HLG title in the development corpus for WS4.13.
   justifies builder, manifest, player and preview changes. No HDR10-trained residual model
   without held-out HLG references. Keep P14 reshaping and P16.6 separate.
 
+### 2026-12-21: WS4.10 A failed look step stops and says why (PR #220)
+
+Step:
+
+- [WS4.10][desk] A failed look step stops and says why: `--look FILE` refuses an unusable file,
+  the advisor retries, and one command runs analysis, advisor and conversion and asks on a
+  failure. Gate: tests red on the parent.
+
+Evidence: these tests failed on the parent's code and pass now: the refusal of a missing or
+invalid look file in `mkvdovi/tests/look.rs` (conversion) and `playback_manifest.rs` (manifest);
+in `look_advisor.rs` the retries, their limit, the kept sheets and answers, and the messages.
+`look_convert.rs` covers the new `scripts/look-advisor/convert-with-look.py` with the real mkvdovi
+and a stand-in `claude`. The workspace gate passed. No paid Claude call was made through the new
+command.
+
+- **Decided 2026-12-21 (agent, recommended; owner may override):** the advisor's retries count per
+  run (at most 6 calls), not per answer (at most 12); a call that ran out of its budget is not
+  repeated.
+
+Resolution: a look that cannot be used or advised never turns into `auto` on its own. The owner's
+plan is in [`LOOK.md`](LOOK.md) "Decisions for WS4.10 to WS4.14".
+
 ### 2026-12-21: WS4.19 C9 check of the look on a TrueHDR upconversion (PR #218)
 
 Step:

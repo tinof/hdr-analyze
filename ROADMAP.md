@@ -54,15 +54,12 @@ confirms the block instead of re-ranking unless something changed (its ready que
 Only IDs inside an owner-list entry's bold lead count as waiting for the owner.
 
 ### Next up (checked 2026-12-21 at main@47f974c)
-<!-- roadmap-next: rev=7 scope=all config=996aa0362eef probes=gpu:ok,corpus:fail,setsid:ok ready=2fbdf3765d2f -->
+<!-- roadmap-next: rev=7 scope=all config=996aa0362eef probes=gpu:ok,corpus:fail,setsid:ok ready=98c3f55cd1ea -->
 
-1. **WS4.10 A failed look step stops and says why.** First startable Focus step; a conversion deletes its
-   source, so a look that fell back cannot be made again. Gate: tests red on the parent.
-   Branch `feat/ws4.10-look-failure-stops`. Release: patch.
-2. **WS4.12 Sidecar luminance for both HLG composers.** Unblocked by WS4.11; every HLG grading step needs it.
+1. **WS4.12 Sidecar luminance for both HLG composers.** Unblocked by WS4.11; every HLG grading step needs it.
    Gate: CPU/CUDA patches agree, stale caches miss, PQ unchanged, `scripts/gpu-parity.sh` (Modal) passes.
    Branch `feat/ws4.12-hlg-sidecar-luminance`. Release: minor.
-3. **E7.6 A run stopped in the final mux is not taken as converted.** Gate: a test red on the parent; a
+2. **E7.6 A run stopped in the final mux is not taken as converted.** Gate: a test red on the parent; a
    finished output without a temp dir is still skipped. Branch `fix/e7.6-partial-mux-output`. Release: patch.
 
 ### Waiting for the owner
@@ -458,20 +455,14 @@ The detailed gap table and validation method live in
 
 ### WS4: generated L3 and trims (the look)
 
-- **Status:** Open; Focus. WS4.1–WS4.4, WS4.7–WS4.9, WS4.11 (the C9 applies L3 and L8 in 8.4) and
-  WS4.19 (`auto` does no harm on a TrueHDR upconversion) are in ([log](docs/ROADMAP_LOG.md)); open:
-  CPU cost, review, a failed look step, HLG grading, the colourist.
+- **Status:** Open; Focus. WS4.1–WS4.4, WS4.7–WS4.11 and WS4.19 are in, among them the stop on a
+  failed look step ([log](docs/ROADMAP_LOG.md)); open: CPU cost, review, HLG grading, the colourist.
 - **Gate:** HDR10 default validated on one title and one display (owner). WS4.16 widens it. HLG requires WS4.22 and WS4.23.
-- **Decided 2026-12-21 (agent, recommended; owner may override):** WS4.10's retries count per run
-  (at most 6 calls), not per answer (at most 12); a call that ran out of its budget is not repeated.
 - [WS4.5][owner][reassess] Weekly review of the conversion records and advised looks; refit
   `auto` when they agree. Gate: the owner's verdict, in the log.
 - [WS4.6][gpu] Cut the CPU cost of the light level (WS4.2: analysis 23% slower). Gate: CPU
   fps within 5% of 0f170cc; parity; WS4.3's APL check holds. Parked (owner, 2026-12-11): code and
   unit tests on branch `fix/ws4-6-light-cpu-cost`, gates not run.
-- [WS4.10][desk] A failed look step stops and says why: `--look FILE` refuses an unusable file,
-  the advisor retries, and one command runs analysis, advisor and conversion and asks on a
-  failure. Gate: tests red on the parent.
 - [WS4.12][gpu] Sidecar active-area linear luminance for both HLG composers. Gate: CPU/CUDA
   patches agree, stale caches miss, PQ unchanged, `scripts/gpu-parity.sh` passes. Needs: WS4.11.
 - [WS4.20][desk] Opt-in 8.4 L3 residuals against written L1. Gate: ordered effective levels on
