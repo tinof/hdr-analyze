@@ -27,7 +27,7 @@ and a brighter HLG title in the development corpus for WS4.13.
   section. Advance only responsive controls; if only L8 responds, replan the steps that need L3. If
   neither L3 nor L8 responds, the HLG grading steps (WS4.12 onward) stop and HLG conversions stay
   measured. If the L1 section is steady too, the test says nothing about L3 and L8: check the chain.
-  Built 2026-12-19 at 274204d, not viewed yet: a 130 s lossless 4K HLG file (12 greys from 0.05 to
+  Built 2026-12-19 at 274204d: a 130 s lossless 4K HLG file (12 greys from 0.05 to
   1000 nits, 12 colours) with the `bt2100` composer and CM v4.0. Five 24 s sections in a shuffled
   order switch one field every 2 s: L1 average 1500 ↔ 2400 codes, L3 average offset 0 ↔ +900, L8
   power 1024 ↔ 3072, L8 saturation gain 1024 ↔ 3072 (L8 on the 100, 600 and 1000-nit targets
@@ -36,7 +36,8 @@ and a brighter HLG title in the development corpus for WS4.13.
   byte for byte, each section changes only its own field, and all 3250 decoded frames equal the
   pattern. Rebuilt 2026-12-21 at HEVC level 5.1 (x265 had written 8.5), same plan and RPUs. Handed
   off as the Jellyfin collection "WS4.11 HLG Dolby Vision pulse". Files and key:
-  `~/mkvdovi-work/ws4-11-pulse84-2026-12-19/` on the Oracle host.
+  `~/mkvdovi-work/ws4-11-pulse84-2026-12-19/` on the Oracle host. Viewed 2026-12-21: every section
+  as the key predicts, so both L3 and L8 respond in 8.4 (result in the WS4.11 entry below).
 - **WS4.12** Record active-area mean linear BT.2020 luminance for HLG in the sidecar using
   the selected 8.4 reconstruction. Invalidate stale measurements by mapping, reference peak,
   crop and sampling. Gate: CPU reference and CUDA agree for both composers on ramps, bars,
