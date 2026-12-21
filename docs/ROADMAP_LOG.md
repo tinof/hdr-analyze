@@ -81,6 +81,36 @@ and a brighter HLG title in the development corpus for WS4.13.
   justifies builder, manifest, player and preview changes. No HDR10-trained residual model
   without held-out HLG references. Keep P14 reshaping and P16.6 separate.
 
+### 2026-12-21: WS4.19 C9 check of the look on a TrueHDR upconversion (PR #PRNUM)
+
+Step:
+
+- [WS4.19][owner][reassess] C9 playback check on a `rtx-vsr-modal` TrueHDR 4K HDR10 episode
+  (`--peak-estimator percentile` with `--look auto` vs `off` and `l3`): confirm whether `auto`
+  holds on SDR-to-HDR upconversions or needs a TrueHDR note in `docs/LOOK.md`. Gate: owner's
+  verdict in the log. Built 2026-12-21 as a blinded 5-minute clip (owner's choice, not a whole
+  episode): Jellyfin collection "WS4.19 TrueHDR look", key in `~/mkvdovi-work/ws4-19-truehdr-2026-12-21/`.
+
+Evidence: a blinded set of three files built 2026-12-21 with mkvdovi 0.10.1 (aa2c622) and
+dovi_tool 2.3.4: a 5-minute cut of a 1080p SDR drama episode, upconverted to 3840×1920 HDR10 by
+`rtx-vsr-modal` TrueHDR (default settings), measured on a Modal T4 with `--peak-estimator
+percentile` (32 s), then converted with `--look off`, `auto` and `l3` from the same measurements.
+All three passed `--verify`; their base layers are byte-identical and only the RPUs differ (7552
+frames, 84 shots, CM v4.0). Key: Page 1 off, Page 2 auto, Page 3 l3. On this clip `l3` and
+`auto` raise the frame-weighted L1 average by 61.6 codes (9.1 to 10.2 nits); `auto` adds L8
+power 1753 and saturation 2171 at 100 nits, 1912 and 2143 at 600 nits (2048 neutral).
+
+The owner viewed it the same day through Jellyfin on the Nvidia Shield TV Pro into the LG OLED
+C9 (same devices as earlier tests; picture mode, firmware and room light not recorded). All three
+pages played as Dolby Vision. The owner's words: "I did not see notable difference between the
+three." The owner noted a slight green tint; measured in linear light, the source grade's greys
+sit at xy (0.3137, 0.3347) against D65 (0.3127, 0.3290) and TrueHDR keeps them within 0.0002, so
+the tint is the source's (owner: an artistic choice). Not covered: whole episodes, brighter
+upconversions, other displays.
+
+Resolution: row "all three the same" of the pre-registered table: `auto` does no harm on a
+TrueHDR upconversion, so `docs/LOOK.md` gets no TrueHDR note.
+
 ### 2026-12-21: E1.2, E19.5 The CI token and the TrueHDR handoff decided (PR #217)
 
 Steps:
