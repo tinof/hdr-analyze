@@ -24,7 +24,7 @@ scenario, and a fix. No style notes. Cover all three areas:
 - Repo contracts from CLAUDE.md: the L1 sidecar schema and version on both sides, the +cuda
   version probe, luminance_mapping names, --help option probes, resume_settings for
   artifact-affecting flags, CPU/CUDA bit-identical arithmetic and buffer layouts (kernels.cu vs
-  gpu.rs), mkvdovi never re-encodes video, no silent clamp, the HLG colour contract.
+  gpu/mod.rs), mkvdovi never re-encodes video, no silent clamp, the HLG colour contract.
 - Tests and gates: does the change carry tests for what it changes, would a test skip silently,
   are L1 references updated on purpose, is there evidence for the item's acceptance gate.
 
