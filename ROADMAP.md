@@ -523,8 +523,8 @@ The detailed gap table and validation method live in
   captured baseline per listed feature.
 - [WS6.9][owner][reassess] View or measure the neutral-finder probe on the LG OLED C9. Read by eye
   on 2026-10-29 (status above): gate not met; what remains is the metered run on the "Metered
-  tests (later)" list (owner, 2026-10-29), with `probe_meter.py check` first and the WS6.8 build in
-  `~/mkvdovi-work/ws6-neutral-probe-2026-10-27/build/`, re-delivered as a Plex show. Gate: the apparent
+  tests (later)" list (owner, 2026-10-29), with `probe_meter.py check` first and the WS6.8 build,
+  lost with the Windows PC (2026-12-21), rebuilt on the Oracle host and delivered through Jellyfin. Gate: the apparent
   neutral BL chroma code per gain recorded in the log (to about ±0.5 code by eye, ±0.25 metered),
   with the fit of neutral code against gain. Its intercept at gain 0 is the input-side reading
   (arm A: 911.6 under `code / 1023`, 912.4 under `code / 1024`, 912.2 under a 12-bit `4·code / 4095`
@@ -616,15 +616,15 @@ The detailed gap table and validation method live in
 - **Status:** Core complete. CI runs the L1 regression gate, the `--features cuda` clippy and
   synthetic accuracy; history in [the log](docs/ROADMAP_LOG.md) (2026-10-29). Open: E1.2–E1.4.
 - **Gate:** (owner, 2026-10-17; (2) on Modal since 2026-12-19) (1) the WS0 gate (step 1 merged
-  into WS0.1). (2) A CI job runs `scripts/gpu-parity.sh` on Modal for pushes to `main`/`fix-*` and
-  PRs from this repository's branches, never for fork PRs (outside code with the token), and blocks
-  on failure. (3) A CI job compiles `kernels.cu` with NVRTC from the pip wheel, without a GPU, and is
+  into WS0.1). (2) A CI job runs `scripts/gpu-parity.sh` on Modal for PRs from this repository's
+  branches whose diff touches a `cuda-parity` path (`.claude/workflow.md` "## Gates"; owner,
+  2026-12-21), never for fork PRs (outside code with the token), and blocks on failure. (3) A CI job compiles `kernels.cu` with NVRTC from the pip wheel, without a GPU, and is
   red on a deliberately broken kernel.
 - **Checked 2026-12-04 @688c99a:** CI's lint job already compiles `kernels.cu` without a GPU
   (`scripts/gen-kernels-ptx.sh --check`); E1.3 has only the broken-kernel proof left.
 - [E1.2][owner] Decide whether CI gets the owner's Modal token as a secret. Gate: the answer, here.
-  Answered 2026-12-21 (owner): yes, for runs that touch `analysis/`, `kernels.cu` or `ffmpeg_io.rs` only.
-- [E1.4][desk] The CI job of gate (2), only on the analysis paths of E1.2. Gate: gate (2). Needs: E1.2 (yes).
+  Answered 2026-12-21 (owner): yes, for analysis PRs only (gate (2) names the paths).
+- [E1.4][desk] The CI job of gate (2). Gate: gate (2). Needs: E1.2 (yes).
 - [E1.3][desk] Spike: an NVRTC compile-only check of `kernels.cu` without a GPU. Gate: the item's
   gate (3).
 
@@ -877,14 +877,15 @@ The detailed gap table and validation method live in
   `--look auto`, `--require-gpu`): run inside `rtx-vsr-modal`'s Modal GPU worker or locally after
   download; document in `docs/INSTALLATION.md` once settled. Gate: decision recorded here and in
   `rtx-vsr-modal` F8.1. Needs: E19.3. Decided 2026-12-21 (owner): locally after download, as F8.1
-  chose; on the Oracle host the measuring pass goes to Modal through `tools/modal_gpu/mkvdovi_modal.py`.
-- [E19.8][owner] Put `corpus/dev`, `corpus/qual` and `rpu-baseline` on Google Drive
+  chose; on the Oracle host the measuring pass goes to Modal through `tools/modal_gpu/mkvdovi_modal.py`
+  with `--peak-estimator percentile` (the script refuses `--require-gpu`: it always measures on a GPU).
+- [E19.8][desk] Put `corpus/dev`, `corpus/qual` and `rpu-baseline` on Google Drive
   (`mkvdovi-corpus/`) and link them on the Oracle host. Gate: probe `corpus` passes, and one
   development cut reproduces its accepted baseline. Owner part done 2026-12-21: the 62 raw cuts
   (33 dev, 29 holdout) are in `mkvdovi-corpus/incoming/`, complete against their `cuts.json`. The
   built corpus (manifests, truth, accepted baselines) and the local-only scoring branch were on the
-  owner's Windows PC, which is gone; E19.9 and E19.10 rebuild them.
-- [E19.9][corpus] Rebuild `corpus/dev` on the Oracle host from the Drive cuts (manifests, truth,
+  owner's Windows PC, which is gone; E19.9 and E19.10 rebuild them. Needs: E19.10.
+- [E19.9][desk] Rebuild `corpus/dev` on the Oracle host from the Drive cuts (manifests, truth,
   shot lists; the synthetic cuts regenerated) and keep the holdout cuts unanalyzed under
   `corpus/qual/holdout`; keep a copy of the built corpus on Drive. Gate: probe `corpus` passes, every
   dev cut has its manifest and truth, and the holdout files match Drive byte for byte.

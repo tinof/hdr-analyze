@@ -104,6 +104,8 @@ gh attestation verify hdr-analyze-<version>-<target>.tar.gz -R tinof/hdr-analyze
 - The runtime tools listed in the next section.
 
 Without an NVIDIA GPU you can rent one for the measuring pass only: [MODAL.md](MODAL.md).
+An HDR10 episode that `rtx-vsr-modal` made with TrueHDR gets its Dolby Vision the same way,
+locally after the download: `uv run tools/modal_gpu/mkvdovi_modal.py <file> --peak-estimator percentile`.
 
 ## Runtime tools
 
