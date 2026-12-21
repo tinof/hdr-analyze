@@ -57,13 +57,13 @@ Only IDs inside an owner-list entry's bold lead count as waiting for the owner.
 <!-- roadmap-next: rev=7 scope=all config=4ee7f8cb3938 probes=gpu:fail,corpus:fail,setsid:ok ready=97d81e6764c6 -->
 
 **Reassess:** Steering 2026-12-19. Test 8.4 playback first and handle look failures while awaiting the C9 verdict.
+**Reassess:** stop-point (WS4.11, PR #215): the C9 applies L3, L8 power and L8 saturation in 8.4, so WS4.12 onward may start; plan the deferred Nuvio manifest and per-target L8 checks.
 
 ### Waiting for the owner
 
 Steps that need a decision, material or a test only the owner can provide. Other steps of the
 same item stay startable. `/ship:roadmap-next` reads this list; remove an entry when it is settled.
 
-- **WS4.11:** view the HLG 8.4 pulse file on the C9 (built 2026-12-19).
 - **WS6.9: metered, on the "Metered tests (later)" list below** (owner, 2026-10-29).
 - **FEL:** offline work reopened (owner, 2026-11-12); no step or gate on `main` yet.
 - **E1.2:** whether CI gets the Modal token. **E19.8:** upload the corpus to Google Drive.
@@ -89,7 +89,7 @@ tagged `Release: minor` merges.
 
 | Release | Content | Trigger / gate |
 |---|---|---|
-| none | WS4.11, E13.6–E13.21, E14.3–E14.6 (tests and the pre-PR gate only; order in E14) | No user-visible change |
+| none | E13.6–E13.21, E14.3–E14.6 (tests and the pre-PR gate only; order in E14) | No user-visible change |
 | next patch | WS4.10, E7.6 | Batch with other fixes |
 | a later minor | WS4.12, WS4.20, WS4.13, WS4.14 (HLG sidecar and opt-in looks) | MINOR |
 | a later minor | WS1.6 (default estimator change; the opt-in WS1.5 shipped in v0.9.0) | MINOR |
@@ -105,7 +105,7 @@ and 7 about how it is judged. The evidence for each priority is in its items and
 
 **Focus (set 2026-12-19):** WS4.11, WS4.10; which 8.4 trims reach the C9, and failed look requests.
 
-1. **HLG → Profile 8.4 composer and grading** (P8, WS6.9, WS4.11, WS4.12, WS4.20, WS4.13, WS4.21, WS4.14, WS4.22, WS4.23). `--hlg-composer bt2100` is the default (owner);
+1. **HLG → Profile 8.4 composer and grading** (P8, WS6.9, WS4.12, WS4.20, WS4.13, WS4.21, WS4.14, WS4.22, WS4.23). `--hlg-composer bt2100` is the default (owner);
    `preset` is the fallback.
    Outcome: an HLG file converted to Dolby Vision shows its original's colours and brightness on
    a Dolby Vision TV, with optional grading tested on the Shield Pro and C9.
@@ -451,8 +451,9 @@ The detailed gap table and validation method live in
 
 ### WS4: generated L3 and trims (the look)
 
-- **Status:** Open; Focus. WS4.1–WS4.4 and WS4.7–WS4.9 are in ([log](docs/ROADMAP_LOG.md));
-  open: CPU cost, review, a failed look step, HLG, the colourist.
+- **Status:** Open; Focus. WS4.1–WS4.4, WS4.7–WS4.9 and WS4.11 (the C9 applies L3 and L8 in
+  8.4) are in ([log](docs/ROADMAP_LOG.md)); open: CPU cost, review, a failed look step, HLG
+  grading, the colourist.
 - **Gate:** HDR10 default validated on one title and one display (owner). WS4.16 widens it. HLG requires WS4.22 and WS4.23.
 - **Checked 2026-12-15 @bcc365a:** `mkvdovi/src/pipeline/config.rs:82` applies the look to shots.
 - [WS4.5][owner][reassess] Weekly review of the conversion records and advised looks; refit
@@ -463,10 +464,6 @@ The detailed gap table and validation method live in
 - [WS4.10][desk] A failed look step stops and says why: `--look FILE` refuses an unusable file,
   the advisor retries, and one command runs analysis, advisor and conversion and asks on a
   failure. Gate: tests red on the parent.
-- [WS4.11][owner][reassess] View one 8.4 file on the C9 (Jellyfin, Shield Pro): L1 average, L3, L8
-  power and L8 saturation pulses and a steady control. Gate: the owner reports pulse or steady per
-  section. Advance only controls that respond; stop if neither L3 nor L8 does. Nuvio manifests and
-  the per-target L8 split come after a response. See [HLG trials](docs/ROADMAP_LOG.md#hlg-trials).
 - [WS4.12][gpu] Sidecar active-area linear luminance for both HLG composers. Gate: CPU/CUDA
   patches agree, stale caches miss, PQ unchanged, `scripts/gpu-parity.sh` passes. Needs: WS4.11.
 - [WS4.20][desk] Opt-in 8.4 L3 residuals against written L1. Gate: ordered effective levels on

@@ -22,6 +22,13 @@ alternates one level every 2 s over a fixed pattern.
 | L3 average offset | CM v4.0 | pulse |
 | L6, L11 | CM v4.0 | steady |
 
+A third round (2026-12-21, WS4.11) played a Profile 8.4 HLG file (`bt2100` composer, CM v4.0)
+through Jellyfin on the same Nvidia Shield into the C9, Dolby Vision Cinema, with the Dolby
+Vision badge shown. L1 average, L3 average
+offset and L8 power (100, 600 and 1000 nits together) pulsed the whole picture's brightness; L8
+saturation gain pulsed the colours and left the greys steady; the control stayed steady. So the
+C9 reads L3 and L8 in 8.4 RPUs as in 8.1, and L8 power acts, which no 8.1 round tested.
+
 The C9 runs its CM v4.0 mapping when the RPU carries L254 and then reads L8 and L3, not L2.
 Without L254 it reads L2. The 2026-11-25 reading "the C9 ignores L2 trims" came from L2 inside
 CM v4.0 RPUs. No open renderer applies L3 or a trim, so only a device can show their effect.
@@ -299,8 +306,8 @@ Agent (routine; owner may override), the plan for WS4.10:
 
 Agent, the order for HLG:
 
-- First a pulse test (WS4.11). Every trim result above comes from Profile 8.1 RPUs; nothing shows
-  that the C9 applies L3 or L8 in a Profile 8.4 RPU.
+- First a pulse test (WS4.11). Result 2026-12-21: the C9 applies L3, L8 power and L8 saturation
+  in a Profile 8.4 RPU ("What a display applies").
 - Then the light level (WS4.12): sidecar v9 records it for PQ input only.
 - Then `--look` for generated 8.4 RPUs, off by default (WS4.13). The average mapping and the
   look's sizes come from PQ titles, so a blinded A/B on an HLG title decides the default.
@@ -365,7 +372,7 @@ Agent (routine; owner may override), the plan per step:
   levels on every shot (WS4.3 gate, 2026-12-08). `--look l3` reproduces version C on all 955. Four
   near-black shots keep an L1 + L3 average above their maximum, as viewed; the record counts them.
 - The fit rests on a dark title with two shots above 1400 codes; above the crossing the mean is
-  kept. HDR10+ hybrid input takes the same rule. HLG (Profile 8.4) has no look yet (WS4.11 to
+  kept. HDR10+ hybrid input takes the same rule. HLG (Profile 8.4) has no look yet (WS4.12 to
   WS4.14).
 - Two advisor runs on one title differ by 19 to 69 trim codes, and two titles by as little as
   20 (WS4.15 gate run). No viewing test has compared an advised look with `auto`.
