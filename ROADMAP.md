@@ -884,10 +884,11 @@ The detailed gap table and validation method live in
   development cut reproduces its accepted baseline. Owner part done 2026-12-21: the 62 raw cuts
   (33 dev, 29 holdout) are in `mkvdovi-corpus/incoming/`, complete against their `cuts.json`. The
   built corpus (manifests, truth, accepted baselines) and the local-only scoring branch were on the
-  owner's Windows PC, which is gone; E19.9 and E19.10 rebuild them. Needs: E19.10.
+  owner's Windows PC, which is gone; E19.9 and E19.10 rebuild them. `rpu-baseline` survived on
+  the Oracle host (`~/mkvdovi-work/rpu-baseline/`, 0.10.0 and 0.10.1). Needs: E19.10.
 - [E19.9][desk] Rebuild `corpus/dev` on the Oracle host from the Drive cuts (manifests, truth,
   shot lists; the synthetic cuts regenerated) and keep the holdout cuts unanalyzed under
-  `corpus/qual/holdout`; keep a copy of the built corpus on Drive. Gate: probe `corpus` passes, every
+  `corpus/qual/holdout`; keep a copy of the built corpus and of `rpu-baseline` on Drive. Gate: probe `corpus` passes, every
   dev cut has its manifest and truth, and the holdout files match Drive byte for byte.
 - [E19.10][corpus] Rebuild the local-only scoring branch and its pre-push guard (TESTING.md §7).
   Gate: the guard refuses the branch, and every dev cut has an accepted baseline. Needs: E19.9.
