@@ -81,6 +81,24 @@ and a brighter HLG title in the development corpus for WS4.13.
   justifies builder, manifest, player and preview changes. No HDR10-trained residual model
   without held-out HLG references. Keep P14 reshaping and P16.6 separate.
 
+### 2026-12-21: WS4.11 View one 8.4 file on the C9 (PR #215)
+
+Step: - [WS4.11][owner][reassess] View one 8.4 file on the C9 (Jellyfin, Shield Pro): L1 average, L3, L8
+  power and L8 saturation pulses and a steady control. Gate: the owner reports pulse or steady per
+  section. Advance only controls that respond; stop if neither L3 nor L8 does. Nuvio manifests and
+  the per-target L8 split come after a response. See [HLG trials](docs/ROADMAP_LOG.md#hlg-trials).
+
+Evidence: the owner viewed the blinded pulse file (HLG trials above) on 2026-12-21 through
+Jellyfin on the Nvidia Shield TV Pro into the LG OLED C9, Dolby Vision Cinema, with the Dolby
+Vision badge shown. Reported per section, read against the key in
+`~/mkvdovi-work/ws4-11-pulse84-2026-12-19/plan.txt`: 1 (L8 saturation) pulse, colours only; 2 (L8
+power) pulse, whole picture; 3 (control) steady; 4 (L1 average) pulse, whole picture; 5 (L3
+average offset) pulse, whole picture. Not covered: other players and TVs, the 100 and 600-nit
+split, L8 slope and mid contrast in 8.4, Nuvio manifest playback.
+
+Resolution: the C9 applies L3 and L8 (power and saturation) in Profile 8.4 RPUs; the HLG grading
+steps (WS4.12 onward) may start.
+
 ### 2026-12-19: E19.7 User docs lead with Modal (PR #208)
 
 - [E19.7][desk] User docs lead with Modal: `README.md`, `docs/MODAL.md`, installation and CLI docs.
