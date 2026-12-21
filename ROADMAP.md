@@ -66,16 +66,18 @@ same item stay startable. `/ship:roadmap-next` reads this list; remove an entry 
 
 - **WS6.9: metered, on the "Metered tests (later)" list below** (owner, 2026-10-29).
 - **FEL:** offline work reopened (owner, 2026-11-12); no step or gate on `main` yet.
-- **E1.2:** whether CI gets the Modal token. **E19.8:** upload the corpus to Google Drive.
+- **WS4.19:** view the TrueHDR look set in Jellyfin (built 2026-12-21).
 
 ### Metered tests (later)
 
-Tests that need the owner's X-Rite i1Display Pro on the Windows PC. The owner runs them when the
-roadmap reaches them; by-eye tests come first (owner, 2026-10-29). Each one also has an entry
+Tests that need the owner's X-Rite i1Display Pro. The owner runs them when the roadmap reaches
+them; by-eye tests come first (owner, 2026-10-29). The Windows PC that read the meter is gone
+(owner, 2026-12-21), and the WS6.8 build with it: a metered run first rebuilds the probe on the
+Oracle host and reads the meter from the MacBook (ArgyllCMS runs on macOS). Each one also has an entry
 under "Waiting for the owner", which is the list `/ship:roadmap-next` reads.
 
-- **WS6.9: meter the neutral-finder probe** (the WS6.8 files, 15 runs, about 40 minutes;
-  ArgyllCMS 3.5.0 on the PC). It measures the per-gain neutral with an instrument (WS6.9).
+- **WS6.9: meter the neutral-finder probe** (the WS6.8 files, rebuilt, 15 runs, about 40 minutes;
+  ArgyllCMS 3.5.0 or later). It measures the per-gain neutral with an instrument (WS6.9).
 
 ### Release plan (2026-11-04)
 
@@ -490,7 +492,8 @@ The detailed gap table and validation method live in
 - [WS4.19][owner][reassess] C9 playback check on a `rtx-vsr-modal` TrueHDR 4K HDR10 episode
   (`--peak-estimator percentile` with `--look auto` vs `off` and `l3`): confirm whether `auto`
   holds on SDR-to-HDR upconversions or needs a TrueHDR note in `docs/LOOK.md`. Gate: owner's
-  verdict in the log.
+  verdict in the log. Built 2026-12-21 as a blinded 5-minute clip (owner's choice, not a whole
+  episode): Jellyfin collection "WS4.19 TrueHDR look", key in `~/mkvdovi-work/ws4-19-truehdr-2026-12-21/`.
 
 ### WS5: CM metadata XML export
 
@@ -620,7 +623,8 @@ The detailed gap table and validation method live in
 - **Checked 2026-12-04 @688c99a:** CI's lint job already compiles `kernels.cu` without a GPU
   (`scripts/gen-kernels-ptx.sh --check`); E1.3 has only the broken-kernel proof left.
 - [E1.2][owner] Decide whether CI gets the owner's Modal token as a secret. Gate: the answer, here.
-- [E1.4][desk] The CI job of gate (2). Gate: gate (2). Needs: E1.2 (yes).
+  Answered 2026-12-21 (owner): yes, for runs that touch `analysis/`, `kernels.cu` or `ffmpeg_io.rs` only.
+- [E1.4][desk] The CI job of gate (2), only on the analysis paths of E1.2. Gate: gate (2). Needs: E1.2 (yes).
 - [E1.3][desk] Spike: an NVRTC compile-only check of `kernels.cu` without a GPU. Gate: the item's
   gate (3).
 
@@ -872,10 +876,20 @@ The detailed gap table and validation method live in
 - [E19.5][owner] Decide the `rtx-vsr-modal` HDR10-to-DV handoff (`--peak-estimator percentile`,
   `--look auto`, `--require-gpu`): run inside `rtx-vsr-modal`'s Modal GPU worker or locally after
   download; document in `docs/INSTALLATION.md` once settled. Gate: decision recorded here and in
-  `rtx-vsr-modal` F8.1. Needs: E19.3.
+  `rtx-vsr-modal` F8.1. Needs: E19.3. Decided 2026-12-21 (owner): locally after download, as F8.1
+  chose; on the Oracle host the measuring pass goes to Modal through `tools/modal_gpu/mkvdovi_modal.py`.
 - [E19.8][owner] Put `corpus/dev`, `corpus/qual` and `rpu-baseline` on Google Drive
   (`mkvdovi-corpus/`) and link them on the Oracle host. Gate: probe `corpus` passes, and one
-  development cut reproduces its accepted baseline.
+  development cut reproduces its accepted baseline. Owner part done 2026-12-21: the 62 raw cuts
+  (33 dev, 29 holdout) are in `mkvdovi-corpus/incoming/`, complete against their `cuts.json`. The
+  built corpus (manifests, truth, accepted baselines) and the local-only scoring branch were on the
+  owner's Windows PC, which is gone; E19.9 and E19.10 rebuild them.
+- [E19.9][corpus] Rebuild `corpus/dev` on the Oracle host from the Drive cuts (manifests, truth,
+  shot lists; the synthetic cuts regenerated) and keep the holdout cuts unanalyzed under
+  `corpus/qual/holdout`; keep a copy of the built corpus on Drive. Gate: probe `corpus` passes, every
+  dev cut has its manifest and truth, and the holdout files match Drive byte for byte.
+- [E19.10][corpus] Rebuild the local-only scoring branch and its pre-push guard (TESTING.md §7).
+  Gate: the guard refuses the branch, and every dev cut has an accepted baseline. Needs: E19.9.
 
 ### E20: delivery throughput
 
