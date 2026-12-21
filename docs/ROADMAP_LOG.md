@@ -81,6 +81,15 @@ and a brighter HLG title in the development corpus for WS4.13.
   justifies builder, manifest, player and preview changes. No HDR10-trained residual model
   without held-out HLG references. Keep P14 reshaping and P16.6 separate.
 
+### 2026-12-21: WS4.15 one answer per look at effort `high` (no step closed)
+
+- **Owner (2026-12-21):** the advisor takes one answer per look instead of the median of three, at
+  effort `high` instead of `low`, on Opus 5.6 (the `opus` alias). No benchmark first.
+- **Built:** the median, the spread and the three-answer loop left `look-advisor.py`. The note lost
+  `answers` and `spread`, and a kept raw answer is `call-<n>.json`. A run makes at most four calls.
+- **WS4.15's gate stays open.** Its 2026-12-10 run used three answers from Opus 5.5 at `low`, so
+  the next gate run measures the new setting from scratch.
+
 ### 2026-12-21: WS4.10 A failed look step stops and says why (PR #220)
 
 Step:

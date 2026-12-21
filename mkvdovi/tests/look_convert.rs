@@ -93,7 +93,7 @@ fn one_command_converts_with_the_advised_look() {
     let output = convert_with_look(dir, &path, None, &["--", "--hwaccel", "none"]);
     let log = log_of(&output);
     assert_eq!(status_of(&output), 0, "{log}");
-    assert_eq!(calls(dir), 3);
+    assert_eq!(calls(dir), 1);
     let look = std::fs::read(dir.join(ADVISED)).unwrap();
     let name = format!("file:{}", &sha256(&look)[..12]);
     assert_eq!(read_json(&dir.join(RECORD))["look"], name);
@@ -156,10 +156,10 @@ fn a_failed_advisor_asks_on_a_terminal() {
     no_budget(dir);
     let budget = std::fs::read_to_string(dir.join("reply")).unwrap();
     let good = (envelope(&answer()).to_string(), 0);
-    replies(dir, &[(budget, 0), good.clone(), good.clone(), good]);
+    replies(dir, &[(budget, 0), good]);
     let output = convert_with_look(dir, &path, Some("t"), &flags);
     assert_eq!(status_of(&output), 0, "{}", log_of(&output));
-    assert_eq!(calls(dir), 4);
+    assert_eq!(calls(dir), 2);
     let look = std::fs::read(dir.join(ADVISED)).unwrap();
     let name = format!("file:{}", &sha256(&look)[..12]);
     assert_eq!(read_json(&dir.join(RECORD))["look"], name);
@@ -258,7 +258,7 @@ fn the_options_and_the_accepted_measurements_reach_the_advisor() {
         "--model",
         "some-model",
         "--effort",
-        "high",
+        "medium",
         "--",
         "--hwaccel",
         "none",
@@ -269,7 +269,7 @@ fn the_options_and_the_accepted_measurements_reach_the_advisor() {
     assert!(!dir.join(SIDECAR).exists(), "the title was measured again");
     let argv = std::fs::read_to_string(dir.join("claude.argv")).unwrap();
     assert!(
-        argv.contains("--model\nsome-model\n--effort\nhigh\n"),
+        argv.contains("--model\nsome-model\n--effort\nmedium\n"),
         "{argv}"
     );
     let look = std::fs::read(dir.join("other.json")).unwrap();
@@ -429,7 +429,7 @@ fn the_advisor_never_reads_measurements_mkvdovi_passed_over() {
     write_sidecar(dir, &coarse);
     let output = convert_with_look(dir, &path, None, &flags);
     assert_eq!(status_of(&output), 0, "{}", log_of(&output));
-    assert_eq!(calls(dir), 3);
+    assert_eq!(calls(dir), 1);
 }
 
 /// Review F5: a look file called `off`, `auto` or `l3` is passed as a path, not as that mode.
