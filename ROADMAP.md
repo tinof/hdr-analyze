@@ -58,6 +58,7 @@ Only IDs inside an owner-list entry's bold lead count as waiting for the owner.
 
 **Reassess:** Steering 2026-12-19. Test 8.4 playback first and handle look failures while awaiting the C9 verdict.
 **Reassess:** stop-point (WS4.11, PR #215): the C9 applies L3, L8 power and L8 saturation in 8.4, so WS4.12 onward may start; plan the deferred Nuvio manifest and per-target L8 checks.
+**Reassess:** stop-point (WS4.19, PR #218): `auto` does no harm on a TrueHDR upconversion (owner, C9; no visible difference from off or l3), so `docs/LOOK.md` gets no TrueHDR note.
 
 ### Waiting for the owner
 
@@ -66,7 +67,6 @@ same item stay startable. `/ship:roadmap-next` reads this list; remove an entry 
 
 - **WS6.9: metered, on the "Metered tests (later)" list below** (owner, 2026-10-29).
 - **FEL:** offline work reopened (owner, 2026-11-12); no step or gate on `main` yet.
-- **WS4.19:** view the TrueHDR look set in Jellyfin (built 2026-12-21).
 
 ### Metered tests (later)
 
@@ -453,9 +453,9 @@ The detailed gap table and validation method live in
 
 ### WS4: generated L3 and trims (the look)
 
-- **Status:** Open; Focus. WS4.1–WS4.4, WS4.7–WS4.9 and WS4.11 (the C9 applies L3 and L8 in
-  8.4) are in ([log](docs/ROADMAP_LOG.md)); open: CPU cost, review, a failed look step, HLG
-  grading, the colourist.
+- **Status:** Open; Focus. WS4.1–WS4.4, WS4.7–WS4.9, WS4.11 (the C9 applies L3 and L8 in 8.4) and
+  WS4.19 (`auto` does no harm on a TrueHDR upconversion) are in ([log](docs/ROADMAP_LOG.md)); open:
+  CPU cost, review, a failed look step, HLG grading, the colourist.
 - **Gate:** HDR10 default validated on one title and one display (owner). WS4.16 widens it. HLG requires WS4.22 and WS4.23.
 - **Checked 2026-12-15 @bcc365a:** `mkvdovi/src/pipeline/config.rs:82` applies the look to shots.
 - [WS4.5][owner][reassess] Weekly review of the conversion records and advised looks; refit
@@ -489,11 +489,6 @@ The detailed gap table and validation method live in
 - [WS4.17][desk] The owner's verdicts reach the advisor's prompt. Gate: tests red on the parent.
 - [WS4.18][desk] Look file version 2: a look per sequence of shots, in `mkvdovi` and the advisor.
   Gate: tests red on the parent; a version 1 file gives the same RPU. Needs: WS4.16.
-- [WS4.19][owner][reassess] C9 playback check on a `rtx-vsr-modal` TrueHDR 4K HDR10 episode
-  (`--peak-estimator percentile` with `--look auto` vs `off` and `l3`): confirm whether `auto`
-  holds on SDR-to-HDR upconversions or needs a TrueHDR note in `docs/LOOK.md`. Gate: owner's
-  verdict in the log. Built 2026-12-21 as a blinded 5-minute clip (owner's choice, not a whole
-  episode): Jellyfin collection "WS4.19 TrueHDR look", key in `~/mkvdovi-work/ws4-19-truehdr-2026-12-21/`.
 
 ### WS5: CM metadata XML export
 
