@@ -452,3 +452,30 @@ fn a_look_file_named_like_a_mode_is_passed_as_a_file() {
         assert!(dir.join(name).is_file());
     }
 }
+
+/// Review F6: a look file in the place of the output would pass as the converted title, and one in
+/// the place of the record would be replaced by it.
+#[test]
+fn an_out_in_the_place_of_a_conversion_file_is_refused() {
+    require_tools!();
+    let temp = tempfile::tempdir().unwrap();
+    let dir = temp.path();
+    let path = title(dir);
+    let source = std::fs::read(dir.join(SOURCE)).unwrap();
+    for out in [
+        OUTPUT,
+        RECORD,
+        SOURCE,
+        "clip_measurements.bin",
+        "bin/../clip.DV.mkv",
+    ] {
+        let args = ["--out", out, "--overwrite", "--", "--hwaccel", "none"];
+        let output = convert_with_look(dir, &path, None, &args);
+        let log = log_of(&output);
+        assert_eq!(status_of(&output), 2, "{out}: {log}");
+        assert!(log.contains("a file of the conversion itself"), "{log}");
+        assert_eq!(calls(dir), 0, "{out}");
+        assert!(!dir.join(OUTPUT).exists(), "{out}");
+        assert_eq!(std::fs::read(dir.join(SOURCE)).unwrap(), source);
+    }
+}

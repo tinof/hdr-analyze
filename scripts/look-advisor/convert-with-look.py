@@ -25,6 +25,7 @@ Standard library only. Needs mkvdovi with its tools, and what look-advisor.py ne
 
 import argparse
 import json
+import os
 import shlex
 import shutil
 import subprocess
@@ -97,6 +98,17 @@ def refusal(args):
         return f"{args.mkvdovi} is not on PATH"
     if not args.out.parent.is_dir():
         return f"the folder of --out {args.out.parent} does not exist"
+    # --out must not take the place of what the conversion reads or writes: mkvdovi would skip the
+    # title as converted, or replace the look with its record.
+    stem = args.input.stem
+    taken = [args.input, args.input.with_name(f"{stem}.DV.mkv")]
+    taken.append(args.input.with_name(f"{stem}.DV.look.json"))
+    for measured in measurement_files(args):
+        taken += [measured, l1_of(measured)]
+    taken = {os.path.realpath(path) for path in taken}
+    for path in (args.out, args.out.with_name(f"{args.out.stem}.advice.json")):
+        if os.path.realpath(path) in taken:
+            return f"--out would write {path}, a file of the conversion itself; name another"
     if args.out.is_dir():
         return f"{args.out} is a folder"
     if args.out.exists() and not args.overwrite:
