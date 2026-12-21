@@ -81,6 +81,35 @@ and a brighter HLG title in the development corpus for WS4.13.
   justifies builder, manifest, player and preview changes. No HDR10-trained residual model
   without held-out HLG references. Keep P14 reshaping and P16.6 separate.
 
+### 2026-12-21: E1.2, E19.5 The CI token and the TrueHDR handoff decided (PR #217)
+
+Steps:
+
+- [E1.2][owner] Decide whether CI gets the owner's Modal token as a secret. Gate: the answer, here.
+  Answered 2026-12-21 (owner): yes, for analysis PRs only (gate (2) names the paths).
+
+- [E19.5][owner] Decide the `rtx-vsr-modal` HDR10-to-DV handoff (`--peak-estimator percentile`,
+  `--look auto`, `--require-gpu`): run inside `rtx-vsr-modal`'s Modal GPU worker or locally after
+  download; document in `docs/INSTALLATION.md` once settled. Gate: decision recorded here and in
+  `rtx-vsr-modal` F8.1. Needs: E19.3. Decided 2026-12-21 (owner): locally after download, as F8.1
+  chose; on the Oracle host the measuring pass goes to Modal through `tools/modal_gpu/mkvdovi_modal.py`
+  with `--peak-estimator percentile` (the script refuses `--require-gpu`: it always measures on a GPU).
+
+Evidence: the owner's answers in the session of 2026-12-21. E1.2: yes, for analysis PRs only;
+E1's gate (2) now limits the Modal parity job to this repository's PRs that touch a
+`cuda-parity` path, so E1.4 may start. E19.5: locally after download, which is the decision
+`rtx-vsr-modal` F8.1 recorded on 2026-12-14 (its `ROADMAP.md` F8, "Decided 2026-12-14"); on the
+Oracle host the measuring pass runs on Modal. `docs/INSTALLATION.md` names the command. A
+5-minute TrueHDR clip took that path for WS4.19: measured on a T4 in 32 s, then converted
+locally with `--look off`, `l3` and `auto`, each passing `--verify`.
+
+Also recorded in the PR: the owner's Windows PC is gone. The 62 raw corpus cuts survived on
+Google Drive and `rpu-baseline` on the Oracle host; the built corpus, the local-only scoring
+branch, the look records and the WS6.8 probe build did not. E19.8's owner part is done, E19.9
+and E19.10 rebuild the rest, and WS6.9's metered run waits for a rebuilt probe.
+
+Resolution: E1.2 and E19.5 closed; E1.4 is startable.
+
 ### 2026-12-21: WS4.11 View one 8.4 file on the C9 (PR #215)
 
 Step: - [WS4.11][owner][reassess] View one 8.4 file on the C9 (Jellyfin, Shield Pro): L1 average, L3, L8

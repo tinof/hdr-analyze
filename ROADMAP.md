@@ -614,7 +614,7 @@ The detailed gap table and validation method live in
 ### E1: regression gates
 
 - **Status:** Core complete. CI runs the L1 regression gate, the `--features cuda` clippy and
-  synthetic accuracy; history in [the log](docs/ROADMAP_LOG.md) (2026-10-29). Open: E1.2–E1.4.
+  synthetic accuracy; E1.2 answered ([log](docs/ROADMAP_LOG.md)). Open: E1.3, E1.4.
 - **Gate:** (owner, 2026-10-17; (2) on Modal since 2026-12-19) (1) the WS0 gate (step 1 merged
   into WS0.1). (2) A CI job runs `scripts/gpu-parity.sh` on Modal for PRs from this repository's
   branches whose diff touches a `cuda-parity` path (`.claude/workflow.md` "## Gates"; owner,
@@ -622,8 +622,6 @@ The detailed gap table and validation method live in
   red on a deliberately broken kernel.
 - **Checked 2026-12-04 @688c99a:** CI's lint job already compiles `kernels.cu` without a GPU
   (`scripts/gen-kernels-ptx.sh --check`); E1.3 has only the broken-kernel proof left.
-- [E1.2][owner] Decide whether CI gets the owner's Modal token as a secret. Gate: the answer, here.
-  Answered 2026-12-21 (owner): yes, for analysis PRs only (gate (2) names the paths).
 - [E1.4][desk] The CI job of gate (2). Gate: gate (2). Needs: E1.2 (yes).
 - [E1.3][desk] Spike: an NVRTC compile-only check of `kernels.cu` without a GPU. Gate: the item's
   gate (3).
@@ -866,19 +864,13 @@ The detailed gap table and validation method live in
 
 ### E19: remote GPU measurement (Modal)
 
-- **Status:** Partial. The parity gate, one-command conversions and their docs are done (E19.1–E19.4,
-  E19.6, E19.7; [log](docs/ROADMAP_LOG.md) 2026-12-19). Open: E19.5, and E19.8 (the corpus).
+- **Status:** Partial. The parity gate, one-command conversions, their docs and the TrueHDR
+  handoff decision are done (E19.1–E19.7; [log](docs/ROADMAP_LOG.md)). Open: E19.8–E19.10, the corpus.
 - **Scope (owner, 2026-11-25):** a script outside the shipped binaries and the flags that make it
   safe (a third, `--measure-only`, 2026-12-19). No Modal or Python call inside `mkvdovi` or the
   analyzer; no shared endpoint.
   Pulled forward 2026-12-19 (owner): the Oracle ARM host replaces the RTX 4070 box, so GPU checks
   and conversions run on Modal.
-- [E19.5][owner] Decide the `rtx-vsr-modal` HDR10-to-DV handoff (`--peak-estimator percentile`,
-  `--look auto`, `--require-gpu`): run inside `rtx-vsr-modal`'s Modal GPU worker or locally after
-  download; document in `docs/INSTALLATION.md` once settled. Gate: decision recorded here and in
-  `rtx-vsr-modal` F8.1. Needs: E19.3. Decided 2026-12-21 (owner): locally after download, as F8.1
-  chose; on the Oracle host the measuring pass goes to Modal through `tools/modal_gpu/mkvdovi_modal.py`
-  with `--peak-estimator percentile` (the script refuses `--require-gpu`: it always measures on a GPU).
 - [E19.8][desk] Put `corpus/dev`, `corpus/qual` and `rpu-baseline` on Google Drive
   (`mkvdovi-corpus/`) and link them on the Oracle host. Gate: probe `corpus` passes, and one
   development cut reproduces its accepted baseline. Owner part done 2026-12-21: the 62 raw cuts
