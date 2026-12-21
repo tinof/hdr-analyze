@@ -94,12 +94,7 @@ the libplacebo that `scripts/build-libplacebo.sh` pins. The set is the `highRisk
 
 ## Routing
 
-| Built by | Tier 1 (default) | Tier 2 (high risk) |
-|---|---|---|
-| claude | codex | codex |
-| gemini | codex | codex + claude |
-| codex | claude | claude |
-| human | codex | codex + claude |
+default
 
 ## Testing rules
 
@@ -208,37 +203,31 @@ together. A builder agent (`opus-professor`, `fable-builder`) works under a hold
 `<git dir>/claude-builder.<run>.hold`, which `.claude/hooks/rust-check.sh` honors.
 
 `/ship:roadmap-batch` (contract 1.2, owner decisions 2026-11-15). `self-review` is left out on purpose, so
-a batch runs in routed mode: Claude builds, and each PR gets `/ship:land`'s review by the routing row before it
-merges (the plugin's review stand-in while Codex is disabled). Batch builds only steps tagged `[batch]` in `ROADMAP.md`. It does
+a batch runs in routed mode: Claude builds, and each PR gets `/ship:land`'s review by the plugin's reviewer
+order before it merges. Batch builds only steps tagged `[batch]` in `ROADMAP.md`. It does
 not read the Release plan or the E13 sequencing rule, so a step that either one holds back stays untagged.
 `## Unattended` is `none`: the repository deploys no service, and the pure moves E13.18 and E13.19 keep the
 normal review, because the line-exact move proof lives outside the repository (`/pre-pr-review`, "Pure move").
 
-`## Routing` is the plugin's default table without Gemini (owner decision 2026-10-24). Gemini (agy) had one
-confirmed finding, a docs P1 on PR #70, in about 25 review runs, and the Gemini 4 models did not change that:
-on the 14 cases of `.claude/review-eval/cases.json` (24 known defects, 2026-11-14) Hydrogen high reported 1
-as P0/P1 and 2 as minor notes, Argon medium none, Argon high 2 minor in 10 cases, Carbon medium (diff only)
-2 minor in 10 cases, and Hydrogen xhigh 2 P0/P1 and 1 minor in 12 cases. Gemini
-stays parked; the owner decides when a new result justifies the default rows. While Codex is disabled, the
-plugin reads every `codex` cell as its review stand-in (`review-rules.md`, "Review stand-in"), which
-the plugin picks by repository visibility (owner decision 2026-12-11). On 10 of the 14 cases the
-public-repository stand-in caught 6 of the 20 known defects (2026-11-26); its pr43 catch did not
-repeat in two later runs. While Codex is
-disabled, Tier 2 of a Claude-built change has one family left, the stand-in, and runs as one pass recorded
-as Tier 1 (`review-rules.md`, worked table); `review-surfaces` has no effect. When Codex is enabled again,
-Tier 2 of a Claude-built change has one family, Codex, on both surfaces (below): the round stays Tier 2 as
-`tier2Mode: single-family`, and both surfaces must complete. A diff that touches
-this file is reviewed under the base's routing and surfaces, and still shows the owner its diff before
-the merge. The standalone
+`## Routing` is `default` (owner decision 2026-12-21): the reviewers come from the plugin's reviewer order
+(`review-rules.md`, "Routing"), by what each family has left of its quota. In this public repository a
+Claude-built change gets CodeRabbit on Tier 1, with Codex and then Gemini behind it when CodeRabbit has no
+review left, CodeRabbit and Codex on Tier 2, and Gemini on a docs-only diff. The table that stood here until
+then is no longer read by the plugin. Why Gemini comes late for code: it had one confirmed finding, a docs P1
+on PR #70, in about 25 review runs, and on the 14 cases of `.claude/review-eval/cases.json` (24 known defects,
+2026-11-14) Hydrogen high reported 1 as P0/P1 and 2 as minor notes, Argon medium none, Argon high 2 minor in
+10 cases, Carbon medium (diff only) 2 minor in 10 cases, and Hydrogen xhigh 2 P0/P1 and 1 minor in 12 cases.
+On 10 of the 14 cases CodeRabbit caught 6 of the 20 known defects (2026-11-26); its pr43 catch did not
+repeat in two later runs. A diff that touches this file is reviewed under the base's routing, and still
+shows the owner its diff before the merge. The standalone
 `/pre-pr-review` Gemini pass is not part of `/ship:land` and runs only with `--gemini`; the `gemini-harness` entry stays
 in `## Gates`, which `/ship:land` still runs when its paths change.
 
-`review-surfaces: exec github` (contract 1.1, ship plugin 1.3.0; in effect only while Codex is enabled): the `codex` reviewer is the local cold
-`codex exec` pass and Codex's GitHub review (`chatgpt-codex-connector[bot]`, connected for this repo at
-chatgpt.com/settings/code-review on 2026-10-24). Automatic review did not fire on #70 or #71, so `/ship:land`
-waits a minute and then posts one `@codex review` per reviewed head. The GitHub review is not cold: it
-reads the PR text and `AGENTS.md`. It needs a check suite on the head for its push time; the CI
-`changes` job gives every PR one. A fix diff (step 9) is re-reviewed on exec only.
+`review-surfaces: exec github` has no effect since ship plugin 3.18.0: Codex reviews through the local cold
+`codex exec` pass only, and `/ship:land` posts no `@codex review`. The setting stays for the day the plugin
+reads it again. Codex's GitHub review (`chatgpt-codex-connector[bot]`) was connected for this repo at
+chatgpt.com/settings/code-review on 2026-10-24; it is not cold, because it reads the PR text and
+`AGENTS.md`.
 
 `## Gates` and `## Tier 2 paths` copy the path rules of `.claude/workflows/pre-pr-panel.js` (the gate set
 near the top, `highRisk` below it). Keep the two in sync: a path added on one side goes to the other in the
