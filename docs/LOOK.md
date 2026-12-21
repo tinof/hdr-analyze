@@ -220,8 +220,8 @@ look-advisor.py INPUT.mkv --sheets-only --sheets-dir DIR
   nits shown five times brighter. `sheets.tsv` names it in its `lifted_sheet` column.
 - The prompt asks for the title's own look. It shows `auto` as one dark, vivid episode's look,
   not as a starting point.
-- It takes one answer from a headless `claude -p` call (default: the `opus` alias, which is
-  Opus 5.6 since 2026-12-21, at effort `high`). `--timeout` (600 s) and `--max-budget-usd` (USD 2)
+- It takes one answer from a headless `claude -p` call (default: the `opus` alias at effort
+  `high`; the alias meant Opus 5.6 on 2026-12-21). `--timeout` (600 s) and `--max-budget-usd` (USD 2)
   apply to each call. A call may only read the sheets and answers the controls of a version 1 look
   file as JSON, with a reason for each.
 - A run repeats a call at most twice after a timeout or a `claude` error, each time after
@@ -242,10 +242,10 @@ look-advisor.py INPUT.mkv --sheets-only --sheets-dir DIR
   reported none.
 - Neither file, the prompt nor the sheets name a file, title or path.
 - Exit status 0: the file is written. Exit 1: a sheet, a Claude call or an answer failed, or
-  `claude` is not on `PATH`, and no file is written. The message says what the calls
-  so far cost, since no note is written ("spent USD 0.0712 on 2 calls, 1 of unknown cost"). A
-  failed write exits 1 too and also says the spend. Exit 2: refused before any work (arguments, input,
-  sidecar, `ffmpeg` or `ffprobe`).
+  `claude` is not on `PATH`, and no file is written. The message says what the calls so far cost,
+  since no note is written ("spent USD 0.0712 on 2 calls, 1 of unknown cost"). A failed write
+  exits 1 too and also says the spend. Exit 2: refused before any work (arguments, input, sidecar,
+  `ffmpeg` or `ffprobe`).
 - A run that fails once it has asked `claude` keeps the sheets and each call's raw output
   (`call-<n>.json`). The message names the folder: `--sheets-dir`, or a new
   `<out stem>.failed-*` beside `--out` (in the system's temp folder when that one cannot be
@@ -335,7 +335,7 @@ asked twice per row. No look file was written and no RPU changed.
 - The evidence at hand does not favour the median: two runs of three answers lay 19 to 69 codes
   apart (WS4.15), two single answers 37 to 62 (the table above). The two tests used different
   prompts and titles, so they are no direct comparison.
-- In that table a run at `high` cost as much as one at `low` and took 11 s longer.
+- In that table an Opus run at `high` cost USD 0.21 against 0.20 at `low`, and took 11 s longer.
 
 ## Decisions for WS4.10 to WS4.14 (2026-12-10)
 
