@@ -526,7 +526,7 @@ mod tests {
     }
 
     #[test]
-    fn an_unusable_look_file_falls_back_to_auto() {
+    fn an_unusable_look_file_is_refused_before_the_analyzer_is_probed() {
         let dir = tempfile::tempdir().unwrap();
         let invalid = dir.path().join("invalid.json");
         std::fs::write(
@@ -535,17 +535,16 @@ mod tests {
         )
         .unwrap();
         let missing = dir.path().join("missing.json");
-        for path in [invalid, missing] {
-            let setting = settled(
-                &["--look", path.to_str().unwrap()],
-                HdrFormat::Hdr10Unsupported,
-                true,
-            )
-            .0
-            .unwrap();
-            assert_eq!(setting.look, Some(Look::auto()), "{path:?}");
-            assert_eq!(setting.resume_token().as_deref(), Some(" look=auto"));
-            assert!(setting.explicit);
+        for (path, reason) in [
+            (invalid, "has version 2, and this mkvdovi reads version 1"),
+            (missing, "cannot be read ("),
+        ] {
+            let flags = ["--look", path.to_str().unwrap()];
+            let (result, probed) = settled(&flags, HdrFormat::Hdr10Unsupported, true);
+            let refusal = result.unwrap_err();
+            let expected = format!("The look file '{}' {reason}", path.display());
+            assert!(refusal.starts_with(&expected), "{refusal}");
+            assert!(!probed, "{path:?}");
         }
     }
 
