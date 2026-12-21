@@ -27,7 +27,8 @@ through Jellyfin on the same Nvidia Shield into the C9, Dolby Vision Cinema, wit
 Vision badge shown. L1 average, L3 average
 offset and L8 power (100, 600 and 1000 nits together) pulsed the whole picture's brightness; L8
 saturation gain pulsed the colours and left the greys steady; the control stayed steady. So the
-C9 reads L3 and L8 in 8.4 RPUs as in 8.1, and L8 power acts, which no 8.1 round tested.
+C9 reads the L3 average offset, L8 power and L8 saturation in 8.4 RPUs, and L8 power acts, which no
+8.1 round tested. Not tested in 8.4: L8 slope and mid contrast, and any single L8 target.
 
 The C9 runs its CM v4.0 mapping when the RPU carries L254 and then reads L8 and L3, not L2.
 Without L254 it reads L2. The 2026-11-25 reading "the C9 ignores L2 trims" came from L2 inside
