@@ -2,8 +2,8 @@
 //! carries the look the formula gives for the run's own measurements and `--verify` passes;
 //! `--look l3` writes the L3 alone; `--look off` writes neither; each conversion with a look
 //! leaves a record without names or paths; measurements without light levels are reused only by
-//! a look that needs none; a look file mkvdovi cannot use is a warning and the conversion takes
-//! `auto` (ROADMAP WS4.4: a look advisor's missing or bad file costs no conversion).
+//! a look that needs none; a look file mkvdovi cannot use stops the run before any work (ROADMAP
+//! WS4.10).
 //!
 //! Skipped (with a message) when ffmpeg with libx265, ffprobe, mkvmerge, mediainfo or dovi_tool is
 //! missing, or when no current `hdr_analyzer_mvp` is built next to mkvdovi.
@@ -372,30 +372,15 @@ const OTHER_LOOK: &str = r#"{"version": 1,
  "target_100": {"gamma": {"bright": 0.20, "dark": 0.30}, "saturation": {"bright": 0.10, "dark": 0.02}},
  "target_600": {"gamma": {"bright": 0.05, "dark": 0.15}, "saturation": {"bright": 0.00, "dark": 0.08}}}"#;
 
-/// ROADMAP WS4.4 gate: a look file mkvdovi cannot use is a warning that names the file and the
-/// reason, and the conversion goes on with `auto`: the record says `auto` and every frame carries
-/// what `--look auto` writes. A usable file (the other side) is taken, so the comparison with
-/// `auto` can fail.
+/// ROADMAP WS4.10 gate: a look file mkvdovi cannot use stops the conversion before any work, and
+/// the message names the file, the reason and the ways on. No output, record, measurement or temp
+/// directory appears, and the source stays although `--keep-source` is not given. A usable file
+/// (the other side) is taken and its trims differ from `auto`'s.
 #[test]
-fn a_missing_or_invalid_look_file_warns_and_converts_with_auto() {
+fn a_missing_or_invalid_look_file_stops_the_conversion_before_any_work() {
     require_tools!();
     let dir = tempfile::tempdir().unwrap();
     clip(dir.path());
-    let record = dir.path().join(RECORD);
-    convert_in(dir.path(), &["--look", "auto"], &[]);
-    assert_eq!(read_json(&record)["look"], "auto");
-    let auto: Vec<Blocks> = output_rpus(dir.path()).iter().map(blocks).collect();
-
-    let usable = dir.path().join("other.look.json");
-    std::fs::write(&usable, OTHER_LOOK).unwrap();
-    std::fs::remove_file(&record).unwrap();
-    let log = convert_in(dir.path(), &["--look", usable.to_str().unwrap()], &[]);
-    assert!(!log.contains("The look file"), "{log}");
-    let hash = &sha256(OTHER_LOOK.as_bytes())[..12];
-    assert_eq!(read_json(&record)["look"], format!("file:{hash}"));
-    let other: Vec<Blocks> = output_rpus(dir.path()).iter().map(blocks).collect();
-    assert_ne!(other, auto, "the usable file wrote auto's trims");
-
     let half = &OTHER_LOOK[..OTHER_LOOK.len() / 2];
     let version_2 = OTHER_LOOK.replacen("\"version\": 1", "\"version\": 2", 1);
     let no_code = OTHER_LOOK.replacen("\"dark\": 0.15", "\"dark\": -2", 1);
@@ -420,18 +405,47 @@ fn a_missing_or_invalid_look_file_warns_and_converts_with_auto() {
             "is not a look file (unknown field `contrast`",
         ),
     ];
+    let listing = || {
+        let mut names: Vec<_> = std::fs::read_dir(dir.path())
+            .unwrap()
+            .map(|entry| entry.unwrap().file_name())
+            .collect();
+        names.sort();
+        names
+    };
+    let source = std::fs::read(dir.path().join(SOURCE)).unwrap();
     for (name, text, reason) in cases {
         let path = dir.path().join(name);
         if let Some(text) = text {
             std::fs::write(&path, text).unwrap();
         }
-        std::fs::remove_file(&record).unwrap();
-        let log = convert_in(dir.path(), &["--look", path.to_str().unwrap()], &[]);
-        let warning = format!("The look file '{}' {reason}", path.display());
-        assert!(log.contains(&warning), "{name}: no '{warning}' in\n{log}");
-        assert!(log.contains("; using --look auto."), "{name}: {log}");
-        assert_eq!(read_json(&record)["look"], "auto", "{name}");
-        let found: Vec<Blocks> = output_rpus(dir.path()).iter().map(blocks).collect();
-        assert_eq!(found, auto, "{name}");
+        let before = listing();
+        let output = mkvdovi_cmd()
+            .current_dir(dir.path())
+            .arg(SOURCE)
+            .args(["--hwaccel", "none", "--look"])
+            .arg(&path)
+            .output()
+            .unwrap();
+        let log = log_of(&output);
+        assert_eq!(output.status.code(), Some(1), "{name}: {log}");
+        let refusal = format!("The look file '{}' {reason}", path.display());
+        assert!(log.contains(&refusal), "{name}: no '{refusal}' in\n{log}");
+        assert!(log.contains("or pass --look auto."), "{name}: {log}");
+        assert_eq!(listing(), before, "{name}: the run left files behind");
+        assert_eq!(std::fs::read(dir.path().join(SOURCE)).unwrap(), source);
     }
+
+    let record = dir.path().join(RECORD);
+    convert_in(dir.path(), &["--look", "auto"], &[]);
+    assert_eq!(read_json(&record)["look"], "auto");
+    let auto: Vec<Blocks> = output_rpus(dir.path()).iter().map(blocks).collect();
+    let usable = dir.path().join("other.look.json");
+    std::fs::write(&usable, OTHER_LOOK).unwrap();
+    std::fs::remove_file(&record).unwrap();
+    convert_in(dir.path(), &["--look", usable.to_str().unwrap()], &[]);
+    let hash = &sha256(OTHER_LOOK.as_bytes())[..12];
+    assert_eq!(read_json(&record)["look"], format!("file:{hash}"));
+    let other: Vec<Blocks> = output_rpus(dir.path()).iter().map(blocks).collect();
+    assert_ne!(other, auto, "the usable file wrote auto's trims");
 }

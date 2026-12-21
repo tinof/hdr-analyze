@@ -256,8 +256,8 @@ the AU table pass of `--rpu`. Code: `mkvdovi/src/pipeline/manifest/`.
   conversion's colour contracts, an analyzer whose `--help` does not name `au-table-v1`, and a
   missing `mediainfo` or `dovi_tool` (the format detection needs both to tell Dolby Vision and
   HDR10+ from HDR10). An explicit look is refused there too where a conversion refuses it: under
-  `--cm-version v29`, and when `auto` or a look file meets an analyzer without
-  `l1-sidecar-luminance`.
+  `--cm-version v29`, when the look file is missing or unusable, and when `auto` or a look file
+  meets an analyzer without `l1-sidecar-luminance`.
 - The measurements are the conversion's (`--transfer hlg`, `--hlg-composer`, the sampling of
   `--analysis-quality`) plus `--au-table`. The manifest does not take mkvdovi's opt-in
   `--peak-estimator`: it describes the RPUs of the default `max` estimator. A pair already in the

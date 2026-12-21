@@ -339,8 +339,8 @@ pub struct Args {
     /// generator's limits, with the average raised as on a retail title, and L8 trims at 100 and
     /// 600 nits (their saturation also in L2) that lift the mid-tones of dark scenes. l3 = the L3
     /// alone. off = neutral L3 and no trims, as earlier versions wrote. FILE = a look file (JSON,
-    /// version 1) with auto's controls; an unusable file warns and uses auto. auto and a look
-    /// file need the analyzer's light levels (L1 sidecar v9), so older measurements are
+    /// version 1) with auto's controls; an unusable file stops the run. auto and a look file
+    /// need the analyzer's light levels (L1 sidecar v9), so older measurements are
     /// re-analyzed; without an analyzer that records them the default uses l3 with a warning. A
     /// conversion with a look writes a record, `<output stem>.look.json`, beside the output or
     /// into $MKVDOVI_RECORD_DIR.

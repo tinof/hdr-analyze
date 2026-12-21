@@ -174,8 +174,9 @@ pieces for HDR10+). Code: `mkvdovi/src/look/` (the formula, the look file, the r
 
   A control is `dark × w + bright × (1 - w)`. The file is usable when `0 <= full_at_nits <
   none_at_nits`, every gamma is above -2 and every control gives a code within 0..4095 at both
-  ends. An unusable or unreadable file warns and the conversion uses `auto`. L3 is not
-  configurable. The resume fingerprint names the file by the first 12 hex digits of its SHA-256.
+  ends. A missing, unreadable or unusable file stops a conversion or a manifest before any work
+  (exit 1). The message names the reason and the ways on. L3 is not configurable.
+  The resume fingerprint names the file by the first 12 hex digits of its SHA-256.
 - `auto` and a look file need the light levels of sidecar v9: older measurements are re-analyzed.
   An analyzer whose `--help` does not name `l1-sidecar-luminance` turns the default into `l3` with
   a warning, and refuses an explicit `auto` or look file before any temp work. More than 8
@@ -207,7 +208,7 @@ the binaries and uses the Python standard library only. It needs `ffmpeg` with t
 ```
 look-advisor.py INPUT.mkv --out LOOK.json [--sidecar FILE] [--sheets-dir DIR]
     [--max-sheets 4] [--model opus] [--effort low] [--timeout 600]
-    [--max-budget-usd 2] [--overwrite]
+    [--max-budget-usd 2] [--retry-wait 10] [--overwrite]
 look-advisor.py INPUT.mkv --sheets-only --sheets-dir DIR
 ```
 
@@ -219,30 +220,74 @@ look-advisor.py INPUT.mkv --sheets-only --sheets-dir DIR
   nits shown five times brighter. `sheets.tsv` names it in its `lifted_sheet` column.
 - The prompt asks for the title's own look. It shows `auto` as one dark, vivid episode's look,
   not as a starting point.
-- Three headless `claude -p` calls run one after the other (default Opus at effort `low`).
+- It needs three answers and asks for them one after the other, each with a headless `claude -p`
+  call (default Opus at effort `low`).
   `--timeout` (600 s) and `--max-budget-usd` (USD 2) apply to each call. Each call may only read
   the sheets and answers the controls of a version 1 look file as JSON, with a reason for each.
+- A run repeats a call at most twice after a timeout or a `claude` error, each time after
+  `--retry-wait` (10 s). It asks once more after an answer the check refuses, with the refusal in
+  the prompt. These limits hold for the whole run, so it makes at most six calls. A call that ran
+  out of its budget is not repeated.
+- Ctrl-C ends the running `claude` call too.
 - The script checks each answer against `scripts/look-advisor/bounds.json` and writes each
   control's median as the look file. Beside it goes `<out stem>.advice.json`: the model, the
   sheet count, `lifted_sheets`, the reasons of the answer closest to the medians, `spread` per
-  control, `answers` (each with its controls, reasons, `cost_usd` and `usage`), and the look's
-  name in the record (`file:` and 12 hex digits of the file's SHA-256). Its `cost_usd` is the sum
-  of the three, or null when one is missing. `usage` holds, per model a call billed (Claude Code
-  can bill a small model beside the one asked for), the call's `input_tokens`, `output_tokens`,
+  control, `answers` (each with its controls, reasons, `cost_usd` and `usage`), `failed_calls`
+  (each with its `answer` number, `result` `failed` or `refused`, `cost_usd` and `usage`), and the
+  look's name in the record (`file:` and 12 hex digits of the file's SHA-256). Its `cost_usd` is
+  the sum of every call, failed ones included, or null when one is missing. `usage` holds,
+  per model a call billed (Claude Code can bill a small model beside the one asked for), the
+  call's `input_tokens`, `output_tokens`,
   `cache_read_input_tokens`, `cache_creation_input_tokens`, `thinking_tokens` and `cost_usd`,
-  from the `modelUsage` of `claude -p`'s JSON result; the note's own `usage` sums the three, or is
-  null when a call reported none.
+  from the `modelUsage` of `claude -p`'s JSON result; the note's own `usage` sums every call, or
+  is null when a call reported none.
 - Neither file, the prompt nor the sheets name a file, title or path.
 - Exit status 0: the file is written. Exit 1: a sheet, a Claude call or an answer failed, or
   `claude` is not on `PATH`, and no file is written. The message names the answer and what
   the calls so far cost, since no note is written ("answer 2 of 3; spent USD 0.0712 on 2 calls,
   1 of unknown cost"). A median `dark_weight` that is out of order, or a failed write, exits 1
   too and also says the spend. Exit 2: refused before any work (arguments, input,
-  sidecar, `ffmpeg` or `ffprobe`). Without a file,
-  `mkvdovi` converts with `--look auto`; an unusable file warns and uses `auto` too.
+  sidecar, `ffmpeg` or `ffprobe`).
+- A run that fails once it has asked `claude` keeps the sheets and each call's raw output
+  (`call-<n>-answer-<k>.json`). The message names the folder: `--sheets-dir`, or a new
+  `<out stem>.failed-*` beside `--out` (in the system's temp folder when that one cannot be
+  written).
 - The script keeps copies of `mkvdovi`'s sidecar version, look file version, `APL_FLOOR_NITS` and
   `WEIGHT_NEIGHBOURS`. `mkvdovi/src/look/advisor_tests.rs` fails when they drift, and checks that
   the `auto` in `bounds.json` equals the built-in look.
+
+### Analysis, advisor and conversion in one command
+
+`scripts/look-advisor/convert-with-look.py` runs three steps, each only when the one before it
+succeeded: `mkvdovi --measure-only`, the advisor, and `mkvdovi --look FILE`. It needs `mkvdovi`
+with its tools and what the advisor needs.
+
+```
+convert-with-look.py INPUT.mkv [--out LOOK.json] [--model opus] [--effort low] [--overwrite]
+    [--mkvdovi PATH] [-- MKVDOVI FLAGS]
+```
+
+- The flags after `--` go to both `mkvdovi` runs, for example `-- --keep-source --verify`. A
+  successful conversion deletes the source unless `--keep-source` is among them.
+- The look file defaults to `<input stem>.advised.json` beside the input.
+- When the advisor fails, the script asks on a terminal: try again, convert with `--look auto`, or
+  stop. Without a terminal it stops. The measurements stay, so a new run starts at the look.
+- It refuses before any work what would waste a paid look:
+  - `--look`, `--measure-only` or `--hdr10plus-l1` after `--`: the script sets the first two and
+    asks for `--hdr10plus-l1 hybrid`, so an HDR10+ title that would lose its look stops instead;
+  - `--mdfix`, which gets no look, and any word after `--` that is no flag or flag value;
+  - an `--out` that is the title, its output, its look record or its measurements;
+  - an existing look file or note without `--overwrite`;
+  - an existing `<input stem>.DV.mkv`. With a `mkvdovi_temp_<input stem>` folder beside it, the
+    message says the output may be unfinished.
+- With several measurements of the title beside it, the run stops after the analysis, before the
+  advisor is asked: keep the ones the conversion uses.
+- The analysis runs with `--look auto`, so `mkvdovi` refuses flags that allow no look, such as
+  `--cm-version v29`, before the advisor is asked.
+- When the conversion fails, the message gives the command that runs it again with the same look.
+- Exit status 0: converted. 1: stopped after the advisor failed, or by
+  several measurements. 2: refused before any work. 130:
+  interrupted. Otherwise it is the status of the `mkvdovi` run that failed.
 
 ### Decisions for WS4.4 (owner, 2026-12-08)
 
@@ -251,7 +296,8 @@ look-advisor.py INPUT.mkv --sheets-only --sheets-dir DIR
 - `full_at_nits` lies within 2..15 and `none_at_nits` within 15..60, with `full_at_nits` below
   `none_at_nits`. Replaced by the same safety net; `full_at_nits` stays below `none_at_nits`.
 - An answer outside the bounds is refused, not clamped.
-- One `claude` call per run, with no retry. WS4.15 makes it three calls; retries are WS4.10's.
+- One `claude` call per run, with no retry. Replaced: WS4.15 asks for three
+  answers, and WS4.10 adds retries.
 
 ### Models and effort levels (2026-12-10)
 
@@ -292,7 +338,7 @@ Owner:
 - CM v2.9 Dolby Vision titles get the look in the player; the colorist's L1 stays and L3 adds
   only the look's mid-tone lift (2026-12-09, WS4.9).
 
-Agent (routine; owner may override), the plan for WS4.10:
+Agent (routine; owner may override), built in WS4.10:
 
 - `mkvdovi --look FILE` and `mkvdovi manifest --look FILE` refuse a missing, unreadable or
   unusable file before any temp work. The message names the reason and the ways on: fix the file,
@@ -300,7 +346,9 @@ Agent (routine; owner may override), the plan for WS4.10:
   fell back cannot be made again from the output.
 - The advisor asks again after a timeout or a `claude` error, at most twice, and once more after
   an answer the check refuses, with the refusal in the prompt. This replaces "no retry". After the
-  last failure it keeps the sheets and the raw answer in a folder it names.
+  last failure it keeps the sheets and the raw answers in a folder it names.
+- The retries count per run, at most six calls, and a call that ran out of its budget is not
+  repeated (2026-12-21).
 - One command beside the advisor runs the analysis, the advisor and the conversion. When the
   advisor fails it asks on a terminal: try again, convert with `auto`, or stop. Without a
   terminal it stops.

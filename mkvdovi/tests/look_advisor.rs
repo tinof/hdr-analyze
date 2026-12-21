@@ -19,27 +19,24 @@
 #[macro_use]
 #[path = "support/playback.rs"]
 mod playback;
+#[path = "support/advisor.rs"]
+mod advisor;
 #[path = "support/conversion.rs"]
 mod conversion;
 
 use std::collections::HashMap;
-use std::os::unix::fs::{symlink, PermissionsExt};
-use std::path::{Path, PathBuf};
+use std::os::unix::fs::symlink;
+use std::path::Path;
 use std::process::{Command, Output};
 use std::time::{Duration, Instant};
 
 use serde_json::{json, Value};
 
+use self::advisor::*;
 use self::conversion::with_audio;
 use self::playback::*;
 
-const SIDECAR: &str = "clip_measurements.bin.l1.json";
-const LOOK: &str = "advised.look.json";
-const NOTE: &str = "advised.look.advice.json";
 const CONVERSION_RECORD: &str = "clip.DV.look.json";
-/// The PQ luma codes of the dark and the bright pictures: about 20 and 250 of 255 in a tile.
-const DARK: u32 = 200;
-const BRIGHT: u32 = 700;
 const TILE: (u32, u32) = (256, 162);
 const SHEET: (u32, u32) = (1536, 648);
 /// Every number of a look file, as a JSON pointer.
@@ -56,71 +53,8 @@ const CONTROLS: [&str; 10] = [
     "/target_600/saturation/dark",
 ];
 
-fn script() -> PathBuf {
-    Path::new(env!("CARGO_MANIFEST_DIR")).join("../scripts/look-advisor/look-advisor.py")
-}
-
 fn bounds() -> Value {
     read_json(&Path::new(env!("CARGO_MANIFEST_DIR")).join("../scripts/look-advisor/bounds.json"))
-}
-
-/// Where `tool` is on the test's own PATH.
-fn which(tool: &str) -> PathBuf {
-    let found = run(Command::new("sh")
-        .arg("-c")
-        .arg(format!("command -v {tool}")));
-    PathBuf::from(String::from_utf8_lossy(&found.stdout).trim())
-}
-
-fn step_source(step: u32) -> String {
-    format!(
-        "nullsrc=s=256x144:r=24,format=yuv420p10le,\
-         geq=lum='if(lt(N\\,{step})\\,{DARK}\\,{BRIGHT})+mod(X+N\\,32)':cb='512':cr='512'"
-    )
-}
-
-fn step_raw(dir: &Path, frames: u32, step: u32) -> PathBuf {
-    let x265 = format!("keyint=12:min-keyint=12:bframes=2:b-adapt=0:{PQ_TAGS}:{MASTERING}");
-    encode(dir, "step", &step_source(step), frames, &x265)
-}
-
-/// `<dir>/clip.mkv`: `frames` pictures, dark before `step` and bright from it, muxed by mkvmerge
-/// with `extra` options before the video.
-fn step_clip(dir: &Path, frames: u32, step: u32, extra: &[&str]) {
-    let raw = step_raw(dir, frames, step);
-    mux(dir, SOURCE, &raw, extra);
-}
-
-/// A sidecar v9 for `<dir>/clip.mkv` with these scenes (first and last measured frame, light
-/// level of each of its frames), after `leading` undecodable pictures.
-fn sidecar(dir: &Path, scenes: &[(u32, u32, f64)], leading: u64) -> Value {
-    let size = std::fs::metadata(dir.join(SOURCE)).unwrap().len();
-    let light: Vec<f64> = scenes
-        .iter()
-        .flat_map(|&(start, end, nits)| (start..=end).map(move |_| nits))
-        .collect();
-    let scenes: Vec<Value> = scenes
-        .iter()
-        .map(|&(start, end, nits)| {
-            json!({"start": start, "end": end, "min_pq_12bit": 0, "avg_luma_pq_12bit": 0,
-                   "avg_max_rgb_pq_12bit": 0, "max_pq_12bit": 0, "mean_luminance_nits": nits})
-        })
-        .collect();
-    json!({
-        "version": 9,
-        "analyzer_version": "hdr_analyzer_mvp test",
-        "source": {"file_name": SOURCE, "size_bytes": size, "width": 256, "height": 144,
-                   "transfer_function": "PQ", "stream_frames": light.len() as u64 + leading,
-                   "leading_skipped_frames": leading},
-        "analysis": {"downscale": 1, "sample_rate": 1, "gpu": false, "no_crop": false,
-                     "luminance_mapping": "pq"},
-        "scenes": scenes,
-        "frames": {"luminance_nits": light},
-    })
-}
-
-fn write_sidecar(dir: &Path, sidecar: &Value) {
-    std::fs::write(dir.join(SIDECAR), sidecar.to_string()).unwrap();
 }
 
 /// One-frame scenes at these light levels.
@@ -129,52 +63,6 @@ fn one_frame_scenes(light: &[f64]) -> Vec<(u32, u32, f64)> {
         .zip(light)
         .map(|(frame, &nits)| (frame, frame, nits))
         .collect()
-}
-
-fn executable(path: &Path, text: &str) {
-    std::fs::write(path, text).unwrap();
-    std::fs::set_permissions(path, std::fs::Permissions::from_mode(0o755)).unwrap();
-}
-
-/// A PATH of its own, `<dir>/<bin>`: ffmpeg (a shim that hides the `hidden` filter from
-/// `-filters`, when given) and ffprobe, and with `claude` a shim that counts its calls in
-/// `<dir>/calls`, records its arguments, folder, files, environment and stdin as `<dir>/claude.*`
-/// (the last call) and its stdin as `<dir>/claude.<n>.stdin` (call n, from 1), then hangs while
-/// `<dir>/hang` exists, or prints `<dir>/reply.<n>` and exits with `<dir>/status.<n>` when they
-/// exist, else `<dir>/reply` and `<dir>/status`.
-fn sandbox(dir: &Path, bin: &str, claude: bool, hidden: Option<&str>) -> String {
-    let bin = dir.join(bin);
-    std::fs::create_dir_all(&bin).unwrap();
-    let ffmpeg = which("ffmpeg");
-    match hidden {
-        None => symlink(&ffmpeg, bin.join("ffmpeg")).unwrap(),
-        Some(filter) => executable(
-            &bin.join("ffmpeg"),
-            &format!(
-                "#!/bin/sh\ncase \"$*\" in\n  *-filters*) '{0}' \"$@\" | \
-                 PATH=/usr/bin:/bin grep -v -w {filter}; exit 0 ;;\nesac\nexec '{0}' \"$@\"\n",
-                ffmpeg.display()
-            ),
-        ),
-    }
-    symlink(which("ffprobe"), bin.join("ffprobe")).unwrap();
-    if claude {
-        executable(
-            &bin.join("claude"),
-            &format!(
-                "#!/bin/sh\nPATH=/usr/bin:/bin\nD='{}'\n\
-                 N=$(( $(cat \"$D/calls\" 2>/dev/null || echo 0) + 1 ))\necho $N > \"$D/calls\"\n\
-                 printf '%s\\n' \"$@\" > \"$D/claude.argv\"\npwd > \"$D/claude.cwd\"\n\
-                 ls -A > \"$D/claude.files\"\nenv > \"$D/claude.env\"\n\
-                 cat > \"$D/claude.stdin\"\ncp \"$D/claude.stdin\" \"$D/claude.$N.stdin\"\n\
-                 [ -f \"$D/hang\" ] && exec sleep 60\n\
-                 if [ -f \"$D/reply.$N\" ]; then cat \"$D/reply.$N\"; exit \"$(cat \"$D/status.$N\")\"; fi\n\
-                 cat \"$D/reply\"\nexit \"$(cat \"$D/status\")\"\n",
-                dir.display()
-            ),
-        );
-    }
-    bin.display().to_string()
 }
 
 /// The advisor in `dir` with this PATH; CLAUDECODE is set, as in a Claude Code session.
@@ -189,80 +77,11 @@ fn advise(dir: &Path, path: &str, args: &[&str]) -> Output {
         .unwrap()
 }
 
-fn status_of(output: &Output) -> i32 {
-    output.status.code().expect("the advisor exited")
-}
-
-fn stderr_of(output: &Output) -> String {
-    String::from_utf8_lossy(&output.stderr).into_owned()
-}
-
-/// An answer inside the bounds that moves every control away from auto.
-fn answer() -> Value {
-    json!({
-        "dark_weight": {"full_at_nits": 8, "none_at_nits": 36},
-        "target_100": {"gamma": {"bright": 0.14, "dark": 0.24},
-                       "saturation": {"bright": 0.04, "dark": 0.08}},
-        "target_600": {"gamma": {"bright": 0.02, "dark": 0.16},
-                       "saturation": {"bright": 0.05, "dark": 0.02}},
-        "reasons": {
-            "dark_weight": "Night exteriors sit between 6 and 36 nits.",
-            "target_100.gamma": "Faces in the dark sheets sink into the shadows.",
-            "target_100.saturation": "Skin is already warm.",
-            "target_600.gamma": "Dark interiors keep detail with a small lift.",
-            "target_600.saturation": "Bright exteriors are saturated enough.",
-        },
-    })
-}
-
 /// `answer()` with the value at `pointer` replaced.
 fn answer_with(pointer: &str, value: Value) -> Value {
     let mut answer = answer();
     *answer.pointer_mut(pointer).unwrap() = value;
     answer
-}
-
-/// `claude -p --output-format json`'s result with `answer` as the structured output, billed
-/// to two models as Claude Code reports it in `modelUsage`.
-fn envelope(answer: &Value) -> Value {
-    json!({"type": "result", "subtype": "success", "is_error": false, "result": "",
-    "structured_output": answer, "total_cost_usd": 0.25,
-    "modelUsage": {
-        "claude-opus-5-5": {"inputTokens": 30, "outputTokens": 900,
-            "cacheReadInputTokens": 80000, "cacheCreationInputTokens": 7000,
-            "thinkingTokens": 600, "costUSD": 0.24, "contextWindow": 1000000},
-        "claude-haiku-5-5": {"inputTokens": 3000, "outputTokens": 20, "costUSD": 0.01}
-    }})
-}
-
-/// Every call replies `text` and exits with `status`; the call count starts again.
-fn reply(dir: &Path, text: &str, status: i32) {
-    replies(dir, &[]);
-    std::fs::write(dir.join("reply"), text).unwrap();
-    std::fs::write(dir.join("status"), status.to_string()).unwrap();
-}
-
-/// Call n (from 1) replies `each[n - 1]`; a later call replies as `reply` set. The call count
-/// starts again and earlier per-call replies and stdin records go.
-fn replies(dir: &Path, each: &[(String, i32)]) {
-    for entry in std::fs::read_dir(dir).unwrap() {
-        let name = entry.unwrap().file_name().to_string_lossy().into_owned();
-        let per_call = name.starts_with("reply.")
-            || name.starts_with("status.")
-            || (name.starts_with("claude.") && name.ends_with(".stdin") && name != "claude.stdin");
-        if per_call || name == "calls" {
-            std::fs::remove_file(dir.join(name)).unwrap();
-        }
-    }
-    for (n, (text, status)) in each.iter().enumerate() {
-        std::fs::write(dir.join(format!("reply.{}", n + 1)), text).unwrap();
-        std::fs::write(dir.join(format!("status.{}", n + 1)), status.to_string()).unwrap();
-    }
-}
-
-/// How many times the claude shim ran since the last `reply` or `replies`.
-fn calls(dir: &Path) -> u32 {
-    std::fs::read_to_string(dir.join("calls")).map_or(0, |text| text.trim().parse().unwrap())
 }
 
 /// No look file, no note, and nothing left staged beside them.
@@ -274,14 +93,6 @@ fn assert_nothing_written(dir: &Path, context: &str) {
         let name = entry.unwrap().file_name().to_string_lossy().into_owned();
         assert!(!name.ends_with(".part"), "{context}: {name}");
     }
-}
-
-/// One shot on a 24-picture clip, and a sandbox whose claude shim replies with `answer()`.
-fn one_shot_title(dir: &Path) -> String {
-    step_clip(dir, 24, 12, &[]);
-    write_sidecar(dir, &sidecar(dir, &[(0, 23, 5.0)], 0));
-    reply(dir, &envelope(&answer()).to_string(), 0);
-    sandbox(dir, "bin", true, None)
 }
 
 /// `sheets.tsv` as one map per tile.
@@ -848,16 +659,26 @@ fn a_failed_call_or_answer_writes_no_look_file() {
             "the answer's reason for target_100.saturation is over 200 characters",
         ),
     ];
-    for (text, status, expected) in cases {
+    for (index, (text, status, expected)) in cases.into_iter().enumerate() {
         reply(dir, &text, status);
-        let output = advise(dir, &path, &[SOURCE, "--out", LOOK]);
+        let output = advise(dir, &path, &[SOURCE, "--out", LOOK, "--retry-wait", "0"]);
         let log = stderr_of(&output);
         assert_eq!(status_of(&output), 1, "{expected}: {log}");
         assert!(
             log.contains(&format!("No look file written: {expected}")),
             "{log}"
         );
-        assert!(log.contains("mkvdovi falls back to --look auto."), "{log}");
+        assert!(
+            log.contains("Run the advisor again, or convert with --look auto."),
+            "{log}"
+        );
+        // Two more calls after a claude error, one after a refused answer, none without budget.
+        let made = match index {
+            0..=3 => 3,
+            4 => 1,
+            _ => 2,
+        };
+        assert_eq!(calls(dir), made, "{expected}: {log}");
         assert_nothing_written(dir, expected);
     }
     // The other side: a reason of 200 characters is taken.
@@ -871,8 +692,11 @@ fn a_failed_call_or_answer_writes_no_look_file() {
     // A claude that does not answer in time is stopped.
     std::fs::write(dir.join("hang"), "").unwrap();
     let started = Instant::now();
-    let output = advise(dir, &path, &[SOURCE, "--out", LOOK, "--timeout", "1"]);
+    reply(dir, "", 0);
+    let quick = ["--timeout", "1", "--retry-wait", "0"];
+    let output = advise(dir, &path, &[&[SOURCE, "--out", LOOK][..], &quick].concat());
     assert_eq!(status_of(&output), 1, "{}", log_of(&output));
+    assert_eq!(calls(dir), 3);
     assert!(stderr_of(&output).contains("claude did not answer within 1 s"));
     assert!(started.elapsed() < Duration::from_secs(30));
     assert_nothing_written(dir, "timeout");
@@ -952,56 +776,274 @@ fn the_look_is_each_control_s_median_of_three_answers() {
     assert_eq!(note["reasons"], answers[2]["reasons"]);
 }
 
+/// ROADMAP WS4.10: the run's two retries after a claude error and its one after a refused answer
+/// count over all three answers; past them no file is written, and the message counts every call.
 #[test]
-fn a_failed_second_call_or_a_refused_third_answer_writes_no_look_file() {
+fn a_run_past_its_retries_writes_no_look_file() {
     require_tools!();
     let temp = tempfile::tempdir().unwrap();
     let dir = temp.path();
     let path = one_shot_title(dir);
-    let good = envelope(&answer()).to_string();
-    let outside = envelope(&answer_with("/target_100/gamma/dark", json!(0.41))).to_string();
+    let good = (envelope(&answer()).to_string(), 0);
+    let outside = answer_with("/target_100/gamma/dark", json!(0.41));
+    let outside = (envelope(&outside).to_string(), 0);
     let mut budget = envelope(&answer());
     budget["subtype"] = json!("error_max_budget_usd");
+    let budget = (budget.to_string(), 0);
+    let prose = ("hello".to_owned(), 0);
+    let boom = ("boom".to_owned(), 1);
+    let refused = "the answer's target_100.gamma.dark = 0.41 is outside -0.15 to 0.4";
     let cases = [
-        // A run that ran out of budget is billed: its cost counts.
+        // A run that ran out of budget is billed: its cost counts, and it is not repeated.
         (
-            vec![(good.clone(), 0), (budget.to_string(), 0)],
-            2,
+            vec![&good, &budget],
             "claude's run ended as error_max_budget_usd (answer 2 of 3; spent USD 0.5000 on 2 \
-             calls)",
+             calls)"
+                .to_owned(),
         ),
         // A reply that is not JSON has no cost to read.
         (
-            vec![(good.clone(), 0), ("hello".to_owned(), 0)],
-            2,
+            vec![&good, &boom, &boom, &prose],
             "claude's output is not JSON (Expecting value: line 1 column 1 (char 0)) (answer 2 \
-             of 3; spent USD 0.2500 on 2 calls, 1 of unknown cost)",
+             of 3; spent USD 0.2500 on 4 calls, 3 of unknown cost)"
+                .to_owned(),
         ),
         (
-            vec![(good.clone(), 0), ("boom".to_owned(), 1)],
-            2,
-            "claude exited with status 1: boom (answer 2 of 3; spent USD 0.2500 on 2 calls, 1 of \
-             unknown cost)",
+            vec![&prose, &good, &boom, &good, &boom],
+            "claude exited with status 1: boom (answer 3 of 3; spent USD 0.5000 on 5 calls, 3 of \
+             unknown cost)"
+                .to_owned(),
         ),
         (
-            vec![(good.clone(), 0), (good.clone(), 0), (outside, 0)],
-            3,
-            "the answer's target_100.gamma.dark = 0.41 is outside -0.15 to 0.4 (answer 3 of 3; \
-             spent USD 0.7500 on 3 calls)",
+            vec![&good, &good, &outside, &outside],
+            format!("{refused} (answer 3 of 3; spent USD 1.0000 on 4 calls)"),
+        ),
+        (
+            vec![&outside, &good, &outside],
+            format!("{refused} (answer 2 of 3; spent USD 0.7500 on 3 calls)"),
         ),
     ];
-    for (each, made, expected) in cases {
+    for (each, expected) in cases {
+        let each: Vec<(String, i32)> = each.into_iter().cloned().collect();
         replies(dir, &each);
-        let output = advise(dir, &path, &[SOURCE, "--out", LOOK]);
+        let output = advise(dir, &path, &[SOURCE, "--out", LOOK, "--retry-wait", "0"]);
         let log = stderr_of(&output);
         assert_eq!(status_of(&output), 1, "{expected}: {log}");
         assert!(
             log.contains(&format!("No look file written: {expected}.")),
             "{log}"
         );
-        assert_eq!(calls(dir), made, "{expected}");
-        assert_nothing_written(dir, expected);
+        assert_eq!(calls(dir) as usize, each.len(), "{expected}");
+        assert_nothing_written(dir, &expected);
     }
+}
+
+/// ROADMAP WS4.10: a run whose failed calls stay within the retries writes the look. Only the call
+/// after a refusal carries it, and the note counts every call.
+#[test]
+fn a_failed_call_and_a_refused_answer_are_asked_again() {
+    require_tools!();
+    let temp = tempfile::tempdir().unwrap();
+    let dir = temp.path();
+    let path = one_shot_title(dir);
+    let good = (envelope(&answer()).to_string(), 0);
+    let outside = answer_with("/target_100/gamma/dark", json!(0.41));
+    let outside = (envelope(&outside).to_string(), 0);
+    let boom = ("boom".to_owned(), 1);
+    let retry = [SOURCE, "--out", LOOK, "--overwrite", "--retry-wait", "0"];
+    replies(
+        dir,
+        &[
+            boom.clone(),
+            outside.clone(),
+            good.clone(),
+            boom,
+            good.clone(),
+            good.clone(),
+        ],
+    );
+    let output = advise(dir, &path, &retry);
+    assert_eq!(status_of(&output), 0, "{}", log_of(&output));
+    assert_eq!(calls(dir), 6);
+    let prompt = |n: u32| std::fs::read_to_string(dir.join(format!("claude.{n}.stdin"))).unwrap();
+    let refusal = "was refused: the answer's target_100.gamma.dark = 0.41 is outside -0.15 to 0.4.";
+    for n in 1..=6 {
+        assert_eq!(prompt(n).contains(refusal), n == 3, "call {n}");
+        assert!(prompt(n).starts_with(&prompt(1)), "call {n}");
+    }
+    let note = read_json(&dir.join(NOTE));
+    assert_eq!(note["answers"].as_array().unwrap().len(), 3);
+    assert_eq!(note["cost_usd"], Value::Null, "two calls told no cost");
+    let failed: Vec<(&Value, &Value, &Value)> = note["failed_calls"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|call| (&call["answer"], &call["result"], &call["cost_usd"]))
+        .collect();
+    let (one, two, null) = (json!(1), json!(2), Value::Null);
+    let (errored, refused, quarter) = (json!("failed"), json!("refused"), json!(0.25));
+    assert_eq!(
+        failed,
+        [
+            (&one, &errored, &null),
+            (&one, &refused, &quarter),
+            (&two, &errored, &null),
+        ]
+    );
+
+    // A refused answer is billed: four calls of USD 0.25 and 900 Opus tokens.
+    replies(dir, &[outside, good.clone(), good.clone(), good]);
+    let output = advise(dir, &path, &retry);
+    assert_eq!(status_of(&output), 0, "{}", log_of(&output));
+    let note = read_json(&dir.join(NOTE));
+    assert_eq!(note["cost_usd"], 1.0);
+    assert_eq!(note["usage"]["claude-opus-5-5"]["output_tokens"], 3600);
+}
+
+/// ROADMAP WS4.10: after the last failure the sheets and what claude printed stay in a folder the
+/// message names: a new one beside `--out`, or `--sheets-dir`. No call sees an earlier answer.
+#[test]
+fn a_failed_run_keeps_the_sheets_and_the_raw_answers() {
+    require_tools!();
+    let temp = tempfile::tempdir().unwrap();
+    let dir = temp.path();
+    let path = one_shot_title(dir);
+    let outside = envelope(&answer_with("/target_100/gamma/dark", json!(0.41))).to_string();
+    for sheets_dir in [None, Some("sheets")] {
+        reply(dir, &outside, 0);
+        let mut args = vec![SOURCE, "--out", LOOK];
+        args.extend(sheets_dir.iter().flat_map(|name| ["--sheets-dir", name]));
+        let output = advise(dir, &path, &args);
+        let log = stderr_of(&output);
+        assert_eq!(status_of(&output), 1, "{log}");
+        let folder = match sheets_dir {
+            Some(name) => name.to_owned(),
+            None => listing(dir)
+                .into_iter()
+                .find(|name| name.starts_with("advised.look.failed-"))
+                .expect("no kept folder"),
+        };
+        assert!(
+            log.contains("The sheets and claude's answers are in "),
+            "{log}"
+        );
+        assert!(
+            log.contains(&format!("{folder}. Run the advisor again")),
+            "{log}"
+        );
+        let kept = listing(&dir.join(&folder));
+        let expected = [
+            "call-1-answer-1.json",
+            "call-2-answer-1.json",
+            "dark-1-lifted.png",
+            "dark-1.png",
+            "sheets.tsv",
+        ];
+        assert_eq!(kept, expected, "{folder}");
+        for name in &expected[..2] {
+            let raw = std::fs::read_to_string(dir.join(&folder).join(name)).unwrap();
+            assert_eq!(raw, outside);
+        }
+        let seen = std::fs::read_to_string(dir.join("claude.files")).unwrap();
+        assert!(!seen.contains("call-"), "{seen}");
+    }
+}
+
+/// Three paid answers are not lost when the look file cannot be written.
+#[test]
+fn a_look_file_that_cannot_be_written_keeps_the_answers() {
+    require_tools!();
+    let temp = tempfile::tempdir().unwrap();
+    let dir = temp.path();
+    let path = one_shot_title(dir);
+    // The rename onto --out fails: a folder takes its name during the last call.
+    let shim = dir.join("bin").join("claude");
+    let text = std::fs::read_to_string(&shim).unwrap();
+    let blocked = format!("mkdir -p '{}'\n", dir.join(LOOK).join("x").display());
+    executable(&shim, &text.replacen("[ -f", &format!("{blocked}[ -f"), 1));
+    let output = advise(dir, &path, &[SOURCE, "--out", LOOK]);
+    let log = stderr_of(&output);
+    assert_eq!(status_of(&output), 1, "{log}");
+    assert!(log.contains("the look file cannot be written ("), "{log}");
+    assert!(log.contains("(spent USD 0.7500 on 3 calls)"), "{log}");
+    let folder = listing(dir)
+        .into_iter()
+        .find(|name| name.starts_with("advised.look.failed-"))
+        .expect("no kept folder");
+    for n in 1..=3 {
+        let raw = dir.join(&folder).join(format!("call-{n}-answer-{n}.json"));
+        assert_eq!(read_json(&raw), envelope(&answer()));
+    }
+    assert!(!dir.join(NOTE).exists());
+}
+
+/// The wait before a failed call is repeated; a wait that is no number of seconds is refused.
+#[test]
+fn a_failed_call_is_repeated_after_the_wait() {
+    require_tools!();
+    let temp = tempfile::tempdir().unwrap();
+    let dir = temp.path();
+    let path = one_shot_title(dir);
+    for wait in ["-1", "nan", "inf"] {
+        let wait = format!("--retry-wait={wait}");
+        let args = [SOURCE, "--out", LOOK, &wait];
+        assert_refused(
+            dir,
+            &path,
+            &args,
+            "--retry-wait must be a number of seconds",
+        );
+        assert_eq!(calls(dir), 0);
+    }
+    replies(dir, &[("boom".to_owned(), 1)]);
+    let started = Instant::now();
+    let output = advise(dir, &path, &[SOURCE, "--out", LOOK, "--retry-wait", "3"]);
+    assert_eq!(status_of(&output), 0, "{}", log_of(&output));
+    assert_eq!(calls(dir), 4);
+    assert!(started.elapsed() >= Duration::from_secs(3));
+}
+
+/// Ctrl-C stops the claude call too: it runs in a session of its own and would bill on.
+#[test]
+fn an_interrupted_advisor_stops_its_claude_call() {
+    require_tools!();
+    let temp = tempfile::tempdir().unwrap();
+    let dir = temp.path();
+    let path = one_shot_title(dir);
+    std::fs::write(dir.join("hang"), "").unwrap();
+    // A test run from a background shell inherits an ignored SIGINT; a terminal's does not.
+    let python = which("python3");
+    let with_sigint = "import os, signal, sys\n\
+                       signal.signal(signal.SIGINT, signal.SIG_DFL)\n\
+                       os.execv(sys.argv[1], sys.argv[1:])";
+    let mut advisor = Command::new(&python)
+        .args(["-c", with_sigint])
+        .arg(&python)
+        .arg(script())
+        .args([SOURCE, "--out", LOOK])
+        .current_dir(dir)
+        .env("PATH", &path)
+        .stderr(std::process::Stdio::null())
+        .spawn()
+        .unwrap();
+    let signal = |flag: &str, pid: &str| {
+        let kill = Command::new("kill").args([flag, pid]).output().unwrap();
+        kill.status.success()
+    };
+    let started = Instant::now();
+    // The shim writes this file last before it hangs.
+    while !dir.join("claude.1.stdin").exists() {
+        assert!(started.elapsed() < Duration::from_secs(30), "no call");
+        std::thread::sleep(Duration::from_millis(50));
+    }
+    let claude = std::fs::read_to_string(dir.join("claude.pid")).unwrap();
+    assert!(signal("-0", claude.trim()), "the call is not running");
+    assert!(signal("-INT", &advisor.id().to_string()));
+    let interrupted = Instant::now();
+    assert!(!advisor.wait().unwrap().success());
+    // The shim hangs for 60 s: the signal ended the call, not its own end.
+    assert!(interrupted.elapsed() < Duration::from_secs(20));
+    assert!(!signal("-0", claude.trim()), "claude still runs");
 }
 
 /// A call that exits non-zero after printing a billed result still counts its cost.
@@ -1568,4 +1610,77 @@ fn an_integer_too_large_for_a_float_is_refused() {
         &[SOURCE, "--out", LOOK],
         "has an invalid light level at frame 0",
     );
+}
+
+/// Review F7: a call that prints its billed result and then hangs is stopped at the timeout with
+/// its cost and output kept, and one without budget is not repeated.
+#[test]
+fn a_timed_out_call_keeps_its_result_and_its_cost() {
+    require_tools!();
+    let temp = tempfile::tempdir().unwrap();
+    let dir = temp.path();
+    let path = one_shot_title(dir);
+    let shim = dir.join("bin").join("claude");
+    let text = std::fs::read_to_string(&shim).unwrap();
+    let hang = format!("cat '{}'; exec sleep 60\n[ -f", dir.join("reply").display());
+    executable(&shim, &text.replacen("[ -f", &hang, 1));
+    let mut budget = envelope(&answer());
+    budget["subtype"] = json!("error_max_budget_usd");
+    for (text, made, spent) in [
+        (budget.to_string(), 1, "spent USD 0.2500 on 1 call)"),
+        (
+            envelope(&answer()).to_string(),
+            3,
+            "spent USD 0.7500 on 3 calls)",
+        ),
+    ] {
+        reply(dir, &text, 0);
+        let kept = format!("kept-{made}");
+        let quick = ["--timeout", "3", "--retry-wait", "0", "--sheets-dir", &kept];
+        let output = advise(dir, &path, &[&[SOURCE, "--out", LOOK][..], &quick].concat());
+        let log = stderr_of(&output);
+        assert_eq!(status_of(&output), 1, "{log}");
+        assert!(log.contains("claude did not answer within 3 s"), "{log}");
+        assert!(log.contains(spent), "{log}");
+        assert_eq!(calls(dir), made, "{log}");
+        let raw = std::fs::read_to_string(dir.join(&kept).join("call-1-answer-1.json"));
+        assert_eq!(raw.unwrap(), text);
+    }
+}
+
+/// Review F8: each failed call is followed by one wait of --retry-wait, read from the sleeps the
+/// advisor asks for (a stand-in clock that returns at once), and a refused answer by none.
+#[test]
+fn each_failed_call_asks_for_one_wait() {
+    require_tools!();
+    let temp = tempfile::tempdir().unwrap();
+    let dir = temp.path();
+    let path = one_shot_title(dir);
+    let clock = dir.join("clock");
+    std::fs::create_dir(&clock).unwrap();
+    // subprocess polls with waits of at most 0.05 s, which stay real.
+    std::fs::write(
+        clock.join("sitecustomize.py"),
+        "import os, time\nreal = time.sleep\ndef sleep(seconds):\n    if seconds < 1:\n        \
+         return real(seconds)\n    with open(os.environ['WAITS'], 'a') as log:\n        \
+         log.write(f'{seconds:g}\\n')\ntime.sleep = sleep\n",
+    )
+    .unwrap();
+    let boom = ("boom".to_owned(), 1);
+    let outside = answer_with("/target_100/gamma/dark", json!(0.41));
+    let outside = (envelope(&outside).to_string(), 0);
+    replies(dir, &[boom.clone(), outside, boom]);
+    let waits = dir.join("waits");
+    let output = Command::new(which("python3"))
+        .arg(script())
+        .args([SOURCE, "--out", LOOK, "--retry-wait", "700"])
+        .current_dir(dir)
+        .env("PATH", &path)
+        .env("PYTHONPATH", &clock)
+        .env("WAITS", &waits)
+        .output()
+        .unwrap();
+    assert_eq!(status_of(&output), 0, "{}", log_of(&output));
+    assert_eq!(calls(dir), 6);
+    assert_eq!(std::fs::read_to_string(&waits).unwrap(), "700\n700\n");
 }
