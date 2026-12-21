@@ -12,18 +12,20 @@ result.
 ## Devices and paths
 
 - Display: LG OLED C9. It is the only Dolby Vision display available (owner, 2026-10-17).
-- Paths used so far: Plex on the Nvidia Shield TV Pro (HDMI into the C9; P8, WS6, P10) and the
-  Plex app on the C9 (P8). Jellyfin also scans the hand-off folder. Picture modes used: Dolby
-  Vision Cinema Home (WS6 canaries, P10), Dolby Vision Cinema (WS6.4 ladder; fixed for the
-  WS6.9 probe, owner 2026-10-27).
+- Paths used so far: Plex on the Nvidia Shield TV Pro (HDMI into the C9; P8, WS6, P10, WS4 pulse
+  rounds) and the Plex app on the C9 (P8). Since 2026-12-21 the path is the Jellyfin app on the
+  Shield, served from the Oracle host (owner): results from the Plex path are another path.
+  Picture modes used: Dolby Vision Cinema Home (WS6 canaries, P10), Dolby Vision Cinema (WS6.4
+  ladder; fixed for the WS6.9 probe, owner 2026-10-27).
 - Meter: the owner's X-Rite i1Display Pro, read from this PC (see "Metered tests").
 - Record these for every test: player app and version, device software version, TV firmware
   version (C9: Settings > All Settings > General > About This TV), TV picture mode, HDMI path
   (input number, AVR or soundbar in between, eARC) and room light. Since 2026-10-29 the owner's
-  default is "same devices as all previous tests" (Plex on the Shield into the C9, Dolby Vision
-  Cinema): Claude logs that and asks again only for the Dolby Vision badge per file; versions,
-  HDMI input and room light stay "not recorded" unless the owner reports a change.
-- **By eye first.** The owner reads tests by eye through Plex on the Shield; a test that needs
+  default is "same devices as all previous tests" (the Shield into the C9, Dolby Vision Cinema;
+  Plex until 2026-12-20, Jellyfin since): Claude logs that and asks again only for the Dolby
+  Vision badge per file; versions, HDMI input and room light stay "not recorded" unless the owner
+  reports a change.
+- **By eye first.** The owner reads tests by eye through the Shield; a test that needs
   the meter goes on the roadmap's "Metered tests (later)" list (owner, 2026-10-29).
 - Play every file of a test through the same path. A second path is a separate result.
 
@@ -99,23 +101,29 @@ result.
 
 ## Naming and hand-off
 
-- Folder: Plex scans the hand-off folder (`forplex`) as a TV library, so a test is a show and
-  each pass a season, with the files as episodes in play order (owner, 2026-10-29):
-  `forplex/<Test name>/Season 0N/<Test name> - S0NE01 - <role>.mkv`, plus `VIEWING_GUIDE.txt`
-  (from [`VIEWING_GUIDE.template.txt`](VIEWING_GUIDE.template.txt)). The owner reports by
-  episode number; the work directory keeps the episode-to-file mapping. A name that matches a
-  real series can make Plex fetch its metadata: "Fix Match" to none keeps the file names.
-- Copy with `command cp` and `cmp` every file after copying (the 9P mount).
-- Add one line to `TESTS_PENDING.txt` in the hand-off folder when the files are delivered. Move
-  it to DONE with a one-line result when the owner reports. Delete a finished test's folder only
-  when the owner asks; never touch the owner's other files there.
+- Jellyfin on the Oracle host (owner, 2026-12-21). Files go to `/srv/data/hdr-tests/<ID>-<name>/`,
+  which the "HDR Tests" library scans. That library is home videos with internet metadata,
+  real-time monitoring, trickplay, chapter images, LUFS and local metadata off.
+- Each test is a Jellyfin collection named after its step (for example "WS4.11 HLG Dolby Vision
+  pulse"). Name the files so that their sort order is the play order (`01 Page 1`, `02 Page 2`,
+  ..., the control last), and set the collection's display order to sort name: Jellyfin
+  otherwise lists by date. Check the order `GET /Users/<id>/Items?ParentId=<collection>` returns.
+  The owner reports by item title.
+- Write `VIEWING_GUIDE.txt` from [`VIEWING_GUIDE.template.txt`](VIEWING_GUIDE.template.txt) into
+  the work directory. Sections 0 to 3 go into the collection's overview (a locked field), so the
+  owner reads them on the TV; section 4, the key, stays in the work directory.
+- Before hand-off, Jellyfin's `VideoRangeType` must read `DOVIWithHLG` for every 8.4 file and
+  `DOVIWithHDR10` for every 8.1 file; any other value refuses the file. The server never
+  transcodes video, so a file the Shield cannot direct-play fails instead of playing.
+- `cmp` every file after copying. Add the collection with the API (`POST /Collections`); the admin
+  credentials are in `~/.config/jellyfin/admin.txt` on the host.
+- Delete a finished test's folder and collection only when the owner asks.
 - Work files, logs, `versions.txt` and a `run.sh` that rebuilds the set go to
   `~/mkvdovi-work/<test>-<date>/`, never into the repository.
 
 ## Blinding
 
-- File names carry no answer: episode titles such as `Page 1`, `Page 2`, ... (in the Plex
-  layout of "Naming and hand-off") in an order that does not follow the hypothesis. The control
+- File names carry no answer: titles such as `Page 1`, `Page 2`, ... in an order that does not follow the hypothesis. The control
   may be named, because it is not compared for preference.
 - The guide has the questions and the report form first. The key and the interpretation table
   come last, under "read after you have written down your answers". Reference renders sit in a
@@ -182,6 +190,6 @@ Pro rather than by eye.
   commit), the section 0 fields, the owner's words per file quoted as reported, the outcome
   from the pre-registered table, what the test does not cover, and the local work directory.
 - `ROADMAP.md`: the item's status, the Log row, and the gate it closes or leaves open.
-- `TESTS_PENDING.txt` in the hand-off folder: the line moves to DONE.
+- The test's Jellyfin collection: its overview starts with "Done <date>:" and the one-line result.
 - Claude's project memory: the test's note (files, result, what is still open).
 - A missing section 0 field is written as "not recorded", never guessed.
