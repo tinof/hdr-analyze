@@ -89,8 +89,8 @@ result.
   (2026-12-07, same chain) pulsed L8 slope at 100 and 600 nits, L8 saturation and mid contrast,
   L3, and L2 in a CM v2.9 RPU; L8 slope at 1000 nits stayed steady. A pulse result holds
   only for the CM version of its RPU, so a guide names it: on the C9, L8 acts with L254 and L2
-  without it. Round 3 (WS4.11, 2026-12-21, Jellyfin on the Nvidia Shield) played a Profile 8.4 HLG file:
-  L1 average, L3, L8 power and L8 saturation pulsed, the control stayed steady.
+  without it. Round 3 (WS4.11, 2026-12-21, Jellyfin on the Nvidia Shield) played a Profile 8.4 HLG file
+  (Dolby Vision badge shown): L1 average, L3, L8 power and L8 saturation pulsed, the control stayed steady.
 - **Reference renders.** libplacebo with pinned settings: `apply_dolbyvision=1`,
   `upscaler=bilinear`, clip tone mapping and clip gamut mapping for numeric checks. The libplacebo
   version goes into `versions.txt`. With its default chroma upscaler, vf_libplacebo v7.374.0

@@ -8,7 +8,7 @@ detail that used to sit inside the roadmap items. `ROADMAP.md` keeps the open wo
 
 ### HLG trials
 
-Steering 2026-12-19. Test specifications for open WS4 steps. No device verdict yet.
+Steering 2026-12-19. Test specifications for open WS4 steps. Device verdict so far: WS4.11 (2026-12-21).
 Background, shot counts and the acceptance checklist: [`HLG_LOOK_PLAN.md`](HLG_LOOK_PLAN.md).
 
 hdr-analyze owns grading and calibration. The subtitle add-on owns worker compatibility and
@@ -36,8 +36,10 @@ and a brighter HLG title in the development corpus for WS4.13.
   byte for byte, each section changes only its own field, and all 3250 decoded frames equal the
   pattern. Rebuilt 2026-12-21 at HEVC level 5.1 (x265 had written 8.5), same plan and RPUs. Handed
   off as the Jellyfin collection "WS4.11 HLG Dolby Vision pulse". Files and key:
-  `~/mkvdovi-work/ws4-11-pulse84-2026-12-19/` on the Oracle host. Viewed 2026-12-21: every section
-  as the key predicts, so both L3 and L8 respond in 8.4 (result in the WS4.11 entry below).
+  `~/mkvdovi-work/ws4-11-pulse84-2026-12-19/` on the Oracle host. Viewed 2026-12-21 (owner, Dolby
+  Vision badge shown), every section as the key predicts: 1, L8 saturation, pulsed the colours with
+  the greys steady; 2, L8 power, 4, L1 average, and 5, L3 average, pulsed the whole picture's
+  brightness; 3, the control, stayed steady. So both L3 and L8 respond in 8.4.
 - **WS4.12** Record active-area mean linear BT.2020 luminance for HLG in the sidecar using
   the selected 8.4 reconstruction. Invalidate stale measurements by mapping, reference peak,
   crop and sampling. Gate: CPU reference and CUDA agree for both composers on ramps, bars,
