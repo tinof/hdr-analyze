@@ -161,7 +161,7 @@ pub fn envelope(answer: &Value) -> Value {
     json!({"type": "result", "subtype": "success", "is_error": false, "result": "",
     "structured_output": answer, "total_cost_usd": 0.25,
     "modelUsage": {
-        "claude-opus-5-5": {"inputTokens": 30, "outputTokens": 900,
+        "claude-opus-5-6": {"inputTokens": 30, "outputTokens": 900,
             "cacheReadInputTokens": 80000, "cacheCreationInputTokens": 7000,
             "thinkingTokens": 600, "costUSD": 0.24, "contextWindow": 1000000},
         "claude-haiku-5-5": {"inputTokens": 3000, "outputTokens": 20, "costUSD": 0.01}

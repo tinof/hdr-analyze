@@ -5,12 +5,12 @@ WS4.15).
 Reads the source and the L1 sidecar (version 9) that hdr_analyzer_mvp wrote for it, renders the
 middle frame of each shot into labelled contact sheets grouped by dark weight, plus a copy of each
 dark sheet with the shadows lifted, and asks headless Claude Code, as the title's colourist, for
-the controls of a version 1 look file (docs/LOOK.md). It asks three times; each `claude -p` call
-may only read the sheets and answers numbers and a reason per control. This script checks each
-answer against bounds.json and writes the median of the three per control as the look file, plus
-a note beside it with every answer and the spread. `mkvdovi --look FILE` reads the file; no model
-runs inside mkvdovi. convert-with-look.py beside this script runs the analysis, this advisor and
-the conversion in one command.
+the controls of a version 1 look file (docs/LOOK.md). It takes one answer; the `claude -p` call
+may only read the sheets and answers numbers and a reason per control. This script checks the
+answer against bounds.json and writes it as the look file, plus a note beside it with the reasons
+and what the calls cost. `mkvdovi --look FILE` reads the file; no model runs inside mkvdovi.
+convert-with-look.py beside this script runs the analysis, this advisor and the conversion in one
+command.
 
 A run asks again after a timeout or a claude error (at most twice, after --retry-wait seconds) and
 once after an answer the check refuses, with the refusal in the prompt. A call that ran out of its
@@ -18,16 +18,16 @@ budget is not repeated. When it gives up it keeps the sheets and the raw answers
 names: --sheets-dir, or a new <out stem>.failed-* beside --out.
 
     look-advisor.py INPUT.mkv --out LOOK.json [--sidecar FILE] [--sheets-dir DIR]
-        [--max-sheets 4] [--model opus] [--effort low] [--timeout 600]
+        [--max-sheets 4] [--model opus] [--effort high] [--timeout 600]
         [--max-budget-usd 2] [--retry-wait 10] [--overwrite]
     look-advisor.py INPUT.mkv --sheets-only --sheets-dir DIR
 
 The sidecar defaults to <input stem>_measurements.bin.l1.json beside the input, where mkvdovi
 leaves it. --timeout and --max-budget-usd hold for each call. The note
-<out stem>.advice.json holds the model, the sheet count, the reasons of the answer closest to the
-medians, every answer, the failed calls, each control's spread and the look's name in the
-conversion record (file:<12 hex digits of the file's SHA-256>). Neither file, the prompt nor the sheets hold a file
-name, title or path.
+<out stem>.advice.json holds the model, the effort, the sheet count, the reasons, the cost and
+usage of every call, the failed calls and the look's name in the conversion record (file:<12 hex
+digits of the file's SHA-256>). Neither file, the prompt nor the sheets hold a file name, title or
+path.
 
 Exit status: 0 written (or, with --sheets-only, sheets rendered); 1 no look file written (a sheet,
 a Claude call or an answer failed, or claude is not on PATH); 2 refused before any work
@@ -103,15 +103,12 @@ def view(white_nits):
 
 
 VIEWS = {"plain": view(PLAIN_WHITE_NITS), "lifted": view(PLAIN_WHITE_NITS / LIFT)}
-# The script asks claude this many times and writes each control's median.
-ANSWERS = 3
 # How often one run asks again: after a timeout or a claude error, and after a refused answer.
 CALL_RETRIES = 2
 REFUSAL_RETRIES = 1
 
-# One headless Claude call; the script makes ANSWERS of them, one after the other, alike. The
-# values in braces are filled in per run; the prompt goes to stdin and the working directory is the
-# sheet folder. Keep every flag here.
+# The headless Claude call. The values in braces are filled in per run; the prompt goes to stdin and
+# the working directory is the sheet folder. Keep every flag here.
 CLAUDE_ARGS = (
     "-p",
     "--model", "{model}",
@@ -188,7 +185,7 @@ def parse_args(argv):
     parser.add_argument("--sheets-only", action="store_true", help="render the sheets, ask no one")
     parser.add_argument("--max-sheets", type=int, default=4, help="sheets per class (default 4)")
     parser.add_argument("--model", default="opus", help="Claude model (default opus)")
-    parser.add_argument("--effort", default="low", help="Claude effort (default low)")
+    parser.add_argument("--effort", default="high", help="Claude effort (default high)")
     parser.add_argument(
         "--timeout", type=float, default=600, help="seconds for each Claude call (600)"
     )
@@ -912,88 +909,41 @@ def prepare(args):
     return bounds, template, shots, font
 
 
-def median_look(answers):
-    """Each control's median over the answers' controls (look file order), and its spread (the
-    largest value less the smallest), both as nested dicts like the controls."""
+def ask_for_look(args, prompt, schema, cwd, bounds, calls):
+    """The controls and the reasons of the first answer the check takes.
 
-    def walk(nodes):
-        if isinstance(nodes[0], dict):
-            pairs = {key: walk([node[key] for node in nodes]) for key in nodes[0]}
-            return (
-                {key: pair[0] for key, pair in pairs.items()},
-                {key: pair[1] for key, pair in pairs.items()},
-            )
-        values = sorted(nodes)
-        middle = len(values) // 2
-        median = values[middle] if len(values) % 2 else (values[middle - 1] + values[middle]) / 2
-        # Rounded, so the note does not show float noise such as 0.09999999999999998.
-        return median, round(values[-1] - values[0], 9)
-
-    return walk(answers)
-
-
-def closest_answer(answers, medians, bounds):
-    """The index of the answer whose controls lie nearest the medians: the smallest sum over the
-    controls of the absolute difference, each divided by the width of the control's bounds so
-    nits and trim values weigh alike. A tie goes to the earlier answer."""
-
-    def distance(controls):
-        return sum(
-            abs(at(controls, path) - at(medians, path)) / (limit["max"] - limit["min"])
-            for path, limit in limits_of(bounds["bounds"])
-        )
-
-    return min(range(len(answers)), key=lambda k: (distance(answers[k]), k))
-
-
-def ask_for_answers(args, prompt, schema, cwd, bounds, calls):
-    """ANSWERS answers, one after the other: each one's controls, reasons, cost and usage.
-
-    Every call is appended to `calls` (its answer number, what became of it, its raw output, cost
-    and usage). A failed call or a refused answer is asked again within the run's CALL_RETRIES and
-    REFUSAL_RETRIES; past them the run fails, naming the answer and what the calls so far cost,
-    since no note is written then."""
-    answers = []
+    Every call is appended to `calls` (what became of it, its raw output, cost and usage). A failed
+    call or a refused answer is asked again within CALL_RETRIES and REFUSAL_RETRIES; past them the
+    run fails and says what the calls cost, since no note is written then."""
     left = {CallFailed: CALL_RETRIES, AnswerRefused: REFUSAL_RETRIES}
-    while len(answers) < ANSWERS:
-        number = len(answers) + 1
-        refusal = ""
-        while True:
-            print(f"Asking claude ({args.model}, effort {args.effort}), answer {number} of "
-                  f"{ANSWERS}.", file=sys.stderr)
-            out = None
-            try:
-                out = ask_claude(args, prompt + refusal, schema, cwd)
-                answer, cost, usage = read_envelope(out)
-                controls, reasons = check_answer(answer, bounds)
-            except Failed as error:
-                # A call that failed before its answer was read may still have been billed.
-                printed = out if out is not None else getattr(error, "out", None)
-                calls.append({
-                    "answer": number,
-                    "result": "refused" if isinstance(error, AnswerRefused) else "failed",
-                    "raw": printed,
-                    "cost_usd": envelope_cost(printed),
-                    "usage": read_usage(loose_envelope(printed)),
-                })
-                if left.get(type(error), 0) == 0:
-                    spent = spent_text([call["cost_usd"] for call in calls])
-                    raise Failed(f"{error} (answer {number} of {ANSWERS}; {spent})")
-                left[type(error)] -= 1
-                print(f"{error}; asking again.", file=sys.stderr)
-                if isinstance(error, AnswerRefused):
-                    refusal = REFUSED_BEFORE.format(reason=error)
-                else:
-                    time.sleep(args.retry_wait)
-                continue
+    refusal = ""
+    while True:
+        print(f"Asking claude ({args.model}, effort {args.effort}).", file=sys.stderr)
+        out = None
+        try:
+            out = ask_claude(args, prompt + refusal, schema, cwd)
+            answer, cost, usage = read_envelope(out)
+            controls, reasons = check_answer(answer, bounds)
+        except Failed as error:
+            # A call that failed before its answer was read may still have been billed.
+            printed = out if out is not None else getattr(error, "out", None)
             calls.append({
-                "answer": number, "result": "taken", "raw": out, "cost_usd": cost, "usage": usage,
+                "result": "refused" if isinstance(error, AnswerRefused) else "failed",
+                "raw": printed,
+                "cost_usd": envelope_cost(printed),
+                "usage": read_usage(loose_envelope(printed)),
             })
-            answers.append(
-                {"controls": controls, "reasons": reasons, "cost_usd": cost, "usage": usage}
-            )
-            break
-    return answers
+            if left.get(type(error), 0) == 0:
+                raise Failed(f"{error} ({spent_text([call['cost_usd'] for call in calls])})")
+            left[type(error)] -= 1
+            print(f"{error}; asking again.", file=sys.stderr)
+            if isinstance(error, AnswerRefused):
+                refusal = REFUSED_BEFORE.format(reason=error)
+            else:
+                time.sleep(args.retry_wait)
+            continue
+        calls.append({"result": "taken", "raw": out, "cost_usd": cost, "usage": usage})
+        return controls, reasons
 
 
 # Added to the prompt when an answer is asked for again after the check refused it.
@@ -1001,18 +951,6 @@ REFUSED_BEFORE = """
 An earlier answer to this request was refused: {reason}. Give a whole new answer that keeps to the
 bounds and the form above.
 """
-
-
-def look_of(answers, costs):
-    """The medians of the answers' controls and their spread, or why they are no look."""
-    controls, spread = median_look([answer["controls"] for answer in answers])
-    weight = controls["dark_weight"]
-    if not weight["full_at_nits"] < weight["none_at_nits"]:
-        raise Failed(
-            "the median dark_weight.full_at_nits is not below the median none_at_nits "
-            f"({spent_text(costs)})"
-        )
-    return controls, spread
 
 
 def keep_failed(args, sheets_dir, calls):
@@ -1029,7 +967,7 @@ def keep_failed(args, sheets_dir, calls):
             shutil.copytree(sheets_dir, folder, dirs_exist_ok=True)
         for index, call in enumerate(calls, 1):
             if call["raw"]:
-                (folder / f"call-{index}-answer-{call['answer']}.json").write_bytes(call["raw"])
+                (folder / f"call-{index}.json").write_bytes(call["raw"])
     except OSError as error:
         return f"The sheets and answers could not be kept ({error.strerror})."
     return f"The sheets and claude's answers are in {folder}."
@@ -1045,7 +983,7 @@ def spent_text(costs):
     return f"spent USD {known:.4f} on {calls}" + (f", {unknown} of unknown cost" if unknown else "")
 
 
-def write_look(args, controls, spread, reasons, answers, calls, shown_sheets):
+def write_look(args, controls, reasons, calls, shown_sheets):
     """Writes the look file and its note; the look's name in the conversion record."""
     costs = [call["cost_usd"] for call in calls]
     look = {"version": LOOK_VERSION, **controls}
@@ -1059,11 +997,9 @@ def write_look(args, controls, spread, reasons, answers, calls, shown_sheets):
         "cost_usd": None if None in costs else sum(costs),
         "usage": add_usage([call["usage"] for call in calls]),
         "reasons": reasons,
-        "spread": spread,
-        "answers": answers,
         # The calls that gave no answer; cost_usd and usage above count them too.
         "failed_calls": [
-            {key: call[key] for key in ("answer", "result", "cost_usd", "usage")}
+            {key: call[key] for key in ("result", "cost_usd", "usage")}
             for call in calls
             if call["result"] != "taken"
         ],
@@ -1105,27 +1041,21 @@ def run(args):
         prompt = build_prompt(template, bounds, shots, sheets, args.max_sheets)
         calls = []
         try:
-            answers = ask_for_answers(
+            controls, reasons = ask_for_look(
                 args, prompt, answer_schema(bounds), sheets_dir, bounds, calls
             )
-            costs = [call["cost_usd"] for call in calls]
-            controls, spread = look_of(answers, costs)
-            nearest = closest_answer([a["controls"] for a in answers], controls, bounds)
-            reasons = answers[nearest]["reasons"]
             shown_sheets = {
                 "sheets": len(sheets), "lifted_sheets": lifted, "shots": len(shots),
                 "shots_shown": shown,
             }
-            name = write_look(args, controls, spread, reasons, answers, calls, shown_sheets)
+            name = write_look(args, controls, reasons, calls, shown_sheets)
         except Failed as error:
             error.kept = keep_failed(args, sheets_dir, calls)
             raise
     auto = bounds["auto"]
-    print(f"Wrote {args.out} ({name}) and {note_path(args.out)}: the median of {ANSWERS} answers.")
+    print(f"Wrote {args.out} ({name}) and {note_path(args.out)}.")
     for path, _ in limits_of(bounds["bounds"]):
-        print(
-            f"  {path}: {at(controls, path)} (spread {at(spread, path):g}, auto {at(auto, path)})"
-        )
+        print(f"  {path}: {at(controls, path)} (auto {at(auto, path)})")
     for reason, text in reasons.items():
         print(f"  {reason}: {text}")
     return 0

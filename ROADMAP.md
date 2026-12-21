@@ -480,7 +480,7 @@ The detailed gap table and validation method live in
 - [WS4.24][owner] C9 check of what WS4.11 deferred: one L8 target at a time in 8.4, seeking, and an 8.4
   look through the Nuvio manifest. Gate: the owner's report per section. Needs: WS4.20.
 - [WS4.15][desk] The advisor as the title's colourist: its own brief, wide limits, a shadow view
-  of the dark sheets, the median of three answers. Gate: on three unlike titles, the trims of
+  of the dark sheets, one answer at effort `high`. Gate: on three unlike titles, the trims of
   each title's own shots differ more between titles than two runs of one title.
   Landed: PR #192; gate pending.
 - [WS4.16][desk][reassess] Blinded A/B on a title unlike the first: `off`, `auto`, the advised

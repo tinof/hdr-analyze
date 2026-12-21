@@ -7,7 +7,7 @@ Runs three steps, each only when the one before it succeeded:
 2. look-advisor.py beside this script: the title's look file and its note.
 3. `mkvdovi INPUT --look FILE`: the conversion.
 
-    convert-with-look.py INPUT.mkv [--out LOOK.json] [--model opus] [--effort low] [--overwrite]
+    convert-with-look.py INPUT.mkv [--out LOOK.json] [--model opus] [--effort high] [--overwrite]
         [--mkvdovi PATH] [-- MKVDOVI FLAGS]
 
 The flags after -- go to both mkvdovi runs, for example `-- --keep-source --verify`. As with

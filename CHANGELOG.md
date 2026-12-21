@@ -13,6 +13,7 @@ This document provides a historical record of completed milestones, feature impl
 ### Developer and internal
 
 - **Convert a title with its own advised look in one command (`scripts/look-advisor/convert-with-look.py`).** It measures the title, asks the look advisor for a look file and converts with it. When the advisor fails, it asks on a terminal whether to try again, convert with `auto` or stop; without a terminal it stops. A successful conversion deletes the source unless you pass `-- --keep-source`. Usage: `docs/LOOK.md`.
+- **The look advisor takes one answer at effort `high`.** It asked three times at `low` and wrote each control's median. `--effort low` restores the old effort. The `.advice.json` note no longer has `answers` and `spread`, and a kept raw answer is now `call-<n>.json`.
 - **The look advisor asks again after a failed call.** A run repeats a call at most twice after a timeout or a `claude` error, 10 seconds later (`--retry-wait`). It asks once more after an answer the check refuses, and tells Claude the reason. A call that ran out of its budget is not repeated.
 - **A failed advisor run keeps its evidence.** Once Claude has been asked, a failure leaves the contact sheets and the raw answers in a folder the message names. The `.advice.json` note of a successful run lists its `failed_calls`, and its `cost_usd` and `usage` now count every call.
 - **Ctrl-C now ends the advisor's running `claude` call.** The call no longer goes on, and bills, after the script has stopped.

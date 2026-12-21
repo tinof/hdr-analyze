@@ -207,7 +207,7 @@ the binaries and uses the Python standard library only. It needs `ffmpeg` with t
 
 ```
 look-advisor.py INPUT.mkv --out LOOK.json [--sidecar FILE] [--sheets-dir DIR]
-    [--max-sheets 4] [--model opus] [--effort low] [--timeout 600]
+    [--max-sheets 4] [--model opus] [--effort high] [--timeout 600]
     [--max-budget-usd 2] [--retry-wait 10] [--overwrite]
 look-advisor.py INPUT.mkv --sheets-only --sheets-dir DIR
 ```
@@ -220,36 +220,34 @@ look-advisor.py INPUT.mkv --sheets-only --sheets-dir DIR
   nits shown five times brighter. `sheets.tsv` names it in its `lifted_sheet` column.
 - The prompt asks for the title's own look. It shows `auto` as one dark, vivid episode's look,
   not as a starting point.
-- It needs three answers and asks for them one after the other, each with a headless `claude -p`
-  call (default Opus at effort `low`).
-  `--timeout` (600 s) and `--max-budget-usd` (USD 2) apply to each call. Each call may only read
-  the sheets and answers the controls of a version 1 look file as JSON, with a reason for each.
+- It takes one answer from a headless `claude -p` call (default: the `opus` alias at effort
+  `high`; the alias meant Opus 5.6 on 2026-12-21). `--timeout` (600 s) and `--max-budget-usd` (USD 2)
+  apply to each call. A call may only read the sheets and answers the controls of a version 1 look
+  file as JSON, with a reason for each.
 - A run repeats a call at most twice after a timeout or a `claude` error, each time after
   `--retry-wait` (10 s). It asks once more after an answer the check refuses, with the refusal in
-  the prompt. These limits hold for the whole run, so it makes at most six calls. A call that ran
-  out of its budget is not repeated.
+  the prompt. A run therefore makes at most four calls. A call that ran out of its budget is not
+  repeated.
 - Ctrl-C ends the running `claude` call too.
-- The script checks each answer against `scripts/look-advisor/bounds.json` and writes each
-  control's median as the look file. Beside it goes `<out stem>.advice.json`: the model, the
-  sheet count, `lifted_sheets`, the reasons of the answer closest to the medians, `spread` per
-  control, `answers` (each with its controls, reasons, `cost_usd` and `usage`), `failed_calls`
-  (each with its `answer` number, `result` `failed` or `refused`, `cost_usd` and `usage`), and the
-  look's name in the record (`file:` and 12 hex digits of the file's SHA-256). Its `cost_usd` is
-  the sum of every call, failed ones included, or null when one is missing. `usage` holds,
+- The script checks the answer against `scripts/look-advisor/bounds.json` and writes its controls
+  as the look file. Beside it goes `<out stem>.advice.json`: the model, the effort, the sheet
+  count, `lifted_sheets`, the reasons, `failed_calls` (each with its `result`, `failed` or
+  `refused`, `cost_usd` and `usage`), and the look's name in the record (`file:` and 12 hex digits
+  of the file's SHA-256). Its `cost_usd` is the sum of every call, failed ones included, or null
+  when one is missing. `usage` holds,
   per model a call billed (Claude Code can bill a small model beside the one asked for), the
   call's `input_tokens`, `output_tokens`,
   `cache_read_input_tokens`, `cache_creation_input_tokens`, `thinking_tokens` and `cost_usd`,
-  from the `modelUsage` of `claude -p`'s JSON result; the note's own `usage` sums every call, or
-  is null when a call reported none.
+  from the `modelUsage` of `claude -p`'s JSON result, summed over every call, or null when a call
+  reported none.
 - Neither file, the prompt nor the sheets name a file, title or path.
 - Exit status 0: the file is written. Exit 1: a sheet, a Claude call or an answer failed, or
-  `claude` is not on `PATH`, and no file is written. The message names the answer and what
-  the calls so far cost, since no note is written ("answer 2 of 3; spent USD 0.0712 on 2 calls,
-  1 of unknown cost"). A median `dark_weight` that is out of order, or a failed write, exits 1
-  too and also says the spend. Exit 2: refused before any work (arguments, input,
-  sidecar, `ffmpeg` or `ffprobe`).
+  `claude` is not on `PATH`, and no file is written. The message says what the calls so far cost,
+  since no note is written ("spent USD 0.0712 on 2 calls, 1 of unknown cost"). A failed write
+  exits 1 too and also says the spend. Exit 2: refused before any work (arguments, input, sidecar,
+  `ffmpeg` or `ffprobe`).
 - A run that fails once it has asked `claude` keeps the sheets and each call's raw output
-  (`call-<n>-answer-<k>.json`). The message names the folder: `--sheets-dir`, or a new
+  (`call-<n>.json`). The message names the folder: `--sheets-dir`, or a new
   `<out stem>.failed-*` beside `--out` (in the system's temp folder when that one cannot be
   written).
 - The script keeps copies of `mkvdovi`'s sidecar version, look file version, `APL_FLOOR_NITS` and
@@ -263,7 +261,7 @@ succeeded: `mkvdovi --measure-only`, the advisor, and `mkvdovi --look FILE`. It 
 with its tools and what the advisor needs.
 
 ```
-convert-with-look.py INPUT.mkv [--out LOOK.json] [--model opus] [--effort low] [--overwrite]
+convert-with-look.py INPUT.mkv [--out LOOK.json] [--model opus] [--effort high] [--overwrite]
     [--mkvdovi PATH] [-- MKVDOVI FLAGS]
 ```
 
@@ -296,10 +294,12 @@ convert-with-look.py INPUT.mkv [--out LOOK.json] [--model opus] [--effort low] [
 - `full_at_nits` lies within 2..15 and `none_at_nits` within 15..60, with `full_at_nits` below
   `none_at_nits`. Replaced by the same safety net; `full_at_nits` stays below `none_at_nits`.
 - An answer outside the bounds is refused, not clamped.
-- One `claude` call per run, with no retry. Replaced: WS4.15 asks for three
-  answers, and WS4.10 adds retries.
+- One `claude` call per run, with no retry. The retries of WS4.10
+  replaced "no retry"; WS4.15 asked for three answers until 2026-12-21.
 
 ### Models and effort levels (2026-12-10)
+
+The Opus rows were measured on Opus 5.5. Opus 5.6 has not been run through this comparison.
 
 The advisor's own prompt, sheets and checks on the A/B title (288 of 955 shots on 12 sheets),
 asked twice per row. No look file was written and no RPU changed.
@@ -326,7 +326,16 @@ asked twice per row. No look file was written and no RPU changed.
 - The title is the one `auto` was made on, and the prompt says to start from `auto`, so "keep
   `auto`" is the expected answer. A title that needs another look is the test that can rank the
   models (WS4.5).
-- The default is unchanged: Opus at `low`.
+- The default stayed Opus at `low` until 2026-12-21.
+
+### Decision of 2026-12-21 (owner)
+
+- One answer per look instead of the median of three, at effort `high` instead of `low`, on
+  Opus 5.6.
+- The evidence at hand does not favour the median: two runs of three answers lay 19 to 69 codes
+  apart (WS4.15), two single answers 37 to 62 (the table above). The two tests used different
+  prompts and titles, so they are no direct comparison.
+- In that table an Opus run at `high` cost USD 0.21 against 0.20 at `low`, and took 11 s longer.
 
 ## Decisions for WS4.10 to WS4.14 (2026-12-10)
 
@@ -347,8 +356,8 @@ Agent (routine; owner may override), built in WS4.10:
 - The advisor asks again after a timeout or a `claude` error, at most twice, and once more after
   an answer the check refuses, with the refusal in the prompt. This replaces "no retry". After the
   last failure it keeps the sheets and the raw answers in a folder it names.
-- The retries count per run, at most six calls, and a call that ran out of its budget is not
-  repeated (2026-12-21).
+- The retries count per run, and a call that ran out of its budget is not repeated (2026-12-21).
+  With one answer per look a run makes at most four calls.
 - One command beside the advisor runs the analysis, the advisor and the conversion. When the
   advisor fails it asks on a terminal: try again, convert with `auto`, or stop. Without a
   terminal it stops.
@@ -388,7 +397,8 @@ Agent (routine; owner may override), the plan per step:
   `mkvdovi/src/look/advisor_tests.rs` changes with it. The dark sheets get a second rendering
   with the shadows lifted, labelled as such: today a dark tile is almost black, so the model
   cannot tell a face in shadow from no face. The script asks three times and writes each
-  control's median, with the spread in `<out stem>.advice.json`. Gate: on three unlike titles,
+  control's median, with the spread in `<out stem>.advice.json` (one answer since 2026-12-21).
+  Gate: on three unlike titles,
   the trims of each title's own shots differ more between titles than two runs of one title.
   The model test above is the baseline: single answers 37 to 62 codes apart. Result (2026-12-10,
   `docs/ROADMAP_LOG.md`): not met; runs of one title lie 19 to 69 codes apart, title pairs
@@ -423,8 +433,9 @@ Agent (routine; owner may override), the plan per step:
 - The fit rests on a dark title with two shots above 1400 codes; above the crossing the mean is
   kept. HDR10+ hybrid input takes the same rule. HLG (Profile 8.4) has no look yet (WS4.12 to
   WS4.14).
-- Two advisor runs on one title differ by 19 to 69 trim codes, and two titles by as little as
-  20 (WS4.15 gate run). No viewing test has compared an advised look with `auto`.
+- Two advisor runs on one title differed by 19 to 69 trim codes, and two titles by as little as
+  20 (WS4.15 gate run: three answers per run, Opus 5.5 at `low`). One answer from Opus 5.6 at
+  `high` is not measured. No viewing test has compared an advised look with `auto`.
 - A CM v2.9 display reads only L2 and so gets the saturation, not the gamma lift. Dolby's own
   L8-to-L2 conversion of the luminance trims is not public.
 - The C9 ignored the 1000-nit L8, so no 1000-nit trim is written.
