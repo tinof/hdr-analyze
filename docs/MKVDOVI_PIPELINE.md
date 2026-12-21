@@ -495,7 +495,9 @@ This section covers the code on each side.
 - **The look** (`--look`, ROADMAP WS4.3, [LOOK.md](LOOK.md)). `pipeline::look::settle` decides
   per file, before the fingerprint and any temp work: HDR10 and HDR10+ inputs only (keyed on the
   detected type, so a Dolby Vision input rebuilt under `--mdfix` gets none); off by default under
-  `--cm-version v29` and `--legacy-madvr-l1`; an unusable look file warns and uses `auto`; an
+  `--cm-version v29` and `--legacy-madvr-l1`; a missing or
+  unusable look file is refused, because a conversion deletes its source and the look could not be
+  made again from the output (an input that gets no look never reads the file); an
   analyzer whose `--help` lacks `l1-sidecar-luminance` turns the default into `l3` with a warning
   and refuses an explicit `auto` or look file (not probed when the sidecar decides, "Where a run
   may measure" above); more than 8 distinct L2 targets with

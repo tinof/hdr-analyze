@@ -462,9 +462,6 @@ The detailed gap table and validation method live in
   WS4.19 (`auto` does no harm on a TrueHDR upconversion) are in ([log](docs/ROADMAP_LOG.md)); open:
   CPU cost, review, a failed look step, HLG grading, the colourist.
 - **Gate:** HDR10 default validated on one title and one display (owner). WS4.16 widens it. HLG requires WS4.22 and WS4.23.
-- **Checked 2026-12-21 @47f974c:** an unusable look file warns and becomes `auto` in
-  `mkvdovi/src/pipeline/look.rs:103`, for conversions and manifests; `ask_for_answers` in
-  `look-advisor.py` gives up on the first failed call.
 - **Decided 2026-12-21 (agent, recommended; owner may override):** WS4.10's retries count per run
   (at most 6 calls), not per answer (at most 12); a call that ran out of its budget is not repeated.
 - [WS4.5][owner][reassess] Weekly review of the conversion records and advised looks; refit
