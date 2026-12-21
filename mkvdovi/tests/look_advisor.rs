@@ -1647,3 +1647,40 @@ fn a_timed_out_call_keeps_its_result_and_its_cost() {
         assert_eq!(raw.unwrap(), text);
     }
 }
+
+/// Review F8: each failed call is followed by one wait of --retry-wait, read from the sleeps the
+/// advisor asks for (a stand-in clock that returns at once), and a refused answer by none.
+#[test]
+fn each_failed_call_asks_for_one_wait() {
+    require_tools!();
+    let temp = tempfile::tempdir().unwrap();
+    let dir = temp.path();
+    let path = one_shot_title(dir);
+    let clock = dir.join("clock");
+    std::fs::create_dir(&clock).unwrap();
+    // subprocess polls with waits of at most 0.05 s, which stay real.
+    std::fs::write(
+        clock.join("sitecustomize.py"),
+        "import os, time\nreal = time.sleep\ndef sleep(seconds):\n    if seconds < 1:\n        \
+         return real(seconds)\n    with open(os.environ['WAITS'], 'a') as log:\n        \
+         log.write(f'{seconds:g}\\n')\ntime.sleep = sleep\n",
+    )
+    .unwrap();
+    let boom = ("boom".to_owned(), 1);
+    let outside = answer_with("/target_100/gamma/dark", json!(0.41));
+    let outside = (envelope(&outside).to_string(), 0);
+    replies(dir, &[boom.clone(), outside, boom]);
+    let waits = dir.join("waits");
+    let output = Command::new(which("python3"))
+        .arg(script())
+        .args([SOURCE, "--out", LOOK, "--retry-wait", "700"])
+        .current_dir(dir)
+        .env("PATH", &path)
+        .env("PYTHONPATH", &clock)
+        .env("WAITS", &waits)
+        .output()
+        .unwrap();
+    assert_eq!(status_of(&output), 0, "{}", log_of(&output));
+    assert_eq!(calls(dir), 6);
+    assert_eq!(std::fs::read_to_string(&waits).unwrap(), "700\n700\n");
+}
