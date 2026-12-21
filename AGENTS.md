@@ -8,7 +8,7 @@ and the pre-PR check uses the base branch's copy.
 
 Use the global `$roadmap` skills with the shared [workflow contract](.claude/workflow.md).
 The native [pre-PR check](.agents/skills/pre-pr-review/SKILL.md) supplies builder feedback.
-The contract still selects the independent reviewer and keeps the existing Claude batch policy.
+The ship plugin's default routing selects the independent reviewer; the contract keeps the Claude batch policy.
 
 For local build, commit readiness and release checks, use the repository skills under
 [.agents/skills](.agents/skills). Install the NVIDIA Compute Sanitizer and Nsight Systems skills
