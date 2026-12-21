@@ -103,12 +103,18 @@ result.
 
 - Jellyfin on the Oracle host (owner, 2026-12-21). Files go to `/srv/data/hdr-tests/<ID>-<name>/`,
   which the "HDR Tests" library scans. That library is home videos with internet metadata,
-  real-time monitoring, trickplay, chapter images, LUFS and local metadata off. Each test is a
-  Jellyfin collection named after its step (for example "WS4.11 HLG Dolby Vision pulse") that
-  holds its files in play order. The guide's questions go into the collection's overview (locked
-  field), so the owner reads them on the TV; the key stays in the work directory. Jellyfin's
-  `VideoRangeType` must read `DOVIWithHLG` or `DOVI…` for every file before hand-off. The server
-  never transcodes video, so a file the Shield cannot direct-play fails instead of playing.
+  real-time monitoring, trickplay, chapter images, LUFS and local metadata off.
+- Each test is a Jellyfin collection named after its step (for example "WS4.11 HLG Dolby Vision
+  pulse"). Name the files so that their sort order is the play order (`01 Page 1`, `02 Page 2`,
+  ..., the control last), and set the collection's display order to sort name: Jellyfin
+  otherwise lists by date. Check the order `GET /Users/<id>/Items?ParentId=<collection>` returns.
+  The owner reports by item title.
+- Write `VIEWING_GUIDE.txt` from [`VIEWING_GUIDE.template.txt`](VIEWING_GUIDE.template.txt) into
+  the work directory. Sections 0 to 3 go into the collection's overview (a locked field), so the
+  owner reads them on the TV; section 4, the key, stays in the work directory.
+- Before hand-off, Jellyfin's `VideoRangeType` must read `DOVIWithHLG` for every 8.4 file and
+  `DOVIWithHDR10` for every 8.1 file; any other value refuses the file. The server never
+  transcodes video, so a file the Shield cannot direct-play fails instead of playing.
 - `cmp` every file after copying. Add the collection with the API (`POST /Collections`); the admin
   credentials are in `~/.config/jellyfin/admin.txt` on the host.
 - Delete a finished test's folder and collection only when the owner asks.
@@ -184,6 +190,6 @@ Pro rather than by eye.
   commit), the section 0 fields, the owner's words per file quoted as reported, the outcome
   from the pre-registered table, what the test does not cover, and the local work directory.
 - `ROADMAP.md`: the item's status, the Log row, and the gate it closes or leaves open.
-- `TESTS_PENDING.txt` in the hand-off folder: the line moves to DONE.
+- The test's Jellyfin collection: its overview starts with "Done <date>:" and the one-line result.
 - Claude's project memory: the test's note (files, result, what is still open).
 - A missing section 0 field is written as "not recorded", never guessed.
