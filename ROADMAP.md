@@ -53,12 +53,17 @@ confirms the block instead of re-ranking unless something changed (its ready que
 `file:line`) on each examined item lets a later run re-check only what changed since that commit.
 Only IDs inside an owner-list entry's bold lead count as waiting for the owner.
 
-### Next up (checked 2026-12-15 at main@bcc365a)
-<!-- roadmap-next: rev=7 scope=all config=4ee7f8cb3938 probes=gpu:fail,corpus:fail,setsid:ok ready=97d81e6764c6 -->
+### Next up (checked 2026-12-21 at main@47f974c)
+<!-- roadmap-next: rev=7 scope=all config=996aa0362eef probes=gpu:ok,corpus:fail,setsid:ok ready=2fbdf3765d2f -->
 
-**Reassess:** Steering 2026-12-19. Test 8.4 playback first and handle look failures while awaiting the C9 verdict.
-**Reassess:** stop-point (WS4.11, PR #215): the C9 applies L3, L8 power and L8 saturation in 8.4, so WS4.12 onward may start; plan the deferred Nuvio manifest and per-target L8 checks.
-**Reassess:** stop-point (WS4.19, PR #218): `auto` does no harm on a TrueHDR upconversion (owner, C9; no visible difference from off or l3), so `docs/LOOK.md` gets no TrueHDR note.
+1. **WS4.10 A failed look step stops and says why.** First startable Focus step; a conversion deletes its
+   source, so a look that fell back cannot be made again. Gate: tests red on the parent.
+   Branch `feat/ws4.10-look-failure-stops`. Release: patch.
+2. **WS4.12 Sidecar luminance for both HLG composers.** Unblocked by WS4.11; every HLG grading step needs it.
+   Gate: CPU/CUDA patches agree, stale caches miss, PQ unchanged, `scripts/gpu-parity.sh` (Modal) passes.
+   Branch `feat/ws4.12-hlg-sidecar-luminance`. Release: minor.
+3. **E7.6 A run stopped in the final mux is not taken as converted.** Gate: a test red on the parent; a
+   finished output without a temp dir is still skipped. Branch `fix/e7.6-partial-mux-output`. Release: patch.
 
 ### Waiting for the owner
 
@@ -457,7 +462,9 @@ The detailed gap table and validation method live in
   WS4.19 (`auto` does no harm on a TrueHDR upconversion) are in ([log](docs/ROADMAP_LOG.md)); open:
   CPU cost, review, a failed look step, HLG grading, the colourist.
 - **Gate:** HDR10 default validated on one title and one display (owner). WS4.16 widens it. HLG requires WS4.22 and WS4.23.
-- **Checked 2026-12-15 @bcc365a:** `mkvdovi/src/pipeline/config.rs:82` applies the look to shots.
+- **Checked 2026-12-21 @47f974c:** an unusable look file warns and becomes `auto` in
+  `mkvdovi/src/pipeline/look.rs:103`, for conversions and manifests; `ask_for_answers` in
+  `look-advisor.py` gives up on the first failed call.
 - [WS4.5][owner][reassess] Weekly review of the conversion records and advised looks; refit
   `auto` when they agree. Gate: the owner's verdict, in the log.
 - [WS4.6][gpu] Cut the CPU cost of the light level (WS4.2: analysis 23% slower). Gate: CPU
@@ -480,6 +487,8 @@ The detailed gap table and validation method live in
   Gate: report weighted trims separately from simulation and record owner blind verdicts. Needs: WS4.14, WS4.21.
 - [WS4.23][desk] Audit L2/5/6/9/11/254. Gate: decoded fixtures verify signaling, bars, light
   provenance and compatibility limits. Needs: WS4.20.
+- [WS4.24][owner] C9 check of what WS4.11 deferred: one L8 target at a time in 8.4, seeking, and an 8.4
+  look through the Nuvio manifest. Gate: the owner's report per section. Needs: WS4.20.
 - [WS4.15][desk] The advisor as the title's colourist: its own brief, wide limits, a shadow view
   of the dark sheets, the median of three answers. Gate: on three unlike titles, the trims of
   each title's own shots differ more between titles than two runs of one title.
