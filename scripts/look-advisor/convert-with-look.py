@@ -166,7 +166,11 @@ def ask():
     """What to do after a failed advisor: "again", "auto" or "stop"."""
     if not sys.stdin.isatty():
         return "stop"
-    choices = {"t": "again", "a": "auto", "s": "stop"}
+    # Whole answers only: "again" or "abort" must not start a conversion with auto.
+    choices = {
+        "t": "again", "try": "again", "try again": "again", "again": "again",
+        "a": "auto", "auto": "auto", "s": "stop", "stop": "stop",
+    }
     while True:
         print(
             "No look was advised. [t]ry again, convert with --look [a]uto, or [s]top? ",
@@ -175,7 +179,7 @@ def ask():
         line = sys.stdin.readline()
         if not line:
             return "stop"
-        choice = choices.get(line.strip().lower()[:1])
+        choice = choices.get(line.strip().lower())
         if choice is not None:
             return choice
 

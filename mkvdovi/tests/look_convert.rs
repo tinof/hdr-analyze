@@ -325,3 +325,20 @@ fn a_stray_argument_never_reaches_mkvdovi_as_a_file() {
         assert!(!dir.join("other.DV.mkv").exists(), "{flags:?}");
     }
 }
+
+/// Review F2: only `a` or `auto` converts with auto. `again` tries again, `abort` asks again.
+#[test]
+fn an_answer_that_only_starts_like_auto_never_converts() {
+    require_tools!();
+    let temp = tempfile::tempdir().unwrap();
+    let dir = temp.path();
+    let path = title(dir);
+    no_budget(dir);
+    let flags = ["--", "--hwaccel", "none"];
+    let output = convert_with_look(dir, &path, Some("abort,again,stop"), &flags);
+    let log = log_of(&output);
+    assert_eq!(status_of(&output), 1, "{log}");
+    assert_eq!(log.matches("[s]top?").count(), 3, "{log}");
+    assert_eq!(calls(dir), 2, "{log}");
+    assert!(dir.join(SOURCE).is_file() && !dir.join(OUTPUT).exists());
+}
