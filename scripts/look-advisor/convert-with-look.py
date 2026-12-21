@@ -29,7 +29,6 @@ import shlex
 import shutil
 import subprocess
 import sys
-import time
 from pathlib import Path
 
 ADVISOR = Path(__file__).resolve().parent / "look-advisor.py"
@@ -123,28 +122,50 @@ def refusal(args):
     return None
 
 
-def sidecar(args, started):
-    """The L1 sidecar of the measurements mkvdovi just made or accepted: its own output when this
-    run wrote it, else the first of the names it looks for (mkvdovi/src/metadata/sidecar.rs
-    `measurements_candidates`) that is this input's. None leaves the advisor its default."""
+def measurement_files(args):
+    """The names mkvdovi looks for (mkvdovi/src/metadata/sidecar.rs `measurements_candidates`),
+    its own output first."""
     stem, name = args.input.stem, args.input.name
     names = (
         f"{stem}_measurements.bin", f"{stem}.measurements", f"{name}.measurements",
         f"{stem}.mkv.measurements", "measurements.bin",
     )
-    paths = [args.input.with_name(f"{measured}.l1.json") for measured in names]
-    if paths[0].is_file() and paths[0].stat().st_mtime >= started:
-        return paths[0]
-    for path in paths:
+    return [args.input.with_name(measured) for measured in dict.fromkeys(names)]
+
+
+def l1_of(measured):
+    return measured.with_name(f"{measured.name}.l1.json")
+
+
+def stamp(args):
+    """What tells whether a run wrote new measurements."""
+    try:
+        stat = l1_of(measurement_files(args)[0]).stat()
+    except OSError:
+        return None
+    return stat.st_ino, stat.st_mtime_ns, stat.st_size
+
+
+def sidecars(args, before):
+    """The L1 sidecars mkvdovi can have accepted: the one its run just wrote, else those of this
+    input that have their measurements file beside them. mkvdovi knows more reasons to pass one
+    over (its quality, its estimator), so with several the choice is not guessed here."""
+    if stamp(args) not in (None, before):
+        return [l1_of(measurement_files(args)[0])]
+    found = []
+    for measured in measurement_files(args):
+        path = l1_of(measured)
+        if not measured.is_file():
+            continue
         try:
             document = json.loads(path.read_bytes())
             source = document["source"]
             mine = (source["file_name"], source["size_bytes"]) == (name, args.input.stat().st_size)
             if mine and document["version"] == SIDECAR_VERSION:
-                return path
+                found.append(path)
         except (OSError, ValueError, KeyError, TypeError):
             continue
-    return None
+    return found
 
 
 def call(command):
@@ -195,14 +216,22 @@ def run(args):
         say(f"{reason}. Nothing was done.")
         return 2
     say("measuring the title.")
-    # Two seconds of slack for a coarse file clock.
-    started = time.time() - 2
+    before = stamp(args)
     # --look auto here makes mkvdovi refuse flags no look can go with before the advisor is paid.
     status = call(mkvdovi(args, "--measure-only", "--look", "auto", *HYBRID))
     if status != 0:
         say(f"the analysis failed (status {status}); nothing was converted.")
         return status
-    look, measured = str(args.out), sidecar(args, started)
+    accepted = sidecars(args, before)
+    if len(accepted) > 1:
+        names = ", ".join(str(path) for path in accepted)
+        say(
+            f"several measurements of this title lie beside it ({names}), and the look must come "
+            "from the ones the conversion uses. Keep one of them and run again; nothing was "
+            "converted."
+        )
+        return 1
+    look, measured = str(args.out), accepted[0] if accepted else None
     while True:
         say("asking for the title's look.")
         status = call(advisor(args, measured))

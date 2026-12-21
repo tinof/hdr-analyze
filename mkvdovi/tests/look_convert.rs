@@ -386,3 +386,48 @@ fn both_runs_ask_for_the_hdr10plus_hybrid() {
         assert_eq!(run[at.expect("no --hdr10plus-l1") + 1], "hybrid", "{run:?}");
     }
 }
+
+/// Review F4: the look comes from the measurements the conversion uses. A sidecar without its
+/// measurements file is passed over as mkvdovi does; with two measurements of the title, of which
+/// mkvdovi rejects the coarser one, the run stops before the advisor is paid.
+#[test]
+fn the_advisor_never_reads_measurements_mkvdovi_passed_over() {
+    require_tools!();
+    let temp = tempfile::tempdir().unwrap();
+    let dir = temp.path();
+    let path = title(dir);
+    let measured = mkvdovi_cmd()
+        .current_dir(dir)
+        .args([SOURCE, "--measure-only", "--hwaccel", "none"])
+        .output()
+        .unwrap();
+    assert!(measured.status.success(), "{}", log_of(&measured));
+    for end in ["", ".l1.json"] {
+        std::fs::rename(
+            dir.join(format!("clip_measurements.bin{end}")),
+            dir.join(format!("clip.measurements{end}")),
+        )
+        .unwrap();
+    }
+    // Coarser measurements under the name mkvdovi tries first.
+    let mut coarse = read_json(&dir.join("clip.measurements.l1.json"));
+    coarse["analysis"]["downscale"] = json!(2);
+    write_sidecar(dir, &coarse);
+    let bin = dir.join("clip_measurements.bin");
+    std::fs::copy(dir.join("clip.measurements"), &bin).unwrap();
+    let flags = ["--", "--hwaccel", "none"];
+    let output = convert_with_look(dir, &path, None, &flags);
+    let log = log_of(&output);
+    assert_eq!(status_of(&output), 1, "{log}");
+    assert!(log.contains("several measurements of this title"), "{log}");
+    assert_eq!(calls(dir), 0);
+    assert!(dir.join(SOURCE).is_file());
+
+    // The orphan sidecar skips frames: the advisor would refuse it.
+    std::fs::remove_file(&bin).unwrap();
+    coarse["analysis"]["sample_rate"] = json!(3);
+    write_sidecar(dir, &coarse);
+    let output = convert_with_look(dir, &path, None, &flags);
+    assert_eq!(status_of(&output), 0, "{}", log_of(&output));
+    assert_eq!(calls(dir), 3);
+}
