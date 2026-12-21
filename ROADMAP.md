@@ -463,7 +463,7 @@ The detailed gap table and validation method live in
 - [WS4.10][desk] A failed look step stops and says why: `--look FILE` refuses an unusable file,
   the advisor retries, and one command runs analysis, advisor and conversion and asks on a
   failure. Gate: tests red on the parent.
-- [WS4.11][owner][reassess] View one 8.4 file on the C9 (Plex, Shield Pro): L1 average, L3, L8
+- [WS4.11][owner][reassess] View one 8.4 file on the C9 (Jellyfin, Shield Pro): L1 average, L3, L8
   power and L8 saturation pulses and a steady control. Gate: the owner reports pulse or steady per
   section. Advance only controls that respond; stop if neither L3 nor L8 does. Nuvio manifests and
   the per-target L8 split come after a response. See [HLG trials](docs/ROADMAP_LOG.md#hlg-trials).

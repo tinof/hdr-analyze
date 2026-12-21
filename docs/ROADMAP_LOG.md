@@ -18,8 +18,9 @@ and a brighter HLG title in the development corpus for WS4.13.
 
 - **WS4.11** Cut to one short viewing (owner, 2026-12-19). 8.4 playback and the composer are already
   confirmed on the C9 (P8, WS6.6). Open is whether the C9 applies L3 and L8 in an 8.4 RPU: the pulse
-  rounds that showed it used 8.1 files. One file, the same chain as those rounds (Plex, Shield TV
-  Pro, LG OLED C9, Dolby Vision Cinema). Dropped: the 8.1 control. Those rounds cover L1, the L3
+  rounds that showed it used 8.1 files. One file on the Shield TV Pro into the LG OLED C9 in Dolby Vision
+  Cinema, played through Jellyfin (owner, 2026-12-21), where those rounds used Plex. The L1 section
+  is the positive control inside the file. Dropped: the 8.1 control. Those rounds cover L1, the L3
   average and L8 saturation. They pulsed L8 slope, not power, so if only the power section is steady,
   pulse power in an 8.1 file before ruling it out. Deferred until a control responds: the 100 and
   600-nit split, Nuvio manifest playback and seeking. Gate: the owner reports pulse or steady per
@@ -33,7 +34,9 @@ and a brighter HLG title in the development corpus for WS4.13.
   together), and none (control). Scene refresh falls on the same cadence in every section. Checked on
   the finished MKV: Profile 8.4 record (compatibility ID 4), the extracted RPUs equal the written ones
   byte for byte, each section changes only its own field, and all 3250 decoded frames equal the
-  pattern. Files and key: `~/mkvdovi-work/ws4-11-pulse84-2026-12-19/` on the Oracle host.
+  pattern. Rebuilt 2026-12-21 at HEVC level 5.1 (x265 had written 8.5), same plan and RPUs. Handed
+  off as the Jellyfin collection "WS4.11 HLG Dolby Vision pulse". Files and key:
+  `~/mkvdovi-work/ws4-11-pulse84-2026-12-19/` on the Oracle host.
 - **WS4.12** Record active-area mean linear BT.2020 luminance for HLG in the sidecar using
   the selected 8.4 reconstruction. Invalidate stale measurements by mapping, reference peak,
   crop and sampling. Gate: CPU reference and CUDA agree for both composers on ramps, bars,
