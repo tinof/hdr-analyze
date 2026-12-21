@@ -58,7 +58,8 @@ def parse_args(argv):
     parser.add_argument("--overwrite", action="store_true", help="replace the look file")
     parser.add_argument("--mkvdovi", default="mkvdovi", help="the mkvdovi to run")
     args = parser.parse_args(argv[:split])
-    args.flags = joined(argv[split + 1 :])
+    args.given = argv[split + 1 :]
+    args.flags = joined(args.given)
     if args.out is None:
         args.out = args.input.with_name(f"{args.input.stem}.advised.json")
     return args
@@ -80,11 +81,12 @@ def joined(flags):
 
 def refusal(args):
     """Why nothing can start, before the analysis takes its time and the advisor costs money."""
+    for flag in args.given:
+        if flag.split("=", 1)[0] in OWN_FLAGS:
+            return f"{flag} is set by this script; leave it out"
     for flag in args.flags:
         if flag in ("-", "--") or not flag.startswith("-"):
             return f"'{flag}' is no mkvdovi flag; this script converts one title"
-        if flag.split("=", 1)[0] in OWN_FLAGS:
-            return f"{flag} is set by this script; leave it out"
     # mkvdovi would convert without a look, after the advisor was paid.
     if "--mdfix" in args.flags:
         return "--mdfix rebuilds a Dolby Vision file, which gets no look; run mkvdovi itself"
@@ -172,7 +174,9 @@ def sidecars(args, before):
         try:
             document = json.loads(path.read_bytes())
             source = document["source"]
-            mine = (source["file_name"], source["size_bytes"]) == (name, args.input.stat().st_size)
+            mine = (source["file_name"], source["size_bytes"]) == (
+                args.input.name, args.input.stat().st_size
+            )
             if mine and document["version"] == SIDECAR_VERSION:
                 found.append(path)
         except (OSError, ValueError, KeyError, TypeError):
