@@ -342,3 +342,47 @@ fn an_answer_that_only_starts_like_auto_never_converts() {
     assert_eq!(calls(dir), 2, "{log}");
     assert!(dir.join(SOURCE).is_file() && !dir.join(OUTPUT).exists());
 }
+
+/// A stand-in mkvdovi that writes each run's arguments, one per line and `--` between runs, to
+/// `<dir>/mkvdovi.argv` and succeeds; its path.
+fn recorder(dir: &Path) -> String {
+    let fake = dir.join("mkvdovi");
+    let log = dir.join("mkvdovi.argv");
+    executable(
+        &fake,
+        &format!(
+            "#!/bin/sh\nprintf '%s\\n' \"$@\" -- >> '{}'\n",
+            log.display()
+        ),
+    );
+    fake.display().to_string()
+}
+
+/// The arguments of each run of [`recorder`].
+fn recorded(dir: &Path) -> Vec<Vec<String>> {
+    let text = std::fs::read_to_string(dir.join("mkvdovi.argv")).unwrap_or_default();
+    text.split("--\n")
+        .filter(|run| !run.is_empty())
+        .map(|run| run.lines().map(str::to_owned).collect())
+        .collect()
+}
+
+/// Review F3: both mkvdovi runs ask for the HDR10+ hybrid by name, so a title that cannot take it
+/// (`--analysis-quality fast`) stops at the analysis (`hdr10plus_hybrid.rs`) and does not convert
+/// from its HDR10+ metadata, without the paid look.
+#[test]
+fn both_runs_ask_for_the_hdr10plus_hybrid() {
+    require_tools!();
+    let temp = tempfile::tempdir().unwrap();
+    let dir = temp.path();
+    let path = one_shot_title(dir);
+    let fake = recorder(dir);
+    let output = convert_with_look(dir, &path, None, &["--mkvdovi", &fake]);
+    assert_eq!(status_of(&output), 0, "{}", log_of(&output));
+    let runs = recorded(dir);
+    assert_eq!(runs.len(), 2);
+    for run in &runs {
+        let at = run.iter().position(|arg| arg == "--hdr10plus-l1");
+        assert_eq!(run[at.expect("no --hdr10plus-l1") + 1], "hybrid", "{run:?}");
+    }
+}

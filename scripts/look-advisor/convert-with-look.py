@@ -36,6 +36,9 @@ ADVISOR = Path(__file__).resolve().parent / "look-advisor.py"
 # Set by this script, one per step.
 OWN_FLAGS = ("--look", "--measure-only")
 SIDECAR_VERSION = 9
+# An HDR10+ title otherwise falls back to its own metadata with a warning, and gets no look then.
+# Other titles ignore it.
+HYBRID = ("--hdr10plus-l1", "hybrid")
 
 
 def say(text):
@@ -87,6 +90,8 @@ def refusal(args):
         return "--mdfix rebuilds a Dolby Vision file, which gets no look; run mkvdovi itself"
     if "--hdr10plus-l1 hdr10plus" in " ".join(args.flags).replace("=", " "):
         return "--hdr10plus-l1 hdr10plus measures nothing, so the title gets no look"
+    if any(flag.split("=", 1)[0] == HYBRID[0] for flag in args.flags):
+        return f"{HYBRID[0]} hybrid is set by this script; leave it out"
     if not args.input.is_file():
         return f"the input {args.input} is not a file"
     if shutil.which(args.mkvdovi) is None:
@@ -193,7 +198,7 @@ def run(args):
     # Two seconds of slack for a coarse file clock.
     started = time.time() - 2
     # --look auto here makes mkvdovi refuse flags no look can go with before the advisor is paid.
-    status = call(mkvdovi(args, "--measure-only", "--look", "auto"))
+    status = call(mkvdovi(args, "--measure-only", "--look", "auto", *HYBRID))
     if status != 0:
         say(f"the analysis failed (status {status}); nothing was converted.")
         return status
@@ -214,7 +219,7 @@ def run(args):
             )
             return 1
     say(f"converting with --look {look}.")
-    command = mkvdovi(args, "--look", look)
+    command = mkvdovi(args, "--look", look, *HYBRID)
     status = call(command)
     if status != 0:
         say(f"the conversion failed (status {status}). To run it again: {shlex.join(command)}")
