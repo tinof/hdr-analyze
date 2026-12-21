@@ -1611,3 +1611,39 @@ fn an_integer_too_large_for_a_float_is_refused() {
         "has an invalid light level at frame 0",
     );
 }
+
+/// Review F7: a call that prints its billed result and then hangs is stopped at the timeout with
+/// its cost and output kept, and one without budget is not repeated.
+#[test]
+fn a_timed_out_call_keeps_its_result_and_its_cost() {
+    require_tools!();
+    let temp = tempfile::tempdir().unwrap();
+    let dir = temp.path();
+    let path = one_shot_title(dir);
+    let shim = dir.join("bin").join("claude");
+    let text = std::fs::read_to_string(&shim).unwrap();
+    let hang = format!("cat '{}'; exec sleep 60\n[ -f", dir.join("reply").display());
+    executable(&shim, &text.replacen("[ -f", &hang, 1));
+    let mut budget = envelope(&answer());
+    budget["subtype"] = json!("error_max_budget_usd");
+    for (text, made, spent) in [
+        (budget.to_string(), 1, "spent USD 0.2500 on 1 call)"),
+        (
+            envelope(&answer()).to_string(),
+            3,
+            "spent USD 0.7500 on 3 calls)",
+        ),
+    ] {
+        reply(dir, &text, 0);
+        let kept = format!("kept-{made}");
+        let quick = ["--timeout", "3", "--retry-wait", "0", "--sheets-dir", &kept];
+        let output = advise(dir, &path, &[&[SOURCE, "--out", LOOK][..], &quick].concat());
+        let log = stderr_of(&output);
+        assert_eq!(status_of(&output), 1, "{log}");
+        assert!(log.contains("claude did not answer within 3 s"), "{log}");
+        assert!(log.contains(spent), "{log}");
+        assert_eq!(calls(dir), made, "{log}");
+        let raw = std::fs::read_to_string(dir.join(&kept).join("call-1-answer-1.json"));
+        assert_eq!(raw.unwrap(), text);
+    }
+}

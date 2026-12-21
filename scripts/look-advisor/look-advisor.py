@@ -640,6 +640,14 @@ def answer_schema(bounds):
     return schema
 
 
+def failed_call(message, out):
+    """The error of a call that ended badly, with what it printed: a run that ends as an error
+    (its budget, its turns) still prints a billed result. Without budget it is not repeated."""
+    failed = (Failed if out_of_budget(out) else CallFailed)(message)
+    failed.out = out
+    return failed
+
+
 def ask_claude(args, prompt, schema, cwd):
     values = {
         "{model}": args.model,
@@ -669,17 +677,13 @@ def ask_claude(args, prompt, schema, cwd):
             os.killpg(child.pid, signal.SIGKILL)
         except ProcessLookupError:
             pass
-        child.communicate()
+        out, _ = child.communicate()
         if not isinstance(error, subprocess.TimeoutExpired):
             raise
-        raise CallFailed(f"claude did not answer within {args.timeout:g} s")
+        raise failed_call(f"claude did not answer within {args.timeout:g} s", out)
     if child.returncode != 0:
         detail = last_line(err.decode("utf-8", "replace") or out.decode("utf-8", "replace"))
-        kind = Failed if out_of_budget(out) else CallFailed
-        failed = kind(f"claude exited with status {child.returncode}: {detail}")
-        # A run that ends as an error (its budget, its turns) still prints a billed result.
-        failed.out = out
-        raise failed
+        raise failed_call(f"claude exited with status {child.returncode}: {detail}", out)
     return out
 
 
