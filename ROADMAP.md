@@ -58,6 +58,7 @@ Only IDs inside an owner-list entry's bold lead count as waiting for the owner.
 
 **Reassess:** Steering 2026-12-19. Test 8.4 playback first and handle look failures while awaiting the C9 verdict.
 **Reassess:** stop-point (WS4.11, PR #215): the C9 applies L3, L8 power and L8 saturation in 8.4, so WS4.12 onward may start; plan the deferred Nuvio manifest and per-target L8 checks.
+**Reassess:** stop-point (WS4.19, PR #218): `auto` does no harm on a TrueHDR upconversion (owner, C9; no visible difference from off or l3), so `docs/LOOK.md` gets no TrueHDR note.
 
 ### Waiting for the owner
 

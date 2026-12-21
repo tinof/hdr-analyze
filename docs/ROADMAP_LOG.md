@@ -81,7 +81,7 @@ and a brighter HLG title in the development corpus for WS4.13.
   justifies builder, manifest, player and preview changes. No HDR10-trained residual model
   without held-out HLG references. Keep P14 reshaping and P16.6 separate.
 
-### 2026-12-21: WS4.19 C9 check of the look on a TrueHDR upconversion (PR #PRNUM)
+### 2026-12-21: WS4.19 C9 check of the look on a TrueHDR upconversion (PR #218)
 
 Step:
 
