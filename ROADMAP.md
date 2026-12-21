@@ -465,6 +465,8 @@ The detailed gap table and validation method live in
 - **Checked 2026-12-21 @47f974c:** an unusable look file warns and becomes `auto` in
   `mkvdovi/src/pipeline/look.rs:103`, for conversions and manifests; `ask_for_answers` in
   `look-advisor.py` gives up on the first failed call.
+- **Decided 2026-12-21 (agent, recommended; owner may override):** WS4.10's retries count per run
+  (at most 6 calls), not per answer (at most 12); a call that ran out of its budget is not repeated.
 - [WS4.5][owner][reassess] Weekly review of the conversion records and advised looks; refit
   `auto` when they agree. Gate: the owner's verdict, in the log.
 - [WS4.6][gpu] Cut the CPU cost of the light level (WS4.2: analysis 23% slower). Gate: CPU
