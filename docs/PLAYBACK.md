@@ -119,10 +119,13 @@ result.
   `DOVIWithHDR10` for every 8.1 file (`DOVIWithHDR10Plus` when the source carried HDR10+,
   which the copied base layer keeps); any other value refuses the file. The server never
   transcodes video, so a file the Nvidia Shield cannot direct-play fails instead of playing.
-- `cmp` every file after copying. Real-time monitoring is off, so start a scan of the library
-  (`POST /Items/<library id>/Refresh?Recursive=true`) before the range check above and before adding the
-  collection with the API (`POST /Collections`); the admin credentials are in
-  `~/.config/jellyfin/admin.txt` on the host.
+- `cmp` every file after copying. Real-time monitoring is off, so scan the library with
+  `POST /Items/<library id>/Refresh?metadataRefreshMode=Default&imageRefreshMode=Default`: without
+  the refresh modes Jellyfin adds new files without probing them. The call only queues the scan,
+  so poll `GET /Users/<id>/Items?ParentId=<library id>&Recursive=true&Fields=MediaStreams` until
+  every copied file is listed with its video stream. Then run the range check above and add the
+  collection (`POST /Collections`). The admin credentials are in `~/.config/jellyfin/admin.txt`
+  on the host.
 - Delete a finished test's folder and collection only when the owner asks.
 - Work files, logs, `versions.txt` and a `run.sh` that rebuilds the set go to
   `~/mkvdovi-work/<test>-<date>/`, never into the repository.
