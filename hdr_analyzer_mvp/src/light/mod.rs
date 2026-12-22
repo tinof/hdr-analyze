@@ -6,6 +6,7 @@
 //! picture and decodes only the keyframes; a shot whose estimate is not good enough is decoded in
 //! full (`estimate`). Everything the pass cannot prove is refused, with nothing written.
 
+use std::io::ErrorKind;
 use std::path::Path;
 
 use anyhow::{Context, Result};
@@ -20,12 +21,14 @@ use crate::cli::{Cli, PeakDomain, PeakEstimator, TransferOverride};
 use crate::crop::CropRect;
 use crate::ffmpeg_io::{probe_crop, TransferFunction, VideoInfo};
 use crate::l1_sidecar::{
-    AnalysisMetadata, CropMetadata, L1Sidecar, SourceMetadata, CROP_SPACE_FULL,
+    sidecar_path, AnalysisMetadata, CropMetadata, L1Sidecar, SourceMetadata, CROP_SPACE_FULL,
     L1_SIDECAR_LIGHT_VERSION, LIGHT_SAMPLING,
 };
 use crate::media_source::MediaSource;
 use crate::pipeline::{default_output_path, warn_about_signal};
 
+#[cfg(test)]
+mod clip_fixtures;
 mod decode;
 mod estimate;
 mod measure;
@@ -35,8 +38,6 @@ mod output;
 mod pass;
 mod rpu;
 mod shots;
-#[cfg(test)]
-mod test_clips;
 
 use self::decode::{with_workers, Source};
 use self::order::{LosesPictures, StreamOrder};
@@ -122,6 +123,8 @@ fn measure(
             output.display()
         );
     }
+    // Both, the sidecar first: one that a refused run left without its table would look finished.
+    remove_stale_sidecar(&sidecar_path(output))?;
     remove_stale_au_table(&au_table_path(output))?;
     let recorder = AuRecorder::new(Path::new(input_path), &input).map_err(refusal)?;
     let stream = measured_video_stream(&input)?;
@@ -146,6 +149,18 @@ fn measure(
     })?;
     bar.finish_and_clear();
     write_files(cli, video_info, input_path, output, crop, finished)
+}
+
+fn remove_stale_sidecar(path: &Path) -> Result<()> {
+    match std::fs::remove_file(path) {
+        Ok(()) => println!("Removed the sidecar of an earlier run: {}", path.display()),
+        Err(error) if error.kind() == ErrorKind::NotFound => {}
+        Err(error) => {
+            return Err(error)
+                .with_context(|| format!("cannot remove the stale sidecar {}", path.display()))
+        }
+    }
+    Ok(())
 }
 
 fn write_files(

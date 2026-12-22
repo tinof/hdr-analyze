@@ -4,7 +4,7 @@ use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
 use super::*;
-use crate::light::test_clips::{
+use crate::light::clip_fixtures::{
     annex_b, annex_b_units, encode, mux, require_clip_tools, unit_type, Clip,
 };
 
@@ -186,7 +186,7 @@ fn only_the_undecodable_pictures_at_the_start_are_left_out() {
     let mut packets = clip.clip.packets[entry..].to_vec();
     let sets = [0, 0, 0, 3, 34 << 1, 1, 0xFF];
     let second = [&sets, packets[2].data().unwrap()].concat();
-    packets[2] = crate::light::test_clips::with_data(&packets[2], &second);
+    packets[2] = crate::light::clip_fixtures::with_data(&packets[2], &second);
     let left_out: Vec<usize> = (0..packets.len())
         .filter(|&index| start.contains(&packets[index]))
         .collect();
@@ -308,13 +308,9 @@ fn a_file_that_reads_differently_the_second_time_is_an_error() {
     require_clip_tools!();
     let directory = tempfile::tempdir().unwrap();
     let clip = Fixture::new(directory.path(), &encode(directory.path(), 24, OPEN_GOP));
-    let good = clip.range(8, 12, 9..13);
-    clip.check(
-        &clip
-            .run(1, vec![Job::Range(good.clone())])
-            .unwrap_or_default(),
-        0,
-    );
+    let entry = clip.keyframes()[1];
+    let good = clip.range(entry, entry + 7, entry + 4..entry + 8);
+    clip.check(&clip.run(1, vec![Job::Range(good.clone())]).unwrap(), 4);
 
     let mut renamed = good.clone();
     renamed.packets[1] += 1;

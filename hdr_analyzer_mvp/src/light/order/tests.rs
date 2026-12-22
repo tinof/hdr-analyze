@@ -3,7 +3,7 @@
 use ffmpeg_next::frame;
 
 use super::*;
-use crate::light::test_clips::{
+use crate::light::clip_fixtures::{
     annex_b, annex_b_units, encode, mux, require_clip_tools, unit_type, with_data, Clip,
 };
 

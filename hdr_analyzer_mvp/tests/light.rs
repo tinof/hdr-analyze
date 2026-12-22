@@ -658,7 +658,8 @@ fn files_of_another_run_are_replaced_and_a_bin_stops_it() {
     require_tools!();
     let directory = tempfile::tempdir().unwrap();
     let directory = directory.path();
-    let clip = Builder::new(directory, vec![plain_shot(24)]).build();
+    let builder = Builder::new(directory, vec![plain_shot(24)]);
+    let clip = builder.build();
     let (_, full) = succeeded(analyze(directory, &clip, "m", &["--au-table"]));
     let before = [".l1.json", ".au.json"].map(|suffix| std::fs::read(beside(&full, suffix)));
 
@@ -681,4 +682,10 @@ fn files_of_another_run_are_replaced_and_a_bin_stops_it() {
         "studio"
     );
     assert_eq!(left_over(directory), ["m.bin.au.json", "m.bin.l1.json"]);
+
+    // Another film under the same output name, and it is refused.
+    let bare = builder.mux(&builder.video());
+    let (output, _) = analyze(directory, &bare, "m", &["--light"]);
+    assert_eq!(output.status.code(), Some(1));
+    assert_eq!(left_over(directory), Vec::<String>::new());
 }
