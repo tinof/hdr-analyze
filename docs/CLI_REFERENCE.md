@@ -42,6 +42,7 @@ hdr_analyzer_mvp "video.mkv"
 | `--au-table-only` | off | Write only the AU table: decode every frame for the presentation-order check, measure nothing, write no `.bin` and no sidecar (`sidecar_sha256` is null) |
 | `--read-url <URL>` | none | Read the bytes from a loopback address (see [below](#reading-a-file-that-is-still-arriving)) |
 | `--live-log <PATH>` | none | Write each shot as soon as it is final, as JSON lines ([format](FORMAT_COMPATIBILITY.md#live-log)). Needs `--au-table` |
+| `--light` | off | Measure a Dolby Vision file that a studio graded from a fraction of its pictures ([Light measurement](#light-measurement)). Writes the sidecar (version 10) and `<output>.au.json`, and no `.bin` |
 
 #### Reading a file that is still arriving
 
@@ -71,6 +72,29 @@ there. The `.bin`, the sidecar and the AU table are the same as without the flag
 except with the conservative profile. A log path that names the input or another file of the run is
 refused too. If the log cannot be created, the run ends before the analysis. After that the log never
 changes or fails the run. If it has to stop early, its last line says why.
+
+#### Light measurement
+
+`--light` reads the studio's shots and per-frame brightness from the CM v2.9 metadata, decodes the
+keyframes, and decodes a shot in full only when its keyframes leave the lift of the look uncertain
+by more than 20 PQ codes. The first 20 keyframes of a file are a warm-up in which every shot is
+decoded in full. It runs on the CPU; `--analysis-threads` sets the number of decode threads
+(default: all cores but one), and the files are the same for every thread count.
+
+It needs Matroska with one HEVC PQ video track, a CM v2.9 RPU with L1 and L4 in every picture, and
+timestamps that provably follow the picture order. Anything else is refused with exit status 1 and
+one line with the reason, and no file is written: CM v4.0 metadata, Profile 5, HLG, an L1 that
+changes inside a shot, spliced streams, or an active area that the crop probes do not find. The
+line also says when a full measurement without `--light` still works. A `.bin` at the output path
+stops the run, because its readers would take the two for one measurement.
+
+`--light` cannot be combined with `--hwaccel`, `--require-gpu`, `--downscale` or `--sample-rate`
+above 1, `--no-crop`, `--crop-probes 0`, `--pre-denoise median3`, `--peak-domain luma`,
+`--peak-source`, a `--peak-estimator` other than `max`, `--transfer hlg`, `--au-table-only`,
+`--read-url`, `--live-log`, `--dump-frame-stats` or `--dump-pq-hist`. The scene, histogram and optimizer options have no effect.
+`--help` names the capability `light-measurement-v1`. `mkvdovi`, the look advisor and `l1_diff` do
+not read version 10 yet; what they must check is in
+[FORMAT_COMPATIBILITY.md](FORMAT_COMPATIBILITY.md#l1-measurement-sidecar).
 
 ### Scene detection
 

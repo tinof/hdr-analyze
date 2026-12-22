@@ -150,7 +150,8 @@ stream-level union, changing aspect ratios are not described per scene.
 
 ### L1 measurement sidecar
 
-Every `hdr_analyzer_mvp` run writes `<output>.l1.json` next to the madVR `.bin`. The versioned JSON
+Every `hdr_analyzer_mvp` run writes `<output>.l1.json` next to the madVR `.bin` (`--light` writes it
+without a `.bin`). The versioned JSON
 records the minimum percentile, denoise mode, committed crop, per-frame robust minimum, Y/max-RGB
 means and peak, and per-scene min/avg/max values as 12-bit PQ codes. Scene minimum is the minimum of the
 noise-rejected per-frame minima. Use `--min-percentile <percent>` to change the default P0.1 lower
@@ -206,7 +207,7 @@ The default `max` peak source gives the same L1 as version 7.
 `histogram99` or `histogram999`. It reuses a sidecar without `peak_source` (before version 6) with
 an advisory that its peaks may read low.
 
-Version 9 (current) adds each frame's mean light level for PQ input. `frames.luminance_nits` holds
+Version 9 (current for every run but `--light`) adds each frame's mean light level for PQ input. `frames.luminance_nits` holds
 one value per analyzed frame. Each value is the mean linear-light BT.2020 luminance over the crop:
 0.2627 R + 0.6780 G + 0.0593 B, each component through the ST 2084 EOTF. Values are in nits,
 rounded to 0.001. Each scene's `mean_luminance_nits` is the mean of its frames' unrounded values,
@@ -220,6 +221,38 @@ default conversion re-analyzes measurements older than version 9; `--look l3` an
 them. The look reads `frames.luminance_nits` at each scene's middle frame ([LOOK.md](LOOK.md)). In
 the HDR10+ hybrid, each piece takes the mean of its frames' light levels. The look advisor script
 (`scripts/look-advisor/`, [LOOK.md](LOOK.md)) reads version 9 only and refuses any other.
+
+Version 10 is written by `--light` only ([CLI_REFERENCE.md](CLI_REFERENCE.md#light-measurement)).
+It is version 9 with `analysis.sampling`: `"studio-keyframes-v1"` and these meanings:
+
+- `scenes` are the studio's shots (`scene_refresh_flag` of the CM v2.9 RPUs), not detected ones. A
+  scene's `avg_max_rgb_pq_12bit` is the final value. For a shot that was not decoded in full it is an
+  estimate from the keyframes and the studio's L4, and differs from the mean of its frames.
+- Only the keyframes, the shots decoded in full and some middle frames are measured, on every second
+  pixel both ways. The arrays in `frames` still hold one value per frame: every other frame
+  repeats the nearest measured frame of its shot. The middle frame `(start + end) / 2` of each scene
+  holds the light level the look reads.
+- `min_pq_12bit`, `max_pq_12bit` and the mean light level of a scene come from those repeated
+  values, so a peak between two keyframes is missing.
+- `analysis.downscale` and `analysis.sample_rate` are 1 and say nothing about this. There is no
+  `light_level`: a maximum over all frames is not known.
+- The AU table of the run names `studio` as its `scene.detector`.
+
+No reader accepts version 10 yet; ROADMAP WS4.27 adds them. A reader that accepts it must check
+`analysis.sampling` wherever it now takes `downscale` 1 and `sample_rate` 1 for a measurement of every
+frame:
+
+| Reader | Where |
+|--------|-------|
+| `mkvdovi` reuse by `--analysis-quality` | `coarser_sampling` (`mkvdovi/src/pipeline/analyzer.rs`) |
+| `mkvdovi manifest` sampling and quality class | `check_sampling` (`pipeline/manifest/mod.rs`), `quality_class` (`pipeline/manifest/build.rs`) |
+| HDR10+ hybrid | `check_measurements` (`pipeline/hybrid.rs`) |
+| Content light levels | `measured_light_levels` (`metadata/sidecar.rs`) |
+| Look advisor | `scripts/look-advisor/look-advisor.py`, `convert-with-look.py` |
+| L1 scoring | `tools/l1_diff` |
+
+`mkvdovi --legacy-madvr-l1` reads a `.bin` without its sidecar. That is why `--light` writes none and
+refuses to run beside one.
 
 `mkvdovi` accepts versions 1–9. When it decodes with NVDEC (`--hwaccel cuda`, which `auto` becomes on
 an NVIDIA host), it analyzes again instead of reusing a version 6 or older sidecar with
@@ -253,7 +286,8 @@ the stream time base, size, CRC-32 of IRAP pictures) with the source identity (s
 the first and last MiB) and track identity (CodecPrivate digest, dimensions, time base). It is
 bound to the sidecar of the same run by `sidecar_sha256`. It is written only when the decoder's
 output is the pictures in pts order (after the skipped leading pictures), so a picture's
-presentation index is its pts rank. Every analyzer run removes an AU table left by an earlier run.
+presentation index is its pts rank. `--light` always writes it, and proves the same order from the
+stream's picture order counts instead of decoding every picture. Every analyzer run removes an AU table left by an earlier run.
 Schema and rules: [`PLAYBACK_MANIFEST.md`](PLAYBACK_MANIFEST.md).
 
 ### Live log
