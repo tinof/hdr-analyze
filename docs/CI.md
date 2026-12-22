@@ -7,8 +7,8 @@ how an edit is made; the release workflow is in [RELEASING.md](RELEASING.md).
 
 - **Triggers:** pushes to `main` and `fix-*`, and PRs to `main`. Other branches (for example
   `perf/*`) get CI only through a PR.
-- **Job order:** `changes` → lint (the kernel PTX check, the Modal scripts' unit tests, then fmt + clippy, including clippy with
-  the analyzer's `cuda` feature) → test, `l1-regression`, `rpu-builder` and the cross-platform release build
+- **Job order:** `changes` → lint (the kernel PTX check and its test, the Modal scripts' unit tests, then fmt + clippy,
+  including clippy with the analyzer's `cuda` feature) → test, `l1-regression`, `rpu-builder` and the cross-platform release build
   (Ubuntu/macOS/Windows) side by side. The build does not wait for test.
 - **`changes`** (`scripts/ci/ci-changes.sh`, tested by `scripts/ci/tests/ci-changes-test.sh` in the
   same job) reads the PR's files. A PR that changes only `*.md`, `docs/` or `LICENSE` (the
@@ -113,7 +113,10 @@ hooks run only where pre-commit is installed
 - **Kernel PTX check:** the lint job installs the NVRTC 12.6.77 pip wheel, pinned by hash in
   `scripts/ci/nvrtc-requirements.txt`, and runs `scripts/gen-kernels-ptx.sh --check`: the
   committed `hdr_analyzer_mvp/src/analysis/kernels.ptx` must be that NVRTC's output for
-  `kernels.cu`. No GPU is needed. The Stop hook runs the same check for a touched `kernels.cu` or
+  `kernels.cu`. No GPU is needed. The next step, `scripts/ci/tests/gen-kernels-ptx-test.sh`, tests
+  the check on temporary copies. The committed kernel must pass (exit 0). A kernel that does not
+  compile and one that compiles to different PTX must each fail (exit 1). Without NVRTC 12.6 the
+  test fails; it never skips. The Stop hook runs the same check for a touched `kernels.cu` or
   `kernels.ptx` and never rewrites the file. A stale PTX or a compile error (exit 1) is reported
   as a problem to fix; a missing or wrong NVRTC (exit 2) or a timeout is only a system message.
 - The hook does not lint the `cuda`-gated Rust code; CI's lint job does
