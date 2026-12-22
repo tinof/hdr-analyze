@@ -191,7 +191,7 @@ the corpus most steps wait for, and the partial-output defect.
   ([log](docs/ROADMAP_LOG.md) 2026-11-14).
 - **Sequencing (E13, 2026-10-07):** each move is a pure-move PR with the acceptance gate in its
   item; no other branch is open in the files it moves (the contract's Branching rule; owner,
-  2026-12-03, so the moves E13.18, E13.19 and E13.22 carry `[batch]`). The function splits
+  2026-12-03, so the open move E13.22 carries `[batch]`). The function splits
   E13.6–E13.13 and E13.20, E13.21 are behaviour-neutral PRs, not moves.
 - **Conditional** (R2, WS5): Profile 5 through an established encoder, only if matched playback
   tests justify it.
@@ -736,10 +736,10 @@ The detailed gap table and validation method live in
 
 ### E13: module size refactor
 
-- **Status:** Partial. Steps 2-5, E13.11, E13.14-E13.17 and E13.19 done; history in
-  [the log](docs/ROADMAP_LOG.md). Open: E13.6-E13.10, E13.12, E13.13, E13.18 and E13.20-E13.22; each
+- **Status:** Partial. Steps 2-5, E13.11 and E13.14-E13.19 done; history in
+  [the log](docs/ROADMAP_LOG.md). Open: E13.6-E13.10, E13.12, E13.13 and E13.20-E13.22; each
   function over 150 lines carries an `#[expect]` marker naming its step.
-- **Gate:** per move (E13.18, E13.19): fmt, clippy (also `--features cuda`), tests;
+- **Gate:** per move (E13.22): fmt, clippy (also `--features cuda`), tests;
   the L1 regression gate without `--update`; `scripts/gpu-parity.sh` for analysis paths; for
   mkvdovi, the baseline compare below, and
   `MKVDOVI_CORPUS_DIR=~/mkvdovi-work/corpus/dev cargo test -p mkvdovi corpus_cuts_are_classified_like_their_manifests`,
@@ -773,8 +773,6 @@ The detailed gap table and validation method live in
   281 lines. Gate: the mkvdovi gate.
 - [E13.13][corpus] Split `verify_post_mux_with_options` (`mkvdovi/src/verify.rs`, 256 lines) by
   phase. Gate: the mkvdovi gate.
-- [E13.18][desk][batch] Split `tools/fit_hlg_composer/src/siting.rs` (803 lines, limit 800) as a
-  pure move. Gate: `tool:fit_hlg_composer`, and a diff that shows only moved blocks.
 - [E13.20][desk] Function lint in the excluded `tools/` crates: `[lints.clippy] too_many_lines =
   "warn"` in each `Cargo.toml` (the root `clippy.toml` threshold applies), with step-named markers;
   `l1_diff` (its `main` is 312 lines) after E13.19. Gate: the `tool:*` gates. Needs: E13.19.
