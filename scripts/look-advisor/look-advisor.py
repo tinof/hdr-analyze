@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
-"""Advise a look file for one HDR10 title from contact sheets of its shots (ROADMAP WS4.4,
-WS4.15).
+"""Advise a look file for one HDR10 or CM v2.9 Dolby Vision title from contact sheets of its shots
+(ROADMAP WS4.4, WS4.15, WS4.25).
 
 Reads the source and the L1 sidecar (version 9) that hdr_analyzer_mvp wrote for it, renders the
 middle frame of each shot into labelled contact sheets grouped by dark weight, plus a copy of each
@@ -24,8 +24,8 @@ names: --sheets-dir, or a new <out stem>.failed-* beside --out.
 
 The sidecar defaults to <input stem>_measurements.bin.l1.json beside the input, where mkvdovi
 leaves it. --timeout and --max-budget-usd hold for each call. The note
-<out stem>.advice.json holds the model, the effort, the sheet count, the reasons, the cost and
-usage of every call, the failed calls and the look's name in the conversion record (file:<12 hex
+<out stem>.advice.json holds the model, the effort, the sheet count, studio_grade, the reasons, the
+cost and usage of every call, the failed calls and the look's name in the conversion record (file:<12 hex
 digits of the file's SHA-256>). Neither file, the prompt nor the sheets hold a file name, title or
 path.
 
@@ -176,9 +176,10 @@ def strict_json(data):
 
 def parse_args(argv):
     parser = argparse.ArgumentParser(
-        description="Advise a version 1 look file for one HDR10 title (ROADMAP WS4.4, WS4.15)."
+        description="Advise a version 1 look file for one HDR10 or CM v2.9 Dolby Vision title "
+        "(ROADMAP WS4.4, WS4.15)."
     )
-    parser.add_argument("input", type=Path, help="the HDR10 source (MKV)")
+    parser.add_argument("input", type=Path, help="the HDR10 or Dolby Vision source (MKV)")
     parser.add_argument("--out", type=Path, help="the look file to write")
     parser.add_argument("--sidecar", type=Path, help="the L1 sidecar (version 9) of the input")
     parser.add_argument("--sheets-dir", type=Path, help="keep the sheets in this empty folder")
@@ -397,6 +398,25 @@ def check_ffmpeg():
     raise Refused("ffmpeg's drawtext finds no font for the tile labels")
 
 
+# ffprobe's name for the Dolby Vision configuration record.
+DOVI_RECORD = "DOVI configuration record"
+# How the prompt opens for an HDR10 title, and for a Dolby Vision (CM v2.9) title.
+HDR10_SOURCE = """\
+You are the colourist of one HDR10 title. mkvdovi turns the title into Dolby Vision and writes
+the look into the metadata of every shot, as trims a Dolby Vision TV applies."""
+GRADED_SOURCE = """\
+You are the colourist of one Dolby Vision title that a studio has already graded. Your look goes
+into the metadata of every shot during playback, as trims a Dolby Vision TV applies."""
+STUDIO_GRADE = """
+The studio's grade stays:
+- The player keeps the studio's light levels and adds your 100-nit values to the 100-nit trims it
+  keeps from the studio. The 600-nit trims are yours alone. A 0 adds nothing to a trim.
+- You do not see the studio's trims: the sheets show the picture before any trim.
+- So change only what the pictures call for, and prefer the smaller step. The "auto" below was
+  judged on a title without a studio's grade and can be too strong here.
+"""
+
+
 def rational(text):
     try:
         numerator, _, denominator = str(text).partition("/")
@@ -406,12 +426,14 @@ def rational(text):
     return value if value > 0 and math.isfinite(value) else None
 
 
-def probe_timing(input_path):
-    """Frame rate and how far the video starts after the file (input -ss counts from the file)."""
+def probe_video(input_path):
+    """Frame rate, how far the video starts after the file (input -ss counts from the file), and
+    whether the video carries a Dolby Vision record, so a studio's grade."""
     text = tool_output(
         [
             "ffprobe", "-v", "error", "-select_streams", "v:0", "-show_entries",
-            "stream=avg_frame_rate,r_frame_rate,start_time:format=start_time", "-of", "json",
+            "stream=avg_frame_rate,r_frame_rate,start_time:stream_side_data=side_data_type"
+            ":format=start_time", "-of", "json",
             str(input_path),
         ],
         "ffprobe",
@@ -433,7 +455,12 @@ def probe_timing(input_path):
         return number if math.isfinite(number) else 0.0
 
     offset = seconds(stream.get("start_time")) - seconds(info.get("format", {}).get("start_time"))
-    return fps, max(0.0, offset)
+    side_data = stream.get("side_data_list")
+    graded = isinstance(side_data, list) and any(
+        isinstance(entry, dict) and entry.get("side_data_type") == DOVI_RECORD
+        for entry in side_data
+    )
+    return fps, max(0.0, offset), graded
 
 
 def nits_text(nits):
@@ -585,14 +612,16 @@ def sheets_text(shots, sheets, max_sheets):
     return "\n".join(lines)
 
 
-def build_prompt(template, bounds, shots, sheets, max_sheets):
+def build_prompt(template, bounds, shots, sheets, max_sheets, graded):
     auto = bounds["auto"]
     bounds_lines = [
         f"- {path}: {limit['min']} to {limit['max']} (auto {at(auto, path)})"
         for path, limit in limits_of(bounds["bounds"])
     ]
     prompt = (
-        template.replace("{{AUTO}}", json.dumps(controls_of(auto), indent=2))
+        template.replace("{{SOURCE}}", GRADED_SOURCE if graded else HDR10_SOURCE)
+        .replace("{{GRADE}}", STUDIO_GRADE if graded else "")
+        .replace("{{AUTO}}", json.dumps(controls_of(auto), indent=2))
         .replace("{{BOUNDS}}", "\n".join(bounds_lines))
         .replace("{{SHEETS}}", sheets_text(shots, sheets, max_sheets))
     )
@@ -874,7 +903,8 @@ def remove_outputs(args):
 
 
 def prepare(args):
-    """Every check before any work; the shots with their weights, classes and seek times."""
+    """Every check before any work; the shots with their weights, classes and seek times, and
+    whether the title carries a studio's Dolby Vision grade."""
     check_arguments(args)
     if args.out is not None:
         check_outputs(args)
@@ -889,7 +919,7 @@ def prepare(args):
     template = load_data_file(PROMPT_FILE)
     shots, leading = read_sidecar(args.sidecar, args.input)
     font = check_ffmpeg()
-    fps, offset = probe_timing(args.input)
+    fps, offset, graded = probe_video(args.input)
     knees = bounds["auto"]["dark_weight"]
     weights = dark_weights(
         [shot["middle_nits"] for shot in shots], knees["full_at_nits"], knees["none_at_nits"]
@@ -906,7 +936,7 @@ def prepare(args):
             args.sheets_dir.mkdir(parents=True, exist_ok=True)
         except OSError as error:
             raise Refused(f"--sheets-dir {args.sheets_dir} cannot be made ({error.strerror})")
-    return bounds, template, shots, font
+    return bounds, template, shots, font, graded
 
 
 def ask_for_look(args, prompt, schema, cwd, bounds, calls):
@@ -1013,7 +1043,7 @@ def write_look(args, controls, reasons, calls, shown_sheets):
 
 
 def run(args):
-    bounds, template, shots, font = prepare(args)
+    bounds, template, shots, font, graded = prepare(args)
     # From here on a failure leaves no --out: under --overwrite the old files go first.
     if args.out is not None and args.overwrite:
         remove_outputs(args)
@@ -1038,13 +1068,14 @@ def run(args):
             names = [name for sheet in sheets for _, name in sheet_views(sheet)]
             print(f"Sheets in {sheets_dir}: {', '.join(names)}")
             return 0
-        prompt = build_prompt(template, bounds, shots, sheets, args.max_sheets)
+        prompt = build_prompt(template, bounds, shots, sheets, args.max_sheets, graded)
         calls = []
         try:
             controls, reasons = ask_for_look(
                 args, prompt, answer_schema(bounds), sheets_dir, bounds, calls
             )
             shown_sheets = {
+                "studio_grade": graded,
                 "sheets": len(sheets), "lifted_sheets": lifted, "shots": len(shots),
                 "shots_shown": shown,
             }

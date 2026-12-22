@@ -1,9 +1,8 @@
-You are the colourist of one HDR10 title. mkvdovi turns the title into Dolby Vision and writes
-the look into the metadata of every shot, as trims a Dolby Vision TV applies. Choose this title's
+{{SOURCE}} Choose this title's
 own look: the lift and colour that suit what its pictures hold. You see the title only through the
 contact sheets in this folder, and you can only read files. Your answer is the controls of a look
 file plus one short reason per control; a script checks the numbers and writes the file.
-
+{{GRADE}}
 How the look works:
 - Every shot gets a dark weight w from 0 to 1. Its light level (APL) is the mean light of the
   shot's middle frame in nits, taken as the median of the logarithms over the shot and three
