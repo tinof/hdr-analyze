@@ -69,8 +69,9 @@ fn run_mediainfo(film: Film<'_>, options: &[&str]) -> Result<Value> {
     })
 }
 
-/// `json`, the answer of `tool`. The film has a video track, so an answer without one means that
-/// the tool could not read the film. Through an address that is a failed read.
+/// `json`, the answer of `tool`. The film has a video track with frames, so an answer without what
+/// was asked for of them (`has_video`) means that the tool could not read the film. Through an
+/// address that is a failed read.
 fn answered(
     film: Film<'_>,
     tool: &str,
@@ -105,7 +106,12 @@ pub fn get_ffprobe_json<'a>(film: impl Into<Film<'a>>) -> Result<Value> {
 /// Unlike [`get_ffprobe_json`], whose one-packet read can end on an audio packet, the frame is
 /// always a video frame when the stream decodes.
 pub fn get_ffprobe_video_json<'a>(film: impl Into<Film<'a>>) -> Result<Value> {
-    run_ffprobe(film.into(), &["-select_streams", "v:0", "-show_streams"])
+    let film = film.into();
+    let json = run_ffprobe(film, &["-select_streams", "v:0", "-show_streams"]);
+    answered(film, "ffprobe", json, |json| {
+        let frames = json.get("frames").and_then(Value::as_array);
+        frames.is_some_and(|frames| !frames.is_empty())
+    })
 }
 
 /// ffprobe's JSON for what `show` asks for and the first decoded frame.

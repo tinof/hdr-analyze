@@ -222,6 +222,13 @@ fn a_part_that_cannot_be_written_ends_the_live_part_only() {
 
 #[test]
 fn a_log_of_another_film_or_format_gives_no_header() {
+    let sidecar_version = |version: u64| {
+        let start: Value = serde_json::from_str(&log_lines(3)[0]).unwrap();
+        let mut sidecar = start["sidecar"].clone();
+        sidecar["version"] = json!(version);
+        sidecar
+    };
+    let newer = sidecar_version(u64::from(crate::metadata::L1_SIDECAR_MAX_VERSION) + 1);
     for (key, value, named) in [
         ("format", json!("other"), "format"),
         ("version", json!(2), "version"),
@@ -233,6 +240,8 @@ fn a_log_of_another_film_or_format_gives_no_header() {
             "source",
         ),
         ("sidecar", json!({}), "sidecar"),
+        ("sidecar", sidecar_version(0), "sidecar version"),
+        ("sidecar", newer, "newer sidecar version"),
     ] {
         let run = follow(move |log, _| {
             let mut lines = log_lines(3);

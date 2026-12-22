@@ -130,16 +130,30 @@ fn the_parts_of_an_hdr10_film_are_its_manifest_also_through_a_slow_server() {
     assert!(without_look(&file) == without_look(&slow));
 }
 
+/// A run with `--live-dir` and `--read-url`. Its manifest must have the bytes of a run with neither.
+fn run_through_the_address(dir: &Path, film: &Path, name: &str, flags: &[&str]) -> Run {
+    let plain = run_manifest(dir, &format!("{name}-plain"), flags);
+    let server = FilmServer::start(std::fs::read(film).unwrap(), Behaviour::default());
+    let url = server.url();
+    let run = run_live(dir, name, &[flags, &["--read-url", &url]].concat());
+    assert!(
+        run.manifest() == plain.manifest(),
+        "{name}: the manifests differ"
+    );
+    run.assert_no_token();
+    run
+}
+
 /// HDR10 without light levels in the source: the header has the defaults, the manifest what was
-/// measured. With `l3` and without a look.
+/// measured. With both looks and without one.
 #[test]
 fn unstated_light_levels_are_provisional_until_the_manifest_has_them() {
     require_tools!();
     let dir = tempfile::tempdir().unwrap();
     let dir = dir.path();
-    film(dir, &format!("{PQ_TAGS}:{MASTERING_ONLY}"));
-    for look in ["l3", "off"] {
-        let run = run_live(dir, look, &["--look", look]);
+    let film = film(dir, &format!("{PQ_TAGS}:{MASTERING_ONLY}"));
+    for look in ["auto", "l3", "off"] {
+        let run = run_through_the_address(dir, &film, look, &["--look", look]);
         let (header, covered) = run.assert_live();
         assert_eq!(covered, BORDERS);
         let expected = ["max_content_light_level", "max_frame_average_light_level"];
@@ -151,7 +165,7 @@ fn unstated_light_levels_are_provisional_until_the_manifest_has_them() {
         );
         let finished: Value = serde_json::from_slice(&run.manifest()).unwrap();
         assert_ne!(finished["rpu"]["level6"][expected[0]], 1000);
-        assert_eq!(header.get("look").is_some(), look == "l3");
+        assert_eq!(header.get("look").is_some(), look != "off");
     }
 }
 
@@ -159,8 +173,8 @@ fn unstated_light_levels_are_provisional_until_the_manifest_has_them() {
 fn the_parts_of_an_hlg_film_are_its_manifest_without_a_look() {
     require_tools!();
     let dir = tempfile::tempdir().unwrap();
-    film(dir.path(), HLG_TAGS);
-    let run = run_live(dir.path(), "hlg", &[]);
+    let film = film(dir.path(), HLG_TAGS);
+    let run = run_through_the_address(dir.path(), &film, "hlg", &[]);
     let (header, covered) = run.assert_live();
     assert_eq!(covered, BORDERS);
     assert_eq!(header["rpu"]["profile"], "8.4");

@@ -33,6 +33,10 @@ const PROXIES: [&str; 4] = ["http_proxy", "HTTP_PROXY", "all_proxy", "ALL_PROXY"
 /// How the lines begin in which MediaInfo and FFmpeg report a read that failed.
 const FAILED_READ: [&str; 3] = ["E: ", "[http @", "[tcp @"];
 
+/// What FFmpeg's Matroska demuxer says when its bytes end too soon. It is the only sign of a request
+/// that the server answered with an error.
+const ENDED_EARLY: &str = "File ended prematurely";
+
 /// A film's path and, when it is read through one, its address.
 #[derive(Debug, Clone, Copy)]
 pub struct Film<'a> {
@@ -135,9 +139,9 @@ impl Address {
             Ok(output) => output,
             Err(error) => bail!(self.record(format!("{tool} could not be started ({error})"))),
         };
-        let failed_read = String::from_utf8_lossy(&output.stderr)
-            .lines()
-            .any(|line| FAILED_READ.iter().any(|start| line.starts_with(start)));
+        let failed_read = String::from_utf8_lossy(&output.stderr).lines().any(|line| {
+            line.contains(ENDED_EARLY) || FAILED_READ.iter().any(|start| line.starts_with(start))
+        });
         match String::from_utf8(output.stdout) {
             Ok(text) if output.status.success() && !failed_read => Ok(text),
             _ => bail!(self.fail(&tool)),

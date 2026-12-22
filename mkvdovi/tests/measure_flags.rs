@@ -11,7 +11,7 @@ mod playback;
 #[path = "support/conversion.rs"]
 mod conversion;
 
-use self::conversion::{pq_source, profile8_source};
+use self::conversion::{mkvdovi_with_stand_in_analyzer, pq_source, profile8_source};
 use self::playback::*;
 use std::path::{Path, PathBuf};
 
@@ -218,31 +218,6 @@ fn require_gpu_refuses_a_run_on_the_cpu_before_any_work() {
         "{log}"
     );
     assert_eq!(file_names(&work), [SOURCE]);
-}
-
-/// A copy of mkvdovi in `dir` with a stand-in analyzer beside it, which prints `help` for `--help`,
-/// writes the arguments of any analysis to `<dir>/calls` and fails. No GPU is needed to see what a
-/// GPU run asks for.
-#[cfg(unix)]
-fn mkvdovi_with_stand_in_analyzer(dir: &Path, help: &str) -> PathBuf {
-    use std::os::unix::fs::PermissionsExt;
-
-    std::fs::create_dir(dir).unwrap();
-    let mkvdovi = dir.join("mkvdovi");
-    #[allow(deprecated)]
-    std::fs::copy(assert_cmd::cargo::cargo_bin("mkvdovi"), &mkvdovi).unwrap();
-    let analyzer = dir.join("hdr_analyzer_mvp");
-    let script = format!(
-        "#!/bin/sh\ncase \"$1\" in\n\
-         --help) echo '{help}' ;;\n\
-         --version) echo 'hdr_analyzer_mvp 0.0.0 (+cuda)' ;;\n\
-         *) echo \"$@\" >> '{}'; exit 1 ;;\n\
-         esac\n",
-        dir.join("calls").display()
-    );
-    std::fs::write(&analyzer, script).unwrap();
-    std::fs::set_permissions(&analyzer, std::fs::Permissions::from_mode(0o755)).unwrap();
-    mkvdovi
 }
 
 #[cfg(unix)]

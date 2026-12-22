@@ -102,7 +102,7 @@ pub(super) fn is_matroska_header(header: &[u8]) -> bool {
 
 /// Whether `path` names the same file as `input`: equal after resolving symlinks and `..`, or
 /// (on Unix) the same inode, which also catches a hard link. A path that does not exist yet is
-/// compared through its resolved parent directory.
+/// compared through the nearest directory above it that does.
 pub(super) fn is_same_file(path: &Path, input: &Path) -> bool {
     if same_inode(path, input) {
         return true;
@@ -136,5 +136,5 @@ fn resolve(path: &Path) -> Option<PathBuf> {
         Some(parent) if !parent.as_os_str().is_empty() => parent,
         _ => Path::new("."),
     };
-    Some(parent.canonicalize().ok()?.join(name))
+    Some(resolve(parent)?.join(name))
 }

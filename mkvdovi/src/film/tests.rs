@@ -84,6 +84,8 @@ fn a_tool_that_reports_a_failed_read_gives_no_answer_whatever_its_status() {
         "echo answer; echo 'E: http://127.0.0.1:8099/s3cret/film.mkv, end of response with 12977 bytes missing' >&2",
         "echo answer; echo '[http @ 0xafd1] Stream ends prematurely at 9000, should be 21977' >&2",
         "echo answer; echo 'first'>&2; echo '[tcp @ 0xb5d7] Connection to tcp://127.0.0.1:9 failed' >&2",
+        "echo answer; echo '[matroska,webm @ 0xc0de] File ended prematurely at pos. 297 (0x129)' >&2",
+        "echo answer; echo '[in#0/matroska,webm @ 0xc0de] File ended prematurely' >&2",
         "echo answer; exit 1",
     ] {
         let failure = "sh could not read the film through http://127.0.0.1:8099";

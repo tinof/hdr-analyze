@@ -28,6 +28,8 @@ pub struct Behaviour {
     pub pace: Option<(usize, Duration)>,
     /// The request, counted from 1, that gets no answer.
     pub dropped: Option<usize>,
+    /// The request, counted from 1, that gets the answer 503.
+    pub refused: Option<usize>,
 }
 
 struct Shared {
@@ -113,6 +115,10 @@ impl Shared {
         };
         if self.behaviour.dropped == Some(number) {
             return Ok(());
+        }
+        if self.behaviour.refused == Some(number) {
+            return stream
+                .write_all(b"HTTP/1.1 503 Service Unavailable\r\nContent-Length: 0\r\n\r\n");
         }
         if start >= size {
             return stream.write_all(

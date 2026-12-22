@@ -64,6 +64,14 @@ pub(super) fn from_start(
     }
     let sidecar: L1Sidecar = serde_json::from_value(fields)
         .map_err(|error| format!("the live log's sidecar does not parse ({error})"))?;
+    // The finished one is refused for this too, but only after the whole film.
+    if !(1..=metadata::L1_SIDECAR_MAX_VERSION).contains(&sidecar.version) {
+        return Err(format!(
+            "the live log's L1 sidecar has version {}, and this mkvdovi reads up to {}; update mkvdovi",
+            sidecar.version,
+            metadata::L1_SIDECAR_MAX_VERSION
+        ));
+    }
     let mut measured = unmeasured(*film, *hdr_type, None, look.is_some_and(Look::needs_light));
     measured.l1_sidecar = Some(sidecar);
     // The finished manifest's configuration prints the same messages, with the measured values.

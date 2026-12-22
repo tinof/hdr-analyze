@@ -65,43 +65,51 @@ fn a_connection_that_ends_midway_gives_no_manifest_and_no_last_chunk() {
 }
 
 /// Every request that fails ends the run, whoever made it, and never as a final answer about the
-/// film: FFmpeg and MediaInfo go on after a failed read, some with status 0.
+/// film: FFmpeg and MediaInfo go on after a failed read, some with status 0. The CM v4.0 film has a
+/// final refusal of its own, which must not follow from half an answer.
 #[test]
 fn no_failed_request_passes_for_an_answer() {
     require_tools!();
     let dir = tempfile::tempdir().unwrap();
-    let dir = dir.path();
-    let bytes = std::fs::read(short_film(dir)).unwrap();
-    let server = FilmServer::start(bytes.clone(), Behaviour::default());
-    let whole = run_manifest(dir, "whole", &["--read-url", &server.url()]);
-    assert!(whole.output.status.success(), "{}", whole.text());
-    let requests = server.requests().len();
-    // MediaInfo twice, the sniff, ffprobe, and the analyzer's first frame, crop probes and pass. A
-    // tool that seeks early can need one request more or less.
-    assert!(requests >= 6, "{requests}");
-    let mut checked = 0;
-    for dropped in 1..=requests {
-        let server = FilmServer::start(
-            bytes.clone(),
-            Behaviour {
-                dropped: Some(dropped),
-                ..Behaviour::default()
-            },
-        );
-        let name = format!("dropped-{dropped}");
-        let run = run_manifest(dir, &name, &["--read-url", &server.url()]);
-        if server.requests().len() < dropped {
-            assert!(run.output.status.success(), "{}", run.text());
-            continue;
+    let dirs = ["pq", "V40"].map(|name| dir.path().join(name));
+    dirs.iter()
+        .for_each(|dir| std::fs::create_dir(dir).unwrap());
+    short_film(&dirs[0]);
+    conversion::profile8_source(&dirs[1], "V40");
+    // For the first: MediaInfo twice, the sniff, ffprobe, and the analyzer's first frame, crop
+    // probes and pass. A tool that seeks early can need one request more or less.
+    for (dir, status, least) in [(&dirs[0], 0, 6), (&dirs[1], 65, 3)] {
+        let bytes = std::fs::read(dir.join(SOURCE)).unwrap();
+        let server = FilmServer::start(bytes.clone(), Behaviour::default());
+        let whole = run_manifest(dir, "whole", &["--read-url", &server.url()]);
+        assert_eq!(whole.output.status.code(), Some(status), "{}", whole.text());
+        let requests = server.requests().len();
+        for kind in ["dropped", "refused"] {
+            let mut checked = 0;
+            for number in 1..=requests {
+                let failing = |failure: &str| (kind == failure).then_some(number);
+                let behaviour = Behaviour {
+                    dropped: failing("dropped"),
+                    refused: failing("refused"),
+                    ..Behaviour::default()
+                };
+                let server = FilmServer::start(bytes.clone(), behaviour);
+                let name = format!("{kind}-{number}");
+                let run = run_manifest(dir, &name, &["--read-url", &server.url()]);
+                if server.requests().len() < number {
+                    assert_eq!(run.output.status.code(), Some(status), "{}", run.text());
+                    continue;
+                }
+                checked += 1;
+                run.assert_no_manifest(1);
+                run.assert_no_token();
+                let text = run.text();
+                let address = format!("http://127.0.0.1:{}", server.port);
+                assert!(text.contains(&address), "{name}: {text}");
+            }
+            assert!(checked >= least, "{kind}: {checked}");
         }
-        checked += 1;
-        run.assert_no_manifest(1);
-        run.assert_no_token();
-        let text = run.text();
-        let address = format!("http://127.0.0.1:{}", server.port);
-        assert!(text.contains(&address), "request {dropped}: {text}");
     }
-    assert!(checked >= 6, "{checked}");
 }
 
 /// Writes tools that log their arguments and then do what `scripts` says, and returns their
@@ -276,6 +284,14 @@ fn refusals_come_before_the_analysis() {
     refused("a", &["--live-dir", "used"], 1, "is not empty");
     let fast = ["--live-dir", "new", "--analysis-quality", "fast"];
     refused("b", &fast, 1, "skips frames");
+    // Neither directory is there yet, so no path can be looked up on the disk.
+    let inside = run_manifest(
+        dir,
+        "e",
+        &["--live-dir", "new/live", "--out", "new/live/m.json"],
+    );
+    inside.assert_no_manifest(1);
+    assert!(inside.text().contains("also gets other files of this run"));
     let import = ["--live-dir", "new", "--rpu", "RPU.bin"];
     refused("c", &import, 2, "cannot be used with");
     let far = format!("http://192.0.2.1:80/{TOKEN}");
@@ -295,6 +311,66 @@ fn refusals_come_before_the_analysis() {
     }
     assert_eq!(*connections.lock().unwrap(), 0);
     std::fs::write(dir.join(SOURCE), bytes).unwrap();
+}
+
+/// An analyzer from before P15.7 writes the AU table and does not know the two options: the run is
+/// refused before it writes anything, and each flag names the option it needs.
+#[cfg(unix)]
+#[test]
+fn a_manifest_with_an_older_analyzer_refuses_read_url_and_live_dir() {
+    require_tools!();
+    let dir = tempfile::tempdir().unwrap();
+    let help = "au-table-v1 l1-sidecar-luminance";
+    let analyzers = [
+        ("old", help.to_owned()),
+        ("reads", format!("{help} --read-url")),
+        ("logs", format!("{help} --live-log")),
+    ]
+    .map(|(name, help)| {
+        (
+            name,
+            conversion::mkvdovi_with_stand_in_analyzer(&dir.path().join(name), &help),
+        )
+    });
+    let bytes = std::fs::read(short_film(dir.path())).unwrap();
+    let server = FilmServer::start(bytes, Behaviour::default());
+    let url = server.url();
+    let read_url = ["--read-url", &url];
+    let live_dir = ["--live-dir", "live"];
+    for (name, mkvdovi) in &analyzers {
+        for (flags, option) in [(read_url, "--read-url"), (live_dir, "--live-log")] {
+            if (*name, option) == ("reads", "--read-url")
+                || (*name, option) == ("logs", "--live-log")
+            {
+                continue;
+            }
+            let output = Command::new(mkvdovi)
+                .current_dir(dir.path())
+                .args([
+                    "manifest",
+                    SOURCE,
+                    "--hwaccel",
+                    "none",
+                    "--work-dir",
+                    "made",
+                ])
+                .args(flags)
+                .output()
+                .unwrap();
+            let log = log_of(&output);
+            assert_eq!(output.status.code(), Some(1), "{name}: {log}");
+            let reason = format!(
+                "{} needs an hdr_analyzer_mvp whose --help names {option};",
+                flags[0]
+            );
+            assert!(log.contains(&reason), "{name}: {log}");
+            assert!(!dir.path().join("made").exists() && !dir.path().join("live").exists());
+            assert!(
+                !dir.path().join(name).join("calls").exists(),
+                "{name}: {log}"
+            );
+        }
+    }
 }
 
 /// A Dolby Vision film and another codec through the address get what they get from the file.
