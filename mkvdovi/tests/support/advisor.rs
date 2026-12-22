@@ -32,6 +32,14 @@ pub fn which(tool: &str) -> PathBuf {
     PathBuf::from(String::from_utf8_lossy(&found.stdout).trim())
 }
 
+/// The interpreter behind `python3` on the test's own PATH. pyenv puts a bash script there, which
+/// cannot start under the PATH of `sandbox`.
+pub fn python3() -> PathBuf {
+    let found =
+        run(Command::new(which("python3")).args(["-c", "import sys; print(sys.executable)"]));
+    PathBuf::from(String::from_utf8_lossy(&found.stdout).trim())
+}
+
 pub fn step_source(step: u32) -> String {
     format!(
         "nullsrc=s=256x144:r=24,format=yuv420p10le,\
