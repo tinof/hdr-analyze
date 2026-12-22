@@ -94,7 +94,9 @@ Every picture needs a CM v2.9 RPU with L1 and L4, and the timestamps must provab
 picture order. Anything else is refused with exit status 1 and one line with the reason, and no file
 is written. Examples are CM v4.0 metadata, Profile 5, HLG, an L1 that changes inside a shot, spliced
 streams, or an active area that the crop probes do not find. The line also says when a full
-measurement without `--light` still works.
+measurement without `--light` still works. A damaged film, with a picture missing that others refer
+to, is refused with FFmpeg 8. FFmpeg 7.1 and older fill such a gap with grey and do not say so;
+`--light` then measures what a full measurement would.
 
 A `.bin` at the output path stops the run before it changes anything, because its readers would take
 the two for one measurement. So does an option that `--light` does not take, or an input that has

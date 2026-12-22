@@ -289,18 +289,24 @@ fn a_later_keyframe_gets_the_parameter_sets_in_force() {
 }
 
 /// A picture that other pictures refer to is gone from the stream. Its absence shows in no
-/// timestamp, the keyframes are fine, and FFmpeg skips the pictures it cannot decode without an
-/// error.
+/// timestamp and the keyframes are fine. FFmpeg 8 (libavcodec 62) skips the pictures it cannot
+/// decode, without an error, so they are missing. Up to 7.1 it puts a grey picture in the gap and
+/// does not say so (`generate_missing_ref`); a full decode has the same values then.
 #[test]
-fn a_picture_without_its_reference_ends_the_run() {
+fn a_picture_without_its_reference_is_not_measured_unlike_a_full_decode() {
     require_clip_tools!();
     let directory = tempfile::tempdir().unwrap();
     let mut units = annex_b_units(&encode(directory.path(), 24, OPEN_GOP));
     let reference = units.iter().position(|unit| unit_type(unit) == 1).unwrap();
     units.remove(reference);
     let clip = Fixture::new(directory.path(), &annex_b(&units));
-    let error = error(clip.run(1, vec![Job::Range(clip.range(0, 7, 1..8))]));
-    assert!(error.contains("of 7 pictures"), "{error}");
+    let result = clip.run(1, vec![Job::Range(clip.range(0, 7, 1..8))]);
+    if codec::version() >> 16 >= 62 {
+        let error = error(result);
+        assert!(error.contains("of 7 pictures"), "{error}");
+    } else {
+        clip.check(&result.unwrap(), 7);
+    }
 }
 
 #[test]
