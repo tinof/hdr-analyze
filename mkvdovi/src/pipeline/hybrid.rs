@@ -667,6 +667,7 @@ mod tests {
                 gpu: false,
                 no_crop: false,
                 luminance_mapping: Some("pq".into()),
+                sampling: None,
             }),
             crop: Some(L1SidecarCrop {
                 x: 0,

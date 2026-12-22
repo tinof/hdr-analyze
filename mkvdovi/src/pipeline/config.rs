@@ -319,7 +319,8 @@ pub(super) fn load_fresh_sidecar(
             let expect = metadata::SidecarExpectation::default()
                 .with_hlg_composer(hlg_composer)
                 .with_nvdec_route(args.hwaccel == HwAccel::Cuda)
-                .with_luminance(measured.needs_light);
+                .with_luminance(measured.needs_light)
+                .with_light(args.light);
             // Measurements refused for the decode route are removed whatever the run does next:
             // a later run with --hwaccel none would reuse them.
             match metadata::load_l1_sidecar(measurements, &expect) {

@@ -1177,6 +1177,19 @@ fn a_sidecar_the_advisor_cannot_read_or_an_ffmpeg_without_its_filters_is_refused
             "is version 10".into(),
         ),
         (
+            Some(edit(&|s| {
+                s["version"] = json!(10);
+                s["analysis"]["sampling"] = json!("studio-keyframes-v2");
+            })),
+            "sampling 'studio-keyframes-v2'".into(),
+        ),
+        (
+            Some(edit(&|s| {
+                s["analysis"]["sampling"] = json!("studio-keyframes-v1")
+            })),
+            "is version 9 with the sampling".into(),
+        ),
+        (
             Some(edit(&|s| s["frames"] = json!({}))),
             "records no light levels".into(),
         ),
@@ -1260,14 +1273,19 @@ fn a_sidecar_the_advisor_cannot_read_or_an_ffmpeg_without_its_filters_is_refused
     let args = [SOURCE, "--out", LOOK];
     assert_refused(dir, &no_zscale, &args, "ffmpeg has no zscale filter");
 
-    // The other side: the same sidecar under another name, given by --sidecar, is read.
+    // The other side: the same sidecar under another name, given by --sidecar, is read, and so is
+    // that of a light measurement.
     std::fs::rename(dir.join(SIDECAR), dir.join("measured.json")).unwrap();
-    let output = advise(
-        dir,
-        &path,
-        &[SOURCE, "--sidecar", "measured.json", "--out", LOOK],
-    );
-    assert_eq!(status_of(&output), 0, "{}", log_of(&output));
+    let light = edit(&|s| {
+        s["version"] = json!(10);
+        s["analysis"]["sampling"] = json!("studio-keyframes-v1");
+    });
+    std::fs::write(dir.join("light.json"), light).unwrap();
+    for name in ["measured.json", "light.json"] {
+        let args = [SOURCE, "--sidecar", name, "--out", LOOK, "--overwrite"];
+        let output = advise(dir, &path, &args);
+        assert_eq!(status_of(&output), 0, "{name}: {}", log_of(&output));
+    }
 }
 
 /// Leaves of a JSON object as (pointer, number).

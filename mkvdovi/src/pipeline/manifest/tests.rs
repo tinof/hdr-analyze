@@ -554,6 +554,10 @@ fn the_default_analysis_is_full_and_any_other_setting_approximate() {
             "scene {key}"
         );
     }
+    // Every other setting is the default one: only the sampling says that pictures are missing.
+    let mut light = full.clone();
+    light.insert("sampling".into(), json!("studio-keyframes-v1"));
+    assert_eq!(quality_class(&light), QualityClass::Approximate);
     assert!(analysis(&json!({"crop": {}}), &json!({})).is_err());
 }
 

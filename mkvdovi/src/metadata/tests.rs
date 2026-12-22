@@ -673,6 +673,69 @@ fn light_frames(count: usize) -> Option<L1SidecarFrames> {
     })
 }
 
+/// The newest full measurement and a light one, each asked for as both kinds, and versions and
+/// samplings that are neither.
+#[test]
+fn a_light_sidecar_passes_only_for_a_run_that_asks_for_one() {
+    let sidecar = |version: u32, sampling: Option<&str>| -> L1Sidecar {
+        let mut json = current_sidecar_json();
+        json["version"] = json!(version);
+        if let Some(sampling) = sampling {
+            json["analysis"]["sampling"] = json!(sampling);
+        }
+        serde_json::from_value(json).unwrap()
+    };
+    let check = |sidecar: &L1Sidecar, light: bool| {
+        validate_l1_sidecar(sidecar, &SidecarExpectation::default().with_light(light))
+    };
+    let full = sidecar(9, None);
+    let light = sidecar(10, Some("studio-keyframes-v1"));
+    assert!(check(&full, false).is_ok());
+    assert!(matches!(check(&full, true), Err(SidecarError::NotLight)));
+    assert!(check(&light, true).is_ok());
+    assert!(matches!(check(&light, false), Err(SidecarError::Light)));
+    for asked in [false, true] {
+        for (version, sampling) in [
+            (10, None),
+            (10, Some("studio-keyframes-v2")),
+            (9, Some("studio-keyframes-v1")),
+        ] {
+            let result = check(&sidecar(version, sampling), asked);
+            assert!(
+                matches!(result, Err(SidecarError::Invalid(_))),
+                "{version} {sampling:?}: {result:?}"
+            );
+        }
+        let newer = check(&sidecar(11, None), asked);
+        assert!(matches!(newer, Err(SidecarError::UnsupportedVersion(11))));
+    }
+}
+
+/// Its average is an estimate and its peak misses pictures, so an average above the peak is no
+/// sign of an unusual peak domain, and its MaxCLL would be too low.
+#[test]
+fn a_light_sidecar_gives_no_ordering_advice_and_no_light_levels() {
+    let mut json = current_sidecar_json();
+    json["scenes"][0]["avg_max_rgb_pq_12bit"] = json!(4000);
+    json["light_level"] = json!({"max_cll_nits": 900, "max_fall_nits": 100});
+    let full: L1Sidecar = serde_json::from_value(json.clone()).unwrap();
+    let advice = validate_l1_sidecar(&full, &SidecarExpectation::default()).unwrap();
+    assert_eq!(advice.len(), 1, "{advice:?}");
+    assert!(full.measured_light_levels().is_ok());
+
+    json["version"] = json!(10);
+    json["analysis"]["sampling"] = json!("studio-keyframes-v1");
+    let light: L1Sidecar = serde_json::from_value(json).unwrap();
+    let asked = SidecarExpectation::default().with_light(true);
+    assert_eq!(
+        validate_l1_sidecar(&light, &asked).unwrap(),
+        Vec::<String>::new()
+    );
+    let reason = light.measured_light_levels().unwrap_err();
+    assert!(reason.contains("every picture"), "{reason}");
+    assert!(light.provenance_summary().contains("light measurement"));
+}
+
 #[test]
 fn a_v9_pq_sidecar_without_luminance_is_invalid() {
     let validate = |json: Value| {
@@ -1016,6 +1079,7 @@ fn current_sidecar_matching_the_input_validates_without_advisories() {
         hlg_composer: None,
         nvdec_route: false,
         luminance: false,
+        light: false,
     };
     assert!(validate_l1_sidecar(&sidecar, &expect).unwrap().is_empty());
     assert!(sidecar
@@ -1047,6 +1111,7 @@ fn sidecar_for_a_different_input_is_rejected() {
         hlg_composer: None,
         nvdec_route: false,
         luminance: false,
+        light: false,
     };
     assert!(matches!(
         validate_l1_sidecar(&sidecar, &expect),
@@ -1597,6 +1662,7 @@ fn light_level_sidecar(cll: u32, fall: u32, downscale: u32, sample_rate: u32) ->
             gpu: false,
             no_crop: false,
             luminance_mapping: Some("pq".into()),
+            sampling: None,
         }),
         light_level: Some(L1SidecarLightLevel {
             max_cll_nits: cll,
