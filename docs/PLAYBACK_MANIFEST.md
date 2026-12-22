@@ -36,8 +36,8 @@ below has the rules.
 
 | File | Written by | Contents |
 |---|---|---|
-| `<measurements>.l1.json` | analyzer | the L1 sidecar, version 7 (version 6's layout) |
-| `<measurements>.au.json` | analyzer, with `--au-table` | the AU table (version 1), bound to the sidecar by digest |
+| `<measurements>.l1.json` | analyzer | the L1 sidecar, version 9 (version 10 with `--light`) |
+| `<measurements>.au.json` | analyzer, with `--au-table` or `--light` | the AU table (version 1), bound to the sidecar by digest |
 | `<stem>.dvmanifest.json` | `mkvdovi manifest` | the playback manifest (version 1) |
 | `<stem>.dvmanifest.look.json` | `mkvdovi manifest`, with a look | the look's record ([LOOK.md](LOOK.md)), beside the manifest or in `$MKVDOVI_RECORD_DIR` |
 
@@ -88,7 +88,8 @@ It needs no second read of the file. The fields:
 - `version`: 1.
 - `sidecar_sha256`: SHA-256 of the sidecar bytes as written in the same run. The analyzer deletes
   a stale `.au.json` before analysis starts. It writes the sidecar first, then the AU table, each
-  through a temp name and a rename. mkvdovi uses the pair only when the digest matches.
+  through a temp name and a rename; `--light` puts the sidecar in place last.
+  mkvdovi uses the pair only when the digest matches.
 - `source`:
   - `file_name`, `size_bytes`;
   - `head_sha256` over bytes `[0, min(1 MiB, size))`;

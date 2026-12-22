@@ -151,9 +151,9 @@ stream-level union, changing aspect ratios are not described per scene.
 ### L1 measurement sidecar
 
 Every `hdr_analyzer_mvp` run writes `<output>.l1.json` next to the madVR `.bin` (`--light` writes it
-without a `.bin`). The versioned JSON
-records the minimum percentile, denoise mode, committed crop, per-frame robust minimum, Y/max-RGB
-means and peak, and per-scene min/avg/max values as 12-bit PQ codes. Scene minimum is the minimum of the
+without a `.bin`). The versioned JSON records the minimum percentile, denoise mode, committed crop,
+per-frame robust minimum, Y/max-RGB means and peak, and per-scene min/avg/max values as 12-bit
+PQ codes. Scene minimum is the minimum of the
 noise-rejected per-frame minima. Use `--min-percentile <percent>` to change the default P0.1 lower
 percentile; `--min-percentile 0` requests the absolute minimum.
 
@@ -207,8 +207,9 @@ The default `max` peak source gives the same L1 as version 7.
 `histogram99` or `histogram999`. It reuses a sidecar without `peak_source` (before version 6) with
 an advisory that its peaks may read low.
 
-Version 9 (current for every run but `--light`) adds each frame's mean light level for PQ input. `frames.luminance_nits` holds
-one value per analyzed frame. Each value is the mean linear-light BT.2020 luminance over the crop:
+Version 9 (current for every run but `--light`) adds each frame's mean light level for PQ input.
+`frames.luminance_nits` holds one value per analyzed frame. Each value is the mean linear-light
+BT.2020 luminance over the crop:
 0.2627 R + 0.6780 G + 0.0593 B, each component through the ST 2084 EOTF. Values are in nits,
 rounded to 0.001. Each scene's `mean_luminance_nits` is the mean of its frames' unrounded values,
 rounded the same way. HLG sidecars carry neither key. The other fields, the `.bin` and the L1
@@ -287,7 +288,8 @@ the first and last MiB) and track identity (CodecPrivate digest, dimensions, tim
 bound to the sidecar of the same run by `sidecar_sha256`. It is written only when the decoder's
 output is the pictures in pts order (after the skipped leading pictures), so a picture's
 presentation index is its pts rank. `--light` always writes it, and proves the same order from the
-stream's picture order counts instead of decoding every picture. Every analyzer run removes an AU table left by an earlier run.
+stream's picture order counts instead of decoding every picture. Every analyzer run removes an AU
+table left by an earlier run; `--light` removes an earlier sidecar too.
 Schema and rules: [`PLAYBACK_MANIFEST.md`](PLAYBACK_MANIFEST.md).
 
 ### Live log
