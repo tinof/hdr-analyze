@@ -49,9 +49,9 @@ fn wait_until(what: &str, mut done: impl FnMut() -> bool) {
 }
 
 /// Reads the live directory again and again while `child` runs: a part has its whole content from
-/// the moment its name is there, and the last chunk comes after `manifest`. Returns the names in
-/// the order they appeared.
-fn watch_parts(live: &Path, manifest: &Path, child: &mut Child) -> Vec<String> {
+/// the moment its name is there, no chunk is there before the header, and the last chunk comes after
+/// `manifest`. Returns how many parts it saw.
+fn watch_parts(live: &Path, manifest: &Path, child: &mut Child) -> usize {
     let mut seen: Vec<String> = Vec::new();
     loop {
         let over = child.try_wait().unwrap().is_some();
@@ -63,11 +63,12 @@ fn watch_parts(live: &Path, manifest: &Path, child: &mut Child) -> Vec<String> {
                     panic!("{name} was there half written");
                 };
                 assert!(part.get("last") != Some(&json!(true)) || manifest.exists());
+                assert!(live.join("header.json").exists(), "{name} came first");
                 seen.push(name);
             }
         }
         if over {
-            return seen;
+            return seen.len();
         }
         std::thread::sleep(Duration::from_millis(1));
     }
@@ -98,7 +99,7 @@ fn the_parts_of_an_hdr10_film_are_its_manifest_also_through_a_slow_server() {
     let slow = finished(dir, "slow", child.wait_with_output().unwrap());
     let (header, covered) = slow.assert_live();
     assert_eq!(covered, BORDERS);
-    assert_eq!(seen[0], "header.json", "{seen:?}");
+    assert_eq!(seen, 1 + BORDERS.len());
     assert!(slow.manifest() == plain.manifest(), "the manifests differ");
     assert_eq!(header["look"], json!({"name": "auto"}));
     assert_eq!(header["provisional"], json!([]));
@@ -211,6 +212,30 @@ fn an_open_gop_start_and_a_film_of_one_shot() {
     mux(dir, SOURCE, &raw, &[]);
     let one = run_live(dir, "one", &[]);
     assert_eq!(one.assert_live().1, [300]);
+}
+
+/// The parts are an extra: a directory that cannot be made does not cost the finished manifest.
+#[cfg(unix)]
+#[test]
+fn a_live_directory_that_cannot_be_made_costs_only_the_parts() {
+    use std::os::unix::fs::PermissionsExt;
+    require_tools!();
+    let dir = tempfile::tempdir().unwrap();
+    let dir = dir.path();
+    short_film(dir);
+    let locked = dir.join("locked");
+    std::fs::create_dir(&locked).unwrap();
+    std::fs::set_permissions(&locked, std::fs::Permissions::from_mode(0o555)).unwrap();
+    if std::fs::write(locked.join("probe"), "").is_ok() {
+        eprintln!("Skipping: this user writes to a read-only directory (root)");
+        return;
+    }
+    let plain = run_manifest(dir, "plain", &[]);
+    let run = run_manifest(dir, "run", &["--live-dir", "locked/live"]);
+    assert!(run.output.status.success(), "{}", run.text());
+    assert!(run.manifest() == plain.manifest());
+    let line = "Live manifest: 0 chunks written to locked/live, without the last one.";
+    assert_eq!(run.last_line(), line, "{}", run.text());
 }
 
 /// The purpose of both flags: the first parts are there while the rest of the film is not.

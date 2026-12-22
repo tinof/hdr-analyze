@@ -21,6 +21,8 @@ fn facts(json: &Value) -> Vec<Fact> {
     let mut facts = vec![
         ("HDR format", hdr_format(&hints).to_owned()),
         ("Dolby Vision", dolby_vision(&hints).to_owned()),
+        // On its own: the HDR format can rest on another field and stay the same.
+        ("transfer", transfer(json)),
     ];
 
     let stated = mediainfo_static_metadata(json);
@@ -49,6 +51,24 @@ fn facts(json: &Value) -> Vec<Fact> {
     let pq = pq_range_contract(Some(json), None).map_or_else(|refusal| refusal, |()| accepted());
     facts.extend([("colour for HLG", hlg), ("range for PQ", pq)]);
     facts
+}
+
+/// `transfer_characteristics` and its `_Original`, in that order. Where MediaInfo found them
+/// (`_Source`) does not matter.
+fn transfer(json: &Value) -> String {
+    let track = first_video_track(json);
+    let fields = [
+        "transfer_characteristics",
+        "transfer_characteristics_Original",
+    ];
+    let stated = fields.map(|field| track.and_then(|track| track.get(field)?.as_str()));
+    match stated {
+        [None, None] => none(),
+        [stated, None] => stated.unwrap_or_default().to_owned(),
+        [stated, Some(original)] => {
+            format!("{} (originally {original})", stated.unwrap_or("none"))
+        }
+    }
 }
 
 fn none() -> String {

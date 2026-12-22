@@ -12,7 +12,7 @@ mod log;
 #[cfg(test)]
 mod tests;
 
-use std::fs::{self, OpenOptions};
+use std::fs::{self, File, OpenOptions};
 use std::io::ErrorKind;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -26,7 +26,7 @@ pub(super) use self::header::Settings;
 use self::log::{LogReader, Record};
 use super::admission::Refusal;
 use super::identity::is_same_file;
-use super::{write_through_temp, Paths};
+use super::{rename_into_place, write_through_temp, Paths};
 use crate::cli::Args;
 use crate::pipeline::analyzer::analysis_sampling;
 use crate::progress;
@@ -45,6 +45,16 @@ pub(super) struct Live {
     written: u64,
     /// The last of them is the film's last chunk.
     finished: bool,
+    /// The header's temp file. While it is there no other run takes the directory.
+    claim: Option<File>,
+    /// The directory and the log can be written.
+    usable: bool,
+}
+
+impl Drop for Live {
+    fn drop(&mut self) {
+        self.give_up_claim();
+    }
 }
 
 /// What must hold before any analysis: the analyzer gives a live log with these settings, and
@@ -98,27 +108,77 @@ impl Drop for SetOnDrop<'_> {
 }
 
 impl Live {
-    /// Creates `dir` and the log's file, once [`check`] and the admission have passed.
-    pub(super) fn start(dir: &Path, input: &str, paths: &Paths) -> Result<Result<Self, Refusal>> {
+    /// Creates `dir` and the log's file, once [`check`] and the admission have passed, and takes
+    /// `dir` for this run. When one of them cannot be written, the live part ends here, with a
+    /// warning ([`usable`](Self::usable)).
+    pub(super) fn start(dir: &Path, input: &str, paths: &Paths) -> Result<Self, Refusal> {
         // Any other file in it would keep a later run out, and its reader would find it.
         let outside = |path: &Path| {
             let parent = path.parent().filter(|dir| !dir.as_os_str().is_empty());
             !is_same_file(parent.unwrap_or(Path::new(".")), dir)
         };
         if is_same_file(&paths.work_dir, dir) || !paths.written().into_iter().all(outside) {
-            return Ok(Err(Refusal::new(format!(
+            return Err(Refusal::new(format!(
                 "The --live-dir directory {} also gets other files of this run; choose another --live-dir, --work-dir or --out.",
                 dir.display()
-            ))));
+            )));
         }
-        fs::create_dir_all(dir)
-            .with_context(|| format!("cannot create the --live-dir directory {}", dir.display()))?;
-        Ok(Ok(Self {
+        let mut live = Self {
             dir: dir.to_path_buf(),
-            log: new_log(input, &paths.work_dir)?,
+            log: PathBuf::new(),
             written: 0,
             finished: false,
-        }))
+            claim: None,
+            usable: false,
+        };
+        match live.take_directory(input, &paths.work_dir) {
+            Ok(true) => live.usable = true,
+            Ok(false) => {
+                return Err(Refusal::new(format!(
+                    "The --live-dir directory {} is not empty: another run took it; each run needs an empty or a new one.",
+                    dir.display()
+                )))
+            }
+            Err(error) => live.warn_ended(&format!("{error:#}")),
+        }
+        Ok(live)
+    }
+
+    /// Takes the directory for this run and makes its log. `false`: another run has it. Only one
+    /// run can create the header's temp file, and one that comes later finds that run's parts.
+    fn take_directory(&mut self, input: &str, work_dir: &Path) -> Result<bool> {
+        let dir = self.dir.display().to_string();
+        fs::create_dir_all(&self.dir)
+            .with_context(|| format!("cannot create the --live-dir directory {dir}"))?;
+        let claim = super::with_tmp_suffix(&self.dir.join(HEADER));
+        match OpenOptions::new().write(true).create_new(true).open(&claim) {
+            Ok(file) => self.claim = Some(file),
+            Err(error) if error.kind() == ErrorKind::AlreadyExists => return Ok(false),
+            Err(error) => {
+                return Err(error)
+                    .with_context(|| format!("cannot write to the --live-dir directory {dir}"))
+            }
+        }
+        let entries = fs::read_dir(&self.dir)
+            .with_context(|| format!("cannot read the --live-dir directory {dir}"))?;
+        if entries.count() != 1 {
+            self.give_up_claim();
+            return Ok(false);
+        }
+        self.log = new_log(input, work_dir)?;
+        Ok(true)
+    }
+
+    /// Removes the header's temp file when no header was written.
+    fn give_up_claim(&mut self) {
+        if self.claim.take().is_some() {
+            let _ = fs::remove_file(super::with_tmp_suffix(&self.dir.join(HEADER)));
+        }
+    }
+
+    /// The live part, unless it could not start.
+    pub(super) fn usable(&mut self) -> Option<&mut Self> {
+        self.usable.then_some(self)
     }
 
     /// The analyzer's option that writes the log.
@@ -137,7 +197,7 @@ impl Live {
         analysis: impl FnOnce() -> T,
     ) -> (T, Option<Chunks>) {
         let ended = AtomicBool::new(false);
-        std::thread::scope(|scope| {
+        let outcome = std::thread::scope(|scope| {
             let follower = scope.spawn(|| match self.follow(settings, &ended) {
                 Ok(chunks) => Some(chunks),
                 Err(reason) => {
@@ -150,7 +210,9 @@ impl Live {
                 analysis()
             };
             (result, follower.join().ok().flatten())
-        })
+        });
+        self.give_up_claim();
+        outcome
     }
 
     /// Follows the log to its end and writes each file once nothing can change it. `ended`: the
@@ -176,7 +238,7 @@ impl Live {
                 (Record::Start(start), chunks @ None) => {
                     let (header, sidecar) = header::from_start(&start, settings)?;
                     let started = Chunks::new(&header, settings.look.cloned(), sidecar)?;
-                    self.write(HEADER, &header)?;
+                    self.write_header(&header)?;
                     chunks.insert(started)
                 }
                 (Record::Aus(rows), Some(chunks)) => {
@@ -233,6 +295,14 @@ impl Live {
         self.write(&format!("chunk-{:06}.json", self.written), chunk)?;
         self.written += 1;
         Ok(())
+    }
+
+    /// The header, through the temp file this run took the directory with.
+    fn write_header(&mut self, text: &str) -> Result<(), String> {
+        let path = self.dir.join(HEADER);
+        let claim = self.claim.take().ok_or("the header is there already")?;
+        rename_into_place(claim, &super::with_tmp_suffix(&path), &path, text)
+            .map_err(|error| format!("{error:#}"))
     }
 
     /// One file of the directory, complete from the moment its name is there.

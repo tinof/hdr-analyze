@@ -20,7 +20,7 @@ mod live;
 #[cfg(test)]
 mod tests;
 
-use std::fs::{self, OpenOptions};
+use std::fs::{self, File, OpenOptions};
 use std::io::Write;
 use std::path::{Path, PathBuf};
 
@@ -285,12 +285,12 @@ pub fn manifest_file(manifest_args: &ManifestArgs) -> Result<Outcome> {
             measured_manifest(request, None)?.unwrap_or_else(|refusal| refused(refusal, None))
         );
     };
-    let mut live = match Live::start(dir, film.path(), &paths)? {
+    let mut live = match Live::start(dir, film.path(), &paths) {
         Ok(live) => live,
         Err(refusal) => return Ok(refused(refusal, None)),
     };
     // What `main` would print as the last line is printed here, before the live part's.
-    let outcome = measured_manifest(request, Some(&mut live))
+    let outcome = measured_manifest(request, live.usable())
         .unwrap_or_else(|error| Err(Refusal::new(format!("{error:#}"))));
     Ok(match outcome {
         Err(refusal) => refused(refusal, Some(&live)),
@@ -700,7 +700,7 @@ fn write_manifest(manifest: &PlaybackManifest, paths: &Paths) -> Result<()> {
 fn write_through_temp(path: &Path, temp: &Path, text: &str) -> Result<()> {
     // An existing temp file may belong to another run writing the same file; removing it would
     // let that run rename this one's file, or its own unwritten one, into place.
-    let mut file = match OpenOptions::new().write(true).create_new(true).open(temp) {
+    let file = match OpenOptions::new().write(true).create_new(true).open(temp) {
         Ok(file) => file,
         Err(error) if error.kind() == std::io::ErrorKind::AlreadyExists => anyhow::bail!(
             "{} exists: another `mkvdovi manifest` is writing {}, or an earlier run stopped; \
@@ -712,6 +712,11 @@ fn write_through_temp(path: &Path, temp: &Path, text: &str) -> Result<()> {
             return Err(error).with_context(|| format!("cannot create {}", temp.display()))
         }
     };
+    rename_into_place(file, temp, path, text)
+}
+
+/// Writes `text` to `file`, which is `temp`, and gives it the name `path`.
+fn rename_into_place(mut file: File, temp: &Path, path: &Path, text: &str) -> Result<()> {
     file.write_all(text.as_bytes())?;
     file.sync_all()?;
     drop(file);

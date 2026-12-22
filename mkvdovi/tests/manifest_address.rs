@@ -231,7 +231,8 @@ fn a_full_answer_that_contradicts_the_quick_one_gives_no_manifest() {
         ),
         (
             "light",
-            r#""$REAL" "$@" | sed 's|"MaxCLL":"1000"|"MaxCLL":"1200"|'"#,
+            // Older versions write "1000 cd/m2".
+            r#""$REAL" "$@" | sed 's|"MaxCLL":"1000|"MaxCLL":"1200|'"#,
             "(MaxCLL: 1000 nits at first, 1200 nits in full), so it gets no manifest",
         ),
         (

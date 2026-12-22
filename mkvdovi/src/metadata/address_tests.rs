@@ -115,10 +115,14 @@ fn the_answers_contradict_each_other_only_where_a_manifest_would_change() {
             json!({"HDR_Format": "Dolby Vision / SMPTE ST 2086"}),
             "Dolby Vision: none at first, another profile in full",
         ),
+        // The HDR format still rests on the compatibility field.
         (
-            json!({"HDR_Format": "", "HDR_Format_Compatibility": "",
-                   "transfer_characteristics": "HLG"}),
-            "HDR format: HDR10 at first, HLG in full",
+            json!({"transfer_characteristics": "BT.709"}),
+            "transfer: PQ at first, BT.709 in full",
+        ),
+        (
+            json!({"transfer_characteristics_Original": "BT.709"}),
+            "transfer: PQ at first, PQ (originally BT.709) in full",
         ),
         (
             json!({"MasteringDisplay_Luminance": "min: 0.0001 cd/m2, max: 4000 cd/m2"}),
@@ -140,6 +144,13 @@ fn the_answers_contradict_each_other_only_where_a_manifest_would_change() {
         let found = contradictions(&quick, &film(extra.clone()));
         assert_eq!(found, [expected], "{extra}");
     }
+    let hlg = json!({"HDR_Format": "", "HDR_Format_Compatibility": "",
+                     "transfer_characteristics": "HLG"});
+    let expected = [
+        "HDR format: HDR10 at first, HLG in full",
+        "transfer: PQ at first, HLG in full",
+    ];
+    assert_eq!(contradictions(&quick, &film(hlg)), expected);
     let found = contradictions(
         &quick,
         &film(json!({"MasteringDisplay_ColorPrimaries": "BT.2020"})),
@@ -158,6 +169,7 @@ fn the_answers_contradict_each_other_only_where_a_manifest_would_change() {
         json!({"FrameRate_Mode": "CFR", "BitRate": "1"}),
         json!({"MaxCLL": "1000 cd/m2", "MaxCLL_Source": "Stream"}),
         json!({"colour_range_Source": "Container / Stream"}),
+        json!({"transfer_characteristics_Source": "Container / Stream"}),
     ] {
         let found = contradictions(&quick, &film(extra.clone()));
         assert!(found.is_empty(), "{extra}: {found:?}");

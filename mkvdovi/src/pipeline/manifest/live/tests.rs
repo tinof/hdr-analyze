@@ -88,7 +88,7 @@ fn follow(analysis: impl FnOnce(&Path, &Path) + Send + 'static) -> Run {
         let dir = tempfile::tempdir().unwrap();
         let paths = Paths::new("film.mkv", Some(dir.path()), None);
         let target = dir.path().join("live");
-        let mut live = Live::start(&target, "film.mkv", &paths).unwrap().unwrap();
+        let mut live = Live::start(&target, "film.mkv", &paths).unwrap();
         let address = Address::parse("http://127.0.0.1:9/film.mkv").unwrap();
         let answer = json!({"media": {"track": [{"@type": "Video", "MaxCLL": "1000"}]}});
         address.quick_mediainfo.set(Some(answer)).unwrap();
@@ -289,13 +289,56 @@ fn the_directory_must_be_its_own() {
         Paths::new("film.mkv", Some(&work.join("../live")), None),
         Paths::new("film.mkv", Some(&work), Some(&out)),
     ] {
-        let refusal = Live::start(&live, "film.mkv", &paths)
-            .unwrap()
-            .err()
-            .unwrap();
+        let refusal = Live::start(&live, "film.mkv", &paths).err().unwrap();
         assert!(refusal.reason.contains("choose another"), "{refusal:?}");
         assert!(files(&live).is_empty());
     }
+}
+
+/// Both runs saw an empty directory in [`check`]. The second is refused whether the first has written
+/// its header or not, and leaves the first one's files alone.
+#[test]
+fn only_one_run_takes_a_directory() {
+    let dir = tempfile::tempdir().unwrap();
+    let target = dir.path().join("live");
+    let paths = Paths::new("film.mkv", Some(dir.path()), None);
+    let refused = || {
+        let refusal = Live::start(&target, "film.mkv", &paths).err().unwrap();
+        assert!(
+            refusal.reason.contains("another run took it"),
+            "{refusal:?}"
+        );
+    };
+    let mut first = Live::start(&target, "film.mkv", &paths).unwrap();
+    refused();
+    assert_eq!(files(&target), ["header.json.tmp"]);
+    first.write_header("{}").unwrap();
+    refused();
+    drop(first);
+    assert_eq!(files(&target), ["header.json"]);
+
+    // A run that wrote nothing leaves the directory as it was.
+    let other = dir.path().join("other");
+    drop(Live::start(&other, "film.mkv", &paths).unwrap());
+    assert!(files(&other).is_empty());
+}
+
+/// Neither may cost the finished manifest: the run goes on without the live part.
+#[test]
+fn a_directory_or_a_log_that_cannot_be_written_ends_the_live_part_only() {
+    let dir = tempfile::tempdir().unwrap();
+    let file = dir.path().join("file");
+    fs::write(&file, "").unwrap();
+    let paths = Paths::new("film.mkv", Some(dir.path()), None);
+    let mut live = Live::start(&file.join("live"), "film.mkv", &paths).unwrap();
+    assert!(live.usable().is_none());
+
+    let target = dir.path().join("live");
+    let no_work = Paths::new("film.mkv", Some(&dir.path().join("missing")), None);
+    let mut live = Live::start(&target, "film.mkv", &no_work).unwrap();
+    assert!(live.usable().is_none());
+    drop(live);
+    assert!(files(&target).is_empty());
 }
 
 #[test]
@@ -306,7 +349,7 @@ fn every_run_has_a_log_of_its_own() {
     let mut logs = Vec::new();
     for run in 1..=3 {
         let target = dir.path().join(format!("live-{run}"));
-        let live = Live::start(&target, input, &paths).unwrap().unwrap();
+        let live = Live::start(&target, input, &paths).unwrap();
         fs::write(&live.log, "an older run").unwrap();
         logs.push(live.log.file_name().unwrap().to_string_lossy().into_owned());
     }
