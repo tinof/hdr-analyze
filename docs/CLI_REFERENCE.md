@@ -108,9 +108,9 @@ that is then refused, or a run that fails, leaves neither file.
 above 1, `--no-crop`, `--crop-probes 0`, `--pre-denoise median3`, `--peak-domain luma`,
 `--peak-source`, a `--peak-estimator` other than `max`, `--transfer hlg`, `--au-table-only`,
 `--read-url`, `--live-log`, `--dump-frame-stats` or `--dump-pq-hist`. The scene, histogram and
-optimizer options have no effect. `--help` names the capability `light-measurement-v1`. `mkvdovi`,
-the look advisor and `l1_diff` do not read version 10 yet; what they must check is in
-[FORMAT_COMPATIBILITY.md](FORMAT_COMPATIBILITY.md#l1-measurement-sidecar).
+optimizer options have no effect. `--help` names the capability `light-measurement-v1`. Only
+`mkvdovi manifest --light` and the look advisor read its sidecar; every other reader refuses it
+([FORMAT_COMPATIBILITY.md](FORMAT_COMPATIBILITY.md#l1-measurement-sidecar)).
 
 ### Scene detection
 
@@ -395,6 +395,17 @@ mkvdovi manifest film.mkv --work-dir work --out film.dvmanifest.json \
 
 Each flag also works alone. They need an `hdr_analyzer_mvp` that has `--read-url` and `--live-log`.
 `--live-dir` cannot be combined with `--rpu` or `--analysis-quality fast`.
+
+#### A manifest without a GPU
+
+```bash
+mkvdovi manifest film.mkv --light --work-dir work
+```
+
+`--light` measures a Dolby Vision film with CM v2.9 RPUs from its keyframes and the studio's shot
+list, on the CPU and without decoding every picture. HDR10 and HLG films are refused with exit status
+1. The measurements get names of their own, and no other run reads them
+([details](PLAYBACK_MANIFEST.md#a-dolby-vision-film-without-a-gpu---light-ws427)).
 
 ### Examples
 

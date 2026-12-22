@@ -36,7 +36,7 @@ below has the rules.
 
 | File | Written by | Contents |
 |---|---|---|
-| `<measurements>.l1.json` | analyzer | the L1 sidecar, version 9 (version 10 with `--light`) |
+| `<measurements>.l1.json` | analyzer | the L1 sidecar, version 9 (version 10 with `--light`, as `<stem>_light.bin.l1.json`) |
 | `<measurements>.au.json` | analyzer, with `--au-table` or `--light` | the AU table (version 1), bound to the sidecar by digest |
 | `<stem>.dvmanifest.json` | `mkvdovi manifest` | the playback manifest (version 1) |
 | `<stem>.dvmanifest.look.json` | `mkvdovi manifest`, with a look | the look's record ([LOOK.md](LOOK.md)), beside the manifest or in `$MKVDOVI_RECORD_DIR` |
@@ -294,7 +294,7 @@ the AU table pass of `--rpu`. Code: `mkvdovi/src/pipeline/manifest/`.
 - Coverage is one range over the stream. It is `full` when the files state downscale 1, sample
   rate 1, `no_crop` false, scene `global`/`hist`/3.0/12, peak domain `max-rgb`, estimator and
   source `max`, percentile 99.99, minimum percentile 0.1 and denoise `off` (the analyzer defaults
-  mkvdovi runs with); otherwise `approximate`.
+  mkvdovi runs with), and no `sampling`; otherwise `approximate`.
 - Exit status: 0 when the manifest is written; 65 (`EX_DATAERR`) for a final refusal of a Dolby
   Vision file (below), where asking again gives the same answer; 1 for every other refusal or
   error.
@@ -362,6 +362,27 @@ A Dolby Vision MKV is admitted when the player can add the look to its RPUs. Cod
   the CM version is unknown. MediaInfo reads a record when it gives the Dolby Vision of the first
   video track a version (`HDR_Format_Version`). The name alone does not count: MediaInfo 26.12 also
   takes it from the RPUs.
+
+### A Dolby Vision film without a GPU (`--light`, WS4.27)
+
+`mkvdovi manifest <input> --light` measures a film of "Dolby Vision input" above with
+`hdr_analyzer_mvp --light`: the studio's shots, each keyframe, and in full only the shots that the
+keyframes do not settle ([`CLI_REFERENCE.md`](CLI_REFERENCE.md#light-measurement)). The player keeps
+the studio's RPUs, so it takes only each shot's average and look from the manifest.
+
+- `shots` are the studio's, not detected ones. `analysis.sampling` is `studio-keyframes-v1`,
+  `producer.sidecar_version` is 10 and the coverage is `approximate`. `min` and `max` come from the
+  measured pictures only, so a peak between two keyframes can be missing.
+- The measurements are `<stem>_light.bin.l1.json` and `<stem>_light.bin.au.json`. `<stem>_light.bin`
+  itself is never written. No other run looks for these names, and a full measurement in the same work
+  directory is neither used nor replaced. Under the other's name each kind is refused and the film is
+  measured again.
+- A later run with `--light --look FILE` reuses them, so an advised look costs no second measurement.
+- Refused with exit status 1: an HDR10 or HLG film, before any analysis; an analyzer whose `--help`
+  does not name `light-measurement-v1`; `--hwaccel cuda`; and a film the analyzer cannot measure this
+  way, for example without L4. Without `--light` such a film can still get its manifest.
+- It cannot be combined with `--rpu`, `--live-dir`, `--read-url`, `--analysis-quality` or
+  `--require-gpu`.
 
 ### `RPU.bin` import (`--rpu`, P15.4)
 

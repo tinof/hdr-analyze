@@ -229,8 +229,8 @@ It is version 9 with `analysis.sampling`: `"studio-keyframes-v1"` and these mean
 - `scenes` are the studio's shots (`scene_refresh_flag` of the CM v2.9 RPUs), not detected ones. A
   scene's `avg_max_rgb_pq_12bit` is the final value. For a shot that was not decoded in full it is an
   estimate from the keyframes and the studio's L4, and differs from the mean of its frames.
-- Only the keyframes, the shots decoded in full and some middle frames are measured, on every second
-  pixel both ways. The arrays in `frames` still hold one value per frame: every other frame
+- Only the keyframes, the shots decoded in full and some middle frames are measured, on one pixel of
+  each 2x2 block, and which one changes from block to block. The arrays in `frames` still hold one value per frame: every other frame
   repeats the nearest measured frame of its shot. The middle frame `(start + end) / 2` of each scene
   holds the light level the look reads.
 - `min_pq_12bit`, `max_pq_12bit` and the mean light level of a scene come from those repeated
@@ -239,23 +239,20 @@ It is version 9 with `analysis.sampling`: `"studio-keyframes-v1"` and these mean
   `light_level`: a maximum over all frames is not known.
 - The AU table of the run names `studio` as its `scene.detector`.
 
-No reader accepts version 10 yet; ROADMAP WS4.27 adds them. A reader that accepts it must check
-`analysis.sampling` wherever it now takes `downscale` 1 and `sample_rate` 1 for a measurement of every
-frame:
+Two readers accept version 10, and only when `analysis.sampling` is exactly that value:
 
-| Reader | Where |
-|--------|-------|
-| `mkvdovi` reuse by `--analysis-quality` | `coarser_sampling` (`mkvdovi/src/pipeline/analyzer.rs`) |
-| `mkvdovi manifest` sampling and quality class | `check_sampling` (`pipeline/manifest/mod.rs`), `quality_class` (`pipeline/manifest/build.rs`) |
-| HDR10+ hybrid | `check_measurements` (`pipeline/hybrid.rs`) |
-| Content light levels | `measured_light_levels` (`metadata/sidecar.rs`) |
-| Look advisor | `scripts/look-advisor/look-advisor.py`, `convert-with-look.py` |
-| L1 scoring | `tools/l1_diff` |
+- `mkvdovi manifest --light` (`metadata::load_l1_sidecar` with `SidecarExpectation::light`). It refuses
+  versions 1–9 in turn. Every other load in `mkvdovi` asks for the other kind, so a conversion, its reuse
+  of measurements, the HDR10+ hybrid, `--verify` and an ordinary manifest refuse version 10 and say why.
+  A live log (`--live-dir`) with version 10 is refused too.
+- `scripts/look-advisor/look-advisor.py`, which reads the light level of each shot's middle frame.
+
+`tools/l1_diff` refuses version 10, because it scores every frame. `convert-with-look.py` passes it over.
 
 `mkvdovi --legacy-madvr-l1` reads a `.bin` without its sidecar. That is why `--light` writes none and
 refuses to run beside one.
 
-`mkvdovi` accepts versions 1–9. When it decodes with NVDEC (`--hwaccel cuda`, which `auto` becomes on
+`mkvdovi` accepts versions 1–9 for every run without `--light`. When it decodes with NVDEC (`--hwaccel cuda`, which `auto` becomes on
 an NVIDIA host), it analyzes again instead of reusing a version 6 or older sidecar with
 `analysis.gpu: false` at downscale 1, in a conversion and in `mkvdovi manifest`. GPU analysis,
 downscale 2 and a sidecar without `analysis` (version 1) stay reusable, and with `--hwaccel none`

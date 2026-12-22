@@ -212,7 +212,8 @@ look-advisor.py INPUT.mkv --out LOOK.json [--sidecar FILE] [--sheets-dir DIR]
 look-advisor.py INPUT.mkv --sheets-only --sheets-dir DIR
 ```
 
-- It reads the input and its L1 sidecar, version 9 only. The sidecar defaults to
+- It reads the input and its L1 sidecar, version 9, or version 10 of a light measurement
+  (`mkvdovi manifest --light`; name it with `--sidecar`). The sidecar defaults to
   `<input stem>_measurements.bin.l1.json` beside the input, where `mkvdovi` leaves it.
 - It renders each shot's middle frame into labelled contact sheets, grouped into dark, mid and
   bright by the dark weight `w` that `mkvdovi` computes. `--max-sheets` caps the sheets per group.
