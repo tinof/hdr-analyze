@@ -6,7 +6,6 @@
 //! picture and decodes only the keyframes; a shot whose estimate is not good enough is decoded in
 //! full (`estimate`). Everything the pass cannot prove is refused, with nothing written.
 
-use std::io::ErrorKind;
 use std::path::Path;
 
 use anyhow::{Context, Result};
@@ -21,11 +20,12 @@ use crate::cli::{Cli, PeakDomain, PeakEstimator, TransferOverride};
 use crate::crop::CropRect;
 use crate::ffmpeg_io::{probe_crop, TransferFunction, VideoInfo};
 use crate::l1_sidecar::{
-    sidecar_path, AnalysisMetadata, CropMetadata, L1Sidecar, SourceMetadata, CROP_SPACE_FULL,
-    L1_SIDECAR_LIGHT_VERSION, LIGHT_SAMPLING,
+    sidecar_path, temp_path, AnalysisMetadata, CropMetadata, L1Sidecar, SourceMetadata,
+    CROP_SPACE_FULL, L1_SIDECAR_LIGHT_VERSION, LIGHT_SAMPLING,
 };
 use crate::media_source::MediaSource;
 use crate::pipeline::{default_output_path, warn_about_signal};
+use crate::pq_hist_dump::check_dump_path;
 
 #[cfg(test)]
 mod clip_fixtures;
@@ -121,10 +121,17 @@ fn measure(
             output.display()
         );
     }
+    let (sidecar, table) = (sidecar_path(output), au_table_path(output));
+    check_input_is_no_output(Path::new(input_path), &sidecar, &table)?;
     // Before the film can be refused, so that no result of an earlier run stands for it. The
     // sidecar first: without its table it would look finished.
-    remove_stale_sidecar(&sidecar_path(output))?;
-    remove_stale_au_table(&au_table_path(output))?;
+    if output::remove_if_present(&sidecar)? {
+        println!(
+            "Removed the sidecar of an earlier run: {}",
+            sidecar.display()
+        );
+    }
+    remove_stale_au_table(&table)?;
     check_transfer(video_info.transfer_function)?;
     warn_about_signal(video_info);
     let recorder = AuRecorder::new(Path::new(input_path), &input).map_err(refusal)?;
@@ -152,16 +159,17 @@ fn measure(
     write_files(cli, video_info, input_path, output, crop, finished)
 }
 
-fn remove_stale_sidecar(path: &Path) -> Result<()> {
-    match std::fs::remove_file(path) {
-        Ok(()) => println!("Removed the sidecar of an earlier run: {}", path.display()),
-        Err(error) if error.kind() == ErrorKind::NotFound => {}
-        Err(error) => {
-            return Err(error)
-                .with_context(|| format!("cannot remove the stale sidecar {}", path.display()))
-        }
-    }
-    Ok(())
+/// Refuses an input that is one of the files this run removes or writes: FFmpeg opens a film by
+/// its content, whatever its name is.
+fn check_input_is_no_output(input: &Path, sidecar: &Path, table: &Path) -> Result<()> {
+    let (sidecar_temp, table_temp) = (temp_path(sidecar), temp_path(table));
+    let written = [
+        ("L1 sidecar of this run", sidecar),
+        ("AU table of this run", table),
+        ("temp file of the L1 sidecar", sidecar_temp.as_path()),
+        ("temp file of the AU table", table_temp.as_path()),
+    ];
+    check_dump_path("The input", input, &written)
 }
 
 fn write_files(

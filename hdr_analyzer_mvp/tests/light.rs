@@ -653,6 +653,29 @@ fn a_file_or_an_option_outside_the_light_measurement_is_refused() {
     assert_refused(directory, &builder.build(), &["--light"], "HLG");
 }
 
+/// FFmpeg opens a film by its content, so one that has the name of an output file is measured
+/// too. It must not be removed as a file of an earlier run.
+#[test]
+fn a_film_under_the_name_of_an_output_file_is_refused_and_kept() {
+    require_tools!();
+    let directory = tempfile::tempdir().unwrap();
+    let directory = directory.path();
+    let clip = Builder::new(directory, vec![plain_shot(24)]).build();
+    let bytes = std::fs::read(&clip).unwrap();
+    std::fs::create_dir(directory.join("out")).unwrap();
+    for suffix in [".l1.json", ".au.json", ".l1.json.tmp", ".au.json.tmp"] {
+        let film = beside(&directory.join("out/m.bin"), suffix);
+        std::fs::copy(&clip, &film).unwrap();
+        let (output, _) = analyze(directory, &film, "m", &["--light"]);
+        let stderr = String::from_utf8_lossy(&output.stderr);
+        assert_eq!(output.status.code(), Some(1), "{suffix}: {stderr}");
+        assert!(stderr.contains("choose another path"), "{suffix}: {stderr}");
+        assert!(std::fs::read(&film).unwrap() == bytes, "{suffix} changed");
+        std::fs::remove_file(&film).unwrap();
+        assert_eq!(left_over(directory), Vec::<String>::new(), "{suffix}");
+    }
+}
+
 #[test]
 fn files_of_another_run_are_replaced_and_a_bin_stops_it() {
     require_tools!();
