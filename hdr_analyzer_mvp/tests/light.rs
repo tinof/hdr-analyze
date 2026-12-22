@@ -645,6 +645,10 @@ fn a_file_or_an_option_outside_the_light_measurement_is_refused() {
         .args(["-c", "copy"])
         .arg(&other));
     assert_refused(directory, &other, &["--light"], "needs a Matroska input");
+    // A black picture shows no edge of the active area, and there is no later fallback.
+    let black = Builder::new(directory, vec![TestShot::new(vec![64; 24], 819)]).build();
+    let reason = "its active video area was not found";
+    assert_refused(directory, &black, &["--light"], reason);
     builder.transfer = "arib-std-b67";
     assert_refused(directory, &builder.build(), &["--light"], "HLG");
 }
