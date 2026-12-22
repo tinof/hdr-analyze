@@ -99,7 +99,7 @@ fn mediainfo_dolby_vision_fields(input_file: &str) -> String {
     }
 }
 
-/// True when MediaInfo reads a Dolby Vision configuration record for the video track. `mkvdovi
+/// True when MediaInfo reads a Dolby Vision configuration record for the first video track. `mkvdovi
 /// manifest` asks when ffprobe reads none (ROADMAP WS4.9): an older ffprobe does not read it from
 /// Matroska, while MediaInfo does.
 pub fn mediainfo_reads_dolby_vision_record(input_file: &str) -> bool {
@@ -112,14 +112,16 @@ pub fn mediainfo_reads_dolby_vision_record(input_file: &str) -> bool {
         .is_ok_and(|output| states_dolby_vision_version(&String::from_utf8_lossy(&output.stdout)))
 }
 
-/// Whether a line of `formats|versions` gives Dolby Vision a version. Only the configuration record
+/// Whether the first line of `formats|versions` (one line per video track) gives Dolby Vision a
+/// version. The first track is the one ffprobe is asked about. Only the configuration record
 /// has one (`dv_version_major`.`dv_version_minor`). MediaInfo 26.12 also names Dolby Vision from the
 /// RPUs alone, with every other field filled and the version empty. Both lists use the same order:
 /// `Dolby Vision / SMPTE ST 2094 App 4| / 1` is HDR10+ version 1 and a Dolby Vision without one.
 pub(super) fn states_dolby_vision_version(text: &str) -> bool {
     text.lines()
-        .filter_map(|line| line.split_once('|'))
-        .any(|(formats, versions)| {
+        .next()
+        .and_then(|track| track.split_once('|'))
+        .is_some_and(|(formats, versions)| {
             formats
                 .split('/')
                 .zip(versions.split('/'))

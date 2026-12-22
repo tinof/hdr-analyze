@@ -2844,11 +2844,14 @@ fn only_a_configuration_record_gives_dolby_vision_a_version() {
         ("Dolby Vision|1.0\n", true),
         ("Dolby Vision / SMPTE ST 2086|1.0 / \n", true),
         ("Dolby Vision / SMPTE ST 2094 App 4|1.0 / 1\n", true),
-        ("SMPTE ST 2086|\nDolby Vision|1.0\n", true),
+        ("Dolby Vision|1.0\nSMPTE ST 2086|\n", true),
         // RPUs without a record: 26.12, then 26.01, which does not name them.
         ("Dolby Vision|\n", false),
         ("Dolby Vision / SMPTE ST 2094 App 4| / 1\n", false),
         ("SMPTE ST 2094 App 4|1\n", false),
+        // The record of a second video track says nothing about the first.
+        ("SMPTE ST 2086|\nDolby Vision|1.0\n", false),
+        ("|\nDolby Vision|1.0\n", false),
         ("|\n", false),
         ("", false),
     ] {
@@ -2870,6 +2873,36 @@ fn mediainfo_reads_a_record_from_the_mux_and_none_from_the_raw_stream() {
     let reads_record = |path: &Path| mediainfo_reads_dolby_vision_record(path.to_str().unwrap());
     assert!(reads_record(&clip));
     assert!(!reads_record(&injected));
+}
+
+/// ffprobe is asked about the first video track, so MediaInfo must answer for that one too.
+#[test]
+fn a_record_counts_only_on_the_first_video_track() {
+    if let Some(reason) = missing_clip_tools(&[HDR_FORMAT_TOOLS, PROFILE81_TOOLS].concat()) {
+        eprintln!("Skipping a_record_counts_only_on_the_first_video_track: {reason}");
+        return;
+    }
+    let dir = tempfile::tempdir().unwrap();
+    let (_, clip) = profile81_clip(dir.path());
+    let without_rpu = dir.path().join("clip.hevc");
+    for (name, tracks, expected) in [
+        ("first.mkv", [&clip, &without_rpu], true),
+        ("second.mkv", [&without_rpu, &clip], false),
+    ] {
+        let out = dir.path().join(name);
+        run_tool(
+            Command::new("mkvmerge")
+                .arg("-q")
+                .arg("-o")
+                .arg(&out)
+                .args(tracks),
+        );
+        assert_eq!(
+            mediainfo_reads_dolby_vision_record(out.to_str().unwrap()),
+            expected,
+            "{name}"
+        );
+    }
 }
 
 #[test]
