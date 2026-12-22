@@ -231,7 +231,7 @@ that list and step 3's list. Do the same after every later fix round, and run th
 | `pre-pr-record` | `.claude/skills/pre-pr-review/tests/clear-record-test.sh` (a throwaway repo; seconds) |
 | `reviewer-yield` | `.claude/skills/pre-pr-review/tests/reviewer-yield-test.sh` (hand-made records; seconds) |
 | `rust-check-hook` | `.claude/hooks/tests/rust-check-hold-test.sh && python3 .codex/hooks/test_rust_feedback.py` (a throwaway repo and worktrees, stub cargo and rustfmt; seconds) |
-| `panel-trigger` | `.claude/workflows/tests/pre-pr-panel-trigger-test.sh` (the panel's `gatesOnly` mode under node; seconds) |
+| `panel-trigger` | `.claude/workflows/tests/pre-pr-panel-trigger-test.sh` (the panel's high-risk rule, gate list and reviewer set, with stub agents under node; seconds) |
 
 The `test` gate is `scripts/ci/test-gate.sh`, the same script the `gate` of `.claude/workflow.md`
 runs. It builds the current analyzer next to the debug mkvdovi the integration tests run, writes the
