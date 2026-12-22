@@ -221,6 +221,9 @@ impl<'a> PacketCheck<'a> {
                 "video packet {index} (pts {pts}) is a picture without manifest L1: it lies outside \
                  the coverage or before the first IRAP picture"
             ),
+            AuVerdict::Pending => {
+                bail!("video packet {index} has no answer yet; only a live manifest gives that")
+            }
             AuVerdict::Inject { shot, class, .. } => {
                 let stream = self.map.stream_index(pts).expect("the matcher found the pts");
                 let mapped = self.map.shot_of(stream);

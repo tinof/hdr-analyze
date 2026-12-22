@@ -18,7 +18,8 @@
 //! - [`manifest`]: the playback manifest of measured shots (`docs/PLAYBACK_MANIFEST.md`), its
 //!   strict parser, the optional per-shot trims of a look
 //!   ([`manifest::PlaybackManifest::shot_trims`]), and [`manifest::AuMatcher`], which checks each
-//!   AU a player reads against it.
+//!   AU a player reads against it. [`manifest::LiveManifest`] is the same manifest in chunks, for a
+//!   player that starts while the analysis still runs (`docs/LIVE_MANIFEST.md`).
 //!
 //! No function here does file I/O or starts a process, and caller input never panics: every
 //! refusal is an [`Error`], including the inputs on which the `dolby_vision` crate would panic

@@ -1,6 +1,8 @@
 //! Typed reads of manifest JSON. Every miss is an `Error::Manifest` naming the field's path, so a
 //! refusal says where the file is wrong; nothing here panics.
 
+use std::ops::Range;
+
 use serde_json::{Map, Value};
 
 use crate::error::{Error, Result};
@@ -126,6 +128,25 @@ pub(super) fn only_keys(map: &Map<String, Value>, known: &[&str], path: &str) ->
     }
 }
 
+/// Refuses a key of `value`, at any depth, that `written` lacks. `written` is what the writer makes
+/// of the document read from `value`, so a key that the reader skipped is not in it.
+pub(super) fn no_unknown_keys(value: &Value, written: &Value, path: &str) -> Result<()> {
+    match (value, written) {
+        (Value::Object(map), Value::Object(known)) => map.iter().try_for_each(|(key, value)| {
+            let path = format!("{path}.{key}");
+            match known.get(key) {
+                Some(written) => no_unknown_keys(value, written, &path),
+                None => fail(format!("{path} is not a known key")),
+            }
+        }),
+        (Value::Array(values), Value::Array(written)) => values
+            .iter()
+            .zip(written)
+            .try_for_each(|(value, written)| no_unknown_keys(value, written, path)),
+        _ => Ok(()),
+    }
+}
+
 /// A SHA-256 digest as 64 lowercase hex digits.
 pub(super) fn digest_at(map: &Map<String, Value>, key: &str, path: &str) -> Result<String> {
     let text = str_at(map, key, path)?;
@@ -145,11 +166,15 @@ pub(super) fn check_digest(text: &str, path: &str) -> Result<()> {
     Ok(())
 }
 
-/// Indices that rise strictly and stay below `count`.
-pub(super) fn check_rising(indices: &[u64], count: u64, path: &str) -> Result<()> {
+/// Indices that rise strictly and stay within `range`.
+pub(super) fn check_rising(indices: &[u64], range: Range<u64>, path: &str) -> Result<()> {
+    let Range { start, end } = range;
     for (position, &index) in indices.iter().enumerate() {
-        if index >= count {
-            return fail(format!("{path}[{position}] = {index} is not below {count}"));
+        if index >= end {
+            return fail(format!("{path}[{position}] = {index} is not below {end}"));
+        }
+        if index < start {
+            return fail(format!("{path}[{position}] = {index} is below {start}"));
         }
         if position > 0 && index <= indices[position - 1] {
             return fail(format!("{path} is not strictly rising at [{position}]"));

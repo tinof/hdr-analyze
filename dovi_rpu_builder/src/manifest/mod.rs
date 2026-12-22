@@ -3,6 +3,9 @@
 //! plays. mkvdovi writes it ([`PlaybackManifest::to_json`]); the NuvioTV fork reads it
 //! ([`PlaybackManifest::parse`]) and asks an [`AuMatcher`] for each AU's L1.
 //!
+//! A [`LiveManifest`] is the same manifest in parts (`docs/LIVE_MANIFEST.md`), for a player that
+//! starts while the analysis still runs.
+//!
 //! An optional [`ManifestLook`] carries the per-shot L3, L8 and L2 trims of mkvdovi's `--look`
 //! (ROADMAP WS4.8); [`PlaybackManifest::shot_trims`] gives a shot's trims for
 //! [`RpuBuilder::shot_with_trims`].
@@ -19,20 +22,26 @@
 
 mod crc32;
 mod json;
+mod live;
 mod look;
 mod matcher;
+mod parts;
 mod rpu_json;
+mod table;
 #[cfg(test)]
 mod tests;
-
-use std::collections::HashSet;
 
 use dovi84_composer::Composer;
 use serde_json::{json, Map, Value};
 
 use self::json::{
-    array_at, check_digest, check_rising, digest_at, fail, field, i64_at, nullable, object,
-    optional, str_at, u64_at, uint_at, uints,
+    array_at, check_digest, digest_at, fail, field, i64_at, nullable, object, optional, str_at,
+    u64_at, uint_at, uints,
+};
+use self::parts::{
+    aus_json, check_composer, check_format, check_leading_skipped, check_shots,
+    check_source_and_track_digests, check_time_base, check_track_kind, parse_json, shots_json,
+    source_json, track_json,
 };
 use crate::builder::{RpuBuilder, L1};
 use crate::composer::HlgComposer;
@@ -41,6 +50,10 @@ use crate::params::{Profile, RpuParams};
 use crate::trims::ShotTrims;
 
 pub use self::crc32::crc32;
+pub use self::live::{
+    Append, LiveChunk, LiveHeader, LiveManifest, LiveProducer, ProvisionalField, LIVE_CHUNK_FORMAT,
+    LIVE_MANIFEST_FORMAT, LIVE_VERSION,
+};
 pub use self::look::ManifestLook;
 pub use self::matcher::{AuMatcher, AuVerdict, RejectReason, Rejection};
 
@@ -88,7 +101,7 @@ pub struct Track {
 }
 
 /// The AU table: every video packet in decode order.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Aus {
     pub pts: Vec<i64>,
     pub size: Vec<u32>,
@@ -135,6 +148,14 @@ impl QualityClass {
             QualityClass::Approximate => "approximate",
         }
     }
+
+    fn at(map: &Map<String, Value>, key: &str, path: &str) -> Result<Self> {
+        match str_at(map, key, path)? {
+            "full" => Ok(QualityClass::Full),
+            "approximate" => Ok(QualityClass::Approximate),
+            other => fail(format!("{path}.{key} '{other}' is not full or approximate")),
+        }
+    }
 }
 
 /// Presentation indices `start .. end` carry this class; others carry no manifest L1.
@@ -172,21 +193,12 @@ static NO_TRIMS: ShotTrims = ShotTrims {
 impl PlaybackManifest {
     /// Parses and validates a manifest file's text.
     pub fn parse(text: &str) -> Result<Self> {
-        let value: Value = serde_json::from_str(text)
-            .map_err(|error| crate::Error::Manifest(format!("not JSON: {error}")))?;
-        Self::from_value(&value)
+        Self::from_value(&parse_json(text)?)
     }
 
     pub fn from_value(value: &Value) -> Result<Self> {
         let root = object(value, "manifest")?;
-        let format = str_at(root, "format", "manifest")?;
-        if format != MANIFEST_FORMAT {
-            return fail(format!("format '{format}' is not {MANIFEST_FORMAT}"));
-        }
-        let version = u64_at(root, "version", "manifest")?;
-        if version != MANIFEST_VERSION {
-            return fail(format!("version {version} is not {MANIFEST_VERSION}"));
-        }
+        check_format(root, "manifest", MANIFEST_FORMAT, MANIFEST_VERSION)?;
         let mut manifest = Self {
             producer: read_producer(field(root, "producer", "manifest")?)?,
             source: read_source(field(root, "source", "manifest")?)?,
@@ -217,18 +229,7 @@ impl PlaybackManifest {
         self.validate_identity()?;
         self.validate_aus()?;
         self.validate_shots_and_coverage()?;
-        let mapping = self.luminance_mapping()?;
-        let expected = match self.rpu.profile {
-            Profile::P81 { .. } => PQ_MAPPING,
-            Profile::P84 { composer } => composer_mapping(composer)?,
-        };
-        if mapping != expected {
-            return fail(format!(
-                "analysis.luminance_mapping '{mapping}' does not fit the rpu ('{expected}')"
-            ));
-        }
-        let builder = RpuBuilder::new(&self.rpu)
-            .map_err(|error| crate::Error::Manifest(format!("rpu cannot be built: {error}")))?;
+        let builder = build_rpu(&self.analysis, &self.rpu)?;
         if let Some(look) = &self.look {
             look.validate(self, &builder)?;
         }
@@ -249,23 +250,9 @@ impl PlaybackManifest {
     /// The track kind version 1 covers, and the digests' syntax; the parser reads the digests with
     /// the same check.
     fn validate_identity(&self) -> Result<()> {
-        let track = &self.track;
-        if (track.container.as_str(), track.codec.as_str()) != ("matroska", "hevc") {
-            return fail(format!(
-                "track is {}/{}; version 1 covers matroska/hevc",
-                track.container, track.codec
-            ));
-        }
+        check_track_kind(&self.track.container, &self.track.codec)?;
         self.validate_producer()?;
-        for (digest, path) in [
-            (&self.source.head_sha256, "source.head_sha256"),
-            (&self.source.tail_sha256, "source.tail_sha256"),
-            (&self.source.lookup_key, "source.lookup_key"),
-            (&track.codec_private_sha256, "track.codec_private_sha256"),
-        ] {
-            check_digest(digest, path)?;
-        }
-        Ok(())
+        check_source_and_track_digests(&self.source, &self.track)
     }
 
     /// The provenance `l1_policy` calls for: the sidecar's version and digest for measured L1,
@@ -311,64 +298,17 @@ impl PlaybackManifest {
     }
 
     fn validate_aus(&self) -> Result<()> {
-        let aus = &self.aus;
-        let count = aus.pts.len() as u64;
-        if count == 0 {
+        if self.aus.pts.is_empty() {
             return fail("aus.count is 0");
         }
-        if aus.size.len() != aus.pts.len() {
-            return fail("aus.size and the pts differ in length");
-        }
-        check_rising(&aus.non_picture, count, "aus.non_picture")?;
-        let irap: Vec<u64> = aus.irap_crc32.iter().map(|entry| entry.0).collect();
-        check_rising(&irap, count, "aus.irap_crc32")?;
-        if let Some(index) = irap
-            .iter()
-            .find(|index| aus.non_picture.binary_search(index).is_ok())
-        {
-            return fail(format!("aus.irap_crc32 names non-picture AU {index}"));
-        }
-        let mut seen = HashSet::with_capacity(aus.pts.len());
-        if let Some(pts) = aus.pts.iter().find(|pts| !seen.insert(**pts)) {
-            return fail(format!("two AUs have pts {pts}"));
-        }
-        if self.leading_skipped > aus.picture_count() {
-            return fail("leading_skipped is above the picture count");
-        }
-        if self.track.time_base.0 <= 0 || self.track.time_base.1 <= 0 {
-            return fail("track.time_base is not positive");
-        }
-        Ok(())
+        self.aus.check_rows(0)?;
+        check_leading_skipped(self.leading_skipped, self.aus.picture_count())?;
+        check_time_base(&self.track)
     }
 
     fn validate_shots_and_coverage(&self) -> Result<()> {
         let pictures = self.aus.picture_count();
-        let Some(first) = self.shots.first() else {
-            return fail("shots is empty");
-        };
-        if first.start != 0 {
-            return fail("the first shot does not start at 0");
-        }
-        for (index, pair) in self.shots.windows(2).enumerate() {
-            if pair[1].start <= pair[0].start {
-                return fail(format!(
-                    "shot {} does not start after shot {index}",
-                    index + 1
-                ));
-            }
-        }
-        if let Some(last) = self.shots.last().filter(|shot| shot.start >= pictures) {
-            return fail(format!(
-                "a shot starts at {}, not below {pictures} pictures",
-                last.start
-            ));
-        }
-        if let Some(shot) = self.shots.iter().find(|shot| {
-            let l1 = shot.l1;
-            l1.min_pq > 4095 || l1.avg_pq > 4095 || l1.max_pq > 4095
-        }) {
-            return fail(format!("the shot at {} has an L1 above 4095", shot.start));
-        }
+        check_shots(&self.shots, 0, pictures)?;
         if self.coverage.is_empty() {
             return fail("coverage is empty");
         }
@@ -404,13 +344,7 @@ impl PlaybackManifest {
 
     /// Refuses a manifest whose 8.4 composer is not the one the player writes.
     pub fn check_composer(&self, expected: HlgComposer) -> Result<()> {
-        match self.rpu.profile {
-            Profile::P84 { composer } if composer == expected => Ok(()),
-            Profile::P84 { composer } => fail(format!(
-                "the manifest's composer is {composer:?}, the player writes {expected:?}"
-            )),
-            Profile::P81 { .. } => fail("the manifest is profile 8.1, not 8.4"),
-        }
+        check_composer(&self.rpu, expected)
     }
 
     /// The candidate step: size and both chunk digests of the file the player opened.
@@ -420,17 +354,7 @@ impl PlaybackManifest {
         head_sha256: &str,
         tail_sha256: &str,
     ) -> Result<()> {
-        let source = &self.source;
-        if size_bytes != source.size_bytes {
-            return fail(format!(
-                "source size {size_bytes} is not {}",
-                source.size_bytes
-            ));
-        }
-        if head_sha256 != source.head_sha256 || tail_sha256 != source.tail_sha256 {
-            return fail("source chunk digests differ");
-        }
-        Ok(())
+        self.source.check(size_bytes, head_sha256, tail_sha256)
     }
 
     /// The track the player opened: the CodecPrivate digest, the dimensions and the time base.
@@ -441,34 +365,18 @@ impl PlaybackManifest {
         height: u32,
         time_base: (i32, i32),
     ) -> Result<()> {
-        let track = &self.track;
-        if codec_private_sha256 != track.codec_private_sha256 {
-            return fail("the CodecPrivate digest differs");
-        }
-        if (width, height) != (track.width, track.height) {
-            return fail(format!(
-                "the track is {width}x{height}, the manifest {}x{}",
-                track.width, track.height
-            ));
-        }
-        if time_base != track.time_base {
-            return fail(format!(
-                "the time base is {}/{}, the manifest {}/{}",
-                time_base.0, time_base.1, track.time_base.0, track.time_base.1
-            ));
-        }
-        Ok(())
+        self.track
+            .check(codec_private_sha256, width, height, time_base)
     }
 
     /// The manifest as JSON. Refuses a manifest that does not [`validate`](Self::validate).
     pub fn to_json(&self) -> Result<Value> {
         self.validate()?;
-        let aus = &self.aus;
-        let pts_delta: Vec<i64> = aus
-            .pts
-            .windows(2)
-            .map(|pair| pair[1].wrapping_sub(pair[0]))
-            .collect();
+        self.write()
+    }
+
+    /// [`to_json`](Self::to_json) for a manifest that is known to be valid.
+    fn write(&self) -> Result<Value> {
         let mut producer = json!({
             "mkvdovi_version": self.producer.mkvdovi_version,
             "analyzer_version": self.producer.analyzer_version,
@@ -485,29 +393,9 @@ impl PlaybackManifest {
             "format": MANIFEST_FORMAT,
             "version": MANIFEST_VERSION,
             "producer": producer,
-            "source": {
-                "file_name": self.source.file_name,
-                "size_bytes": self.source.size_bytes,
-                "head_sha256": self.source.head_sha256,
-                "tail_sha256": self.source.tail_sha256,
-                "lookup_key": self.source.lookup_key,
-            },
-            "track": {
-                "container": self.track.container,
-                "codec": self.track.codec,
-                "width": self.track.width,
-                "height": self.track.height,
-                "codec_private_sha256": self.track.codec_private_sha256,
-                "time_base": [self.track.time_base.0, self.track.time_base.1],
-            },
-            "aus": {
-                "count": aus.pts.len(),
-                "pts_first": aus.pts[0],
-                "pts_delta": pts_delta,
-                "size": aus.size,
-                "non_picture": aus.non_picture,
-                "irap_crc32": aus.irap_crc32.iter().map(|&(k, crc)| json!([k, crc])).collect::<Vec<_>>(),
-            },
+            "source": source_json(&self.source),
+            "track": track_json(&self.track),
+            "aus": aus_json(&self.aus),
             "leading_skipped": self.leading_skipped,
             "analysis": self.analysis,
             "rpu": self.rpu.to_manifest_json()?,
@@ -515,12 +403,7 @@ impl PlaybackManifest {
                 L1Policy::Measured => "measured",
                 L1Policy::RpuBin => "rpu-bin",
             },
-            "shots": {
-                "start": self.shots.iter().map(|shot| shot.start).collect::<Vec<_>>(),
-                "min": self.shots.iter().map(|shot| shot.l1.min_pq).collect::<Vec<_>>(),
-                "avg": self.shots.iter().map(|shot| shot.l1.avg_pq).collect::<Vec<_>>(),
-                "max": self.shots.iter().map(|shot| shot.l1.max_pq).collect::<Vec<_>>(),
-            },
+            "shots": shots_json(&self.shots),
             "coverage": self.coverage.iter().map(|range| json!({
                 "start": range.start,
                 "end": range.end,
@@ -533,6 +416,23 @@ impl PlaybackManifest {
         }
         Ok(manifest)
     }
+}
+
+/// The builder of `rpu`, whose profile and composer must fit the mapping that `analysis` measured
+/// through.
+fn build_rpu(analysis: &Map<String, Value>, rpu: &RpuParams) -> Result<RpuBuilder> {
+    let mapping = str_at(analysis, "luminance_mapping", "analysis")?;
+    let expected = match rpu.profile {
+        Profile::P81 { .. } => PQ_MAPPING,
+        Profile::P84 { composer } => composer_mapping(composer)?,
+    };
+    if mapping != expected {
+        return fail(format!(
+            "analysis.luminance_mapping '{mapping}' does not fit the rpu ('{expected}')"
+        ));
+    }
+    RpuBuilder::new(rpu)
+        .map_err(|error| crate::Error::Manifest(format!("rpu cannot be built: {error}")))
 }
 
 fn composer_mapping(composer: HlgComposer) -> Result<&'static str> {
@@ -574,11 +474,7 @@ fn read_track(value: &Value) -> Result<Track> {
     let path = "track";
     let container = str_at(map, "container", path)?;
     let codec = str_at(map, "codec", path)?;
-    if (container, codec) != ("matroska", "hevc") {
-        return fail(format!(
-            "track is {container}/{codec}; version 1 covers matroska/hevc"
-        ));
-    }
+    check_track_kind(container, codec)?;
     let time_base = array_at(map, "time_base", path)?;
     let [num, den] = time_base.as_slice() else {
         return fail("track.time_base is not [num, den]");
@@ -599,17 +495,29 @@ fn read_track(value: &Value) -> Result<Track> {
 
 fn read_aus(value: &Value) -> Result<Aus> {
     let map = object(value, "aus")?;
+    if u64_at(map, "count", "aus")? == 0 {
+        return fail("aus.count is 0");
+    }
+    read_au_rows(map)
+}
+
+/// The columns of an `aus` object. A `count` of 0 has empty columns and a null `pts_first`.
+fn read_au_rows(map: &Map<String, Value>) -> Result<Aus> {
     let path = "aus";
     let count = u64_at(map, "count", path)?;
     let deltas = array_at(map, "pts_delta", path)?;
-    if count == 0 || deltas.len() as u64 != count - 1 {
+    if deltas.len() as u64 != count.saturating_sub(1) {
         return fail(format!(
             "aus.pts_delta has {} entries for {count} AUs",
             deltas.len()
         ));
     }
     let mut pts = Vec::with_capacity(deltas.len() + 1);
-    pts.push(i64_at(map, "pts_first", path)?);
+    if count > 0 {
+        pts.push(i64_at(map, "pts_first", path)?);
+    } else if !field(map, "pts_first", path)?.is_null() {
+        return fail("aus.pts_first is not null for 0 AUs");
+    }
     for (index, delta) in deltas.iter().enumerate() {
         let delta = delta.as_i64().ok_or_else(|| {
             crate::Error::Manifest(format!("aus.pts_delta[{index}] is not an integer"))
@@ -674,13 +582,7 @@ fn read_coverage(values: &[Value]) -> Result<Vec<Coverage>> {
             Ok(Coverage {
                 start: u64_at(map, "start", &path)?,
                 end: u64_at(map, "end", &path)?,
-                class: match str_at(map, "class", &path)? {
-                    "full" => QualityClass::Full,
-                    "approximate" => QualityClass::Approximate,
-                    other => {
-                        return fail(format!("{path}.class '{other}' is not full or approximate"))
-                    }
-                },
+                class: QualityClass::at(map, "class", &path)?,
             })
         })
         .collect()
