@@ -62,6 +62,8 @@ Only IDs inside an owner-list entry's bold lead count as waiting for the owner.
 2. **E7.6 A run stopped in the final mux is not taken as converted.** Gate: a test red on the parent; a
    finished output without a temp dir is still skipped. Branch `fix/e7.6-partial-mux-output`. Release: patch.
 
+**Reassess:** owner-decision (steering 2026-12-22): new Focus; E1.3 to batch; E20.3 dropped; E13 baselines recaptured.
+
 ### Waiting for the owner
 
 Steps that need a decision, material or a test only the owner can provide. Other steps of the
@@ -107,7 +109,8 @@ improvements with measured evidence; then research. Items 1 to 5 are about what 
 and 7 about how it is judged. The evidence for each priority is in its items and in
 [`docs/ROADMAP_LOG.md`](docs/ROADMAP_LOG.md#priority-table).
 
-**Focus (set 2026-12-19):** WS4.11, WS4.10; which 8.4 trims reach the C9, and failed look requests.
+**Focus (set 2026-12-22):** WS4.12, WS4.20, E19.9, E7.6; HLG grading now that the C9 applies L3 and L8,
+the corpus most steps wait for, and the partial-output defect.
 
 1. **HLG → Profile 8.4 composer and grading** (P8, WS6.9, WS4.12, WS4.20, WS4.13, WS4.21, WS4.14, WS4.22, WS4.23). `--hlg-composer bt2100` is the default (owner);
    `preset` is the fallback.
@@ -290,7 +293,7 @@ and 7 about how it is judged. The evidence for each priority is in its items and
 
 ### P14: per-shot dynamic contrast (opt-in)
 
-- **Status:** Open. A prototype on the local branch `exp/dynamic-contrast` (Oracle host,
+- **Status:** Open. A prototype on the local branch `exp/dynamic-contrast` (Oracle host, bundle on Drive `git/`,
   `tools/dyncon_proto/`, 353da3c..31802c9) writes one tone curve per shot into the 8.1 reshaping
   over a bit-exact base layer; the owner preferred it on the C9 at strength 0.85 on a very dim
   series ([log](docs/ROADMAP_LOG.md), 2026-11-04, 2026-11-14). Open: P14.1 and P14.2.
@@ -461,8 +464,9 @@ The detailed gap table and validation method live in
 - [WS4.5][owner][reassess] Weekly review of the conversion records and advised looks; refit
   `auto` when they agree. Gate: the owner's verdict, in the log.
 - [WS4.6][gpu] Cut the CPU cost of the light level (WS4.2: analysis 23% slower). Gate: CPU
-  fps within 5% of 0f170cc; parity; WS4.3's APL check holds. Parked (owner, 2026-12-11): code and
-  unit tests on branch `fix/ws4-6-light-cpu-cost`, gates not run.
+  fps within 5% of 0f170cc; parity; WS4.3's APL check holds. Parked (owner, 2026-12-11,
+  again 2026-12-22): code and unit tests on branch `fix/ws4-6-light-cpu-cost`, gates not run.
+  WS4.12 goes first and changes the same code, so the branch then needs a rework.
 - [WS4.12][gpu] Sidecar active-area linear luminance for both HLG composers. Gate: CPU/CUDA
   patches agree, stale caches miss, PQ unchanged, `scripts/gpu-parity.sh` passes. Needs: WS4.11.
 - [WS4.20][desk] Opt-in 8.4 L3 residuals against written L1. Gate: ordered effective levels on
@@ -617,8 +621,10 @@ The detailed gap table and validation method live in
 - **Checked 2026-12-04 @688c99a:** CI's lint job already compiles `kernels.cu` without a GPU
   (`scripts/gen-kernels-ptx.sh --check`); E1.3 has only the broken-kernel proof left.
 - [E1.4][desk] The CI job of gate (2). Gate: gate (2). Needs: E1.2 (yes).
-- [E1.3][desk] Spike: an NVRTC compile-only check of `kernels.cu` without a GPU. Gate: the item's
-  gate (3).
+- [E1.3][desk][batch] Prove that CI's NVRTC check of `kernels.cu` goes red on a broken kernel: a new
+  test script under `scripts/ci/tests/`, run by the lint job of `.github/workflows/ci.yml`, gives
+  `scripts/gen-kernels-ptx.sh --check` a broken copy. Gate: the test passes in CI and shows exit 1
+  for the broken copy and 0 for the committed kernel (the item's gate (3)).
 
 ### E2: crop detection
 
@@ -741,19 +747,18 @@ The detailed gap table and validation method live in
   function over 150 lines carries an `#[expect]` marker naming its step.
 - **Gate:** per move (E13.18, E13.19): fmt, clippy (also `--features cuda`), tests;
   the L1 regression gate without `--update`; `scripts/gpu-parity.sh` for analysis paths; for
-  mkvdovi, `scripts/rpu-baseline.sh compare --require-identical-l1` against the baselines captured
-  at main@e6d63ed in `~/mkvdovi-work/rpu-baseline/refactor-e6d63ed/` (HDR10, HDR10+ captured with
-  `-- --hdr10plus-l1 hdr10plus`, HLG, two MEL incl. an open-GOP start; `--mdfix` on MEL and Profile 8; HLG with `--hlg-composer preset`, the
-  path without the RPU rewrite; `mdfix/r5` against `p12-1-f4ce701/` since P12.1), and
+  mkvdovi, the baseline compare below, and
   `MKVDOVI_CORPUS_DIR=~/mkvdovi-work/corpus/dev cargo test -p mkvdovi corpus_cuts_are_classified_like_their_manifests`,
   the only test that reaches the Profile 7 MEL/FEL branch of `check_hdr_format`, which the step 3
   moves cut through. Each command's result goes in the move's PR body: the pre-PR panel computes
   only fmt, clippy and test (plus the CUDA gates) for mkvdovi paths. An automatic rpu-baseline gate
   would need a baseline-path convention and an update mode for PRs that change the RPU on purpose;
   it is not planned. The mkvdovi gate (E13.12-E13.17, E13.22, E17.1): fmt, clippy, tests, and
-  `scripts/rpu-baseline.sh compare --require-identical-l1` against the `default/`, `mdfix/`,
-  `preset/` and `hdr10plus/` sets (candidates with `-- --look off`) of `~/mkvdovi-work/rpu-baseline/p12-1-f4ce701/` (since
-  P12.1; they equal `0.8.0/` except `mdfix/r5`, which P12.1 changed on purpose).
+  `scripts/rpu-baseline.sh compare --require-identical-l1`, both sides with `-- --look off`.
+- **Decided 2026-12-22 (owner):** the old baseline sets were lost with the Windows PC. A PR captures
+  its own from its parent commit on `corpus/dev` cuts (E19.9), on Modal or the Oracle host: HDR10,
+  HDR10+ (`--hdr10plus-l1 hdr10plus`), HLG (also `--hlg-composer preset`), two MEL cuts with one
+  open-GOP start, and `--mdfix` on MEL and Profile 8.
 - [E13.6][gpu][corpus] Split `run_native_analysis_pipeline` (455 lines, `pipeline/analyze.rs`) by
   phase. Gate: fmt, clippy (also `--features cuda`), tests; the L1 regression gate without
   `--update`; `scripts/gpu-parity.sh` PASS; optimizer-enabled CPU and CUDA `.bin` and sidecar
@@ -864,6 +869,8 @@ The detailed gap table and validation method live in
   analyzer; no shared endpoint.
   Pulled forward 2026-12-19 (owner): the Oracle ARM host replaces the RTX 4070 box, so GPU checks
   and conversions run on Modal.
+- **Decided 2026-12-22 (owner):** Modal is the place for development compute, CPU and GPU: heavy
+  measuring and test runs go there.
 - [E19.8][desk] Put `corpus/dev`, `corpus/qual` and `rpu-baseline` on Google Drive
   (`mkvdovi-corpus/`) and link them on the Oracle host. Gate: probe `corpus` passes, and one
   development cut reproduces its accepted baseline. Owner part done 2026-12-21: the 62 raw cuts
@@ -881,7 +888,7 @@ The detailed gap table and validation method live in
 ### E20: delivery throughput
 
 - **Status:** Partial: mkvdovi injects the RPU in process (E20.1, [log](docs/ROADMAP_LOG.md)
-  2026-11-27); two small steps from the 2026-11-28 review are open (owner, 2026-11-28).
+  2026-11-27); E20.2 is open; E20.3 was dropped (owner, 2026-12-22).
 - [E20.2][desk] `--verify` reads the RPU file that the RPU count step (`pipeline/rpu_count.rs`)
   extracted from the same output, which the count then keeps for it, instead of extracting it a
   second time. The count's direct Matroska read (`--dovi-input mkv`) is another reading than
@@ -890,12 +897,6 @@ The detailed gap table and validation method live in
   the count runs no extraction of its own and still fails on an RPU that differs from the
   expectation; the reused file byte-identical to the one `--verify`'s own pipe writes, on the
   test clips and the episode; the episode's per-step wall time before and after.
-- [E20.3][desk] `docs/PERFORMANCE.md` says that on WSL2 the delivery steps follow the latency of
-  the Windows drive under `ext4.vhdx`: about 3 ms more per disk request while Windows' drive
-  optimizer runs in a maintenance window (measured 2026-11-28; mkvmerge reads in 128 KB requests,
-  so the mux slows most), and how to check it. Gate: the note gives the measurement and commands
-  that run as written on the WSL host; the November 2026 episode result names the state it was
-  timed in.
 
 ## Explicit non-goals
 
