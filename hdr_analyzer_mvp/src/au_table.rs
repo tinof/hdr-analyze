@@ -276,7 +276,13 @@ impl AuRecorder {
         }
     }
 
-    /// The pts of the frames the decoder output, in output order.
+    /// Why the table cannot be written, as soon as a packet shows it.
+    pub fn refusal(&self) -> Option<&str> {
+        self.refusal.as_deref()
+    }
+
+    /// The pts of the frames the decoder output, in output order. `--light` gives the order a
+    /// decoder follows instead, proven from the picture order counts (`light::order`).
     pub fn set_output_pts(&mut self, output_pts: Vec<Option<i64>>) {
         self.output_pts = output_pts;
     }
@@ -367,7 +373,7 @@ fn check_presentation_order(
     Ok(())
 }
 
-fn hex_sha256(bytes: &[u8]) -> String {
+pub fn hex_sha256(bytes: &[u8]) -> String {
     hex(&Sha256::digest(bytes))
 }
 
