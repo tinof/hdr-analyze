@@ -8,7 +8,8 @@ use std::process::Command;
 
 use super::format::{
     classify_hdr_hints, ffprobe_hdr_format, ffprobe_indicates_hlg, first_video_transfer,
-    hints_indicate_hlg, hlg_colour_contract, pq_range_contract, ColourField,
+    hdr_format_from_probes, hints_indicate_hlg, hlg_colour_contract, pq_range_contract,
+    ColourField,
 };
 use super::probe::{parse_mediainfo_duration_seconds, video_track_frame_count};
 use super::rpu_config::nits_to_pq_code;
@@ -2262,6 +2263,18 @@ fn hdr_format_of(input: &Path) -> HdrFormat {
     check_hdr_format(input.to_str().unwrap())
 }
 
+/// `hdr_format_of` for a MediaInfo that names `mediainfo` as the format and no Dolby Vision.
+fn hdr_format_when_mediainfo_says(input: &Path, mediainfo: &str) -> HdrFormat {
+    let _guard = HDR_FORMAT_PROBE
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    hdr_format_from_probes(
+        input.to_str().unwrap(),
+        mediainfo,
+        &mediainfo.to_lowercase(),
+    )
+}
+
 /// Reason to skip a test on a generated clip, or `None` when ffmpeg with libx265 and every
 /// `(tool, version argument)` in `tools` run.
 fn missing_clip_tools(tools: &[(&str, &str)]) -> Option<String> {
@@ -2807,13 +2820,20 @@ fn profile81_raw_stream_is_dolby_vision_p8_from_the_rpu_alone() {
     }
     let dir = tempfile::tempdir().unwrap();
     let (injected, _) = profile81_clip(dir.path());
-    // MediaInfo sees plain HDR10 in a raw stream, so only the RPU sniff can say P8.
-    let mediainfo = mediainfo_dolby_vision_text(&injected);
-    assert!(
-        !mediainfo.contains("dvhe") && !mediainfo.contains("dolby vision"),
-        "MediaInfo now reports Dolby Vision for a raw stream, so this test no longer isolates \
-             the RPU path: {mediainfo}"
+    // Up to 26.01 MediaInfo sees plain HDR10 in a raw stream, so only the RPU sniff can say P8.
+    // 26.12 names Dolby Vision itself, so the older answer is passed in here.
+    let hdr10 = "SMPTE ST 2086 / HDR10";
+    assert_eq!(
+        hdr_format_when_mediainfo_says(&injected, hdr10),
+        HdrFormat::DolbyVisionP8
     );
+    // The same answer for the stream without its RPU is plain HDR10: the RPU made the difference.
+    let without_rpu = dir.path().join("clip.hevc");
+    assert_eq!(
+        hdr_format_when_mediainfo_says(&without_rpu, hdr10),
+        HdrFormat::Hdr10Unsupported
+    );
+    // Whatever the installed MediaInfo says, the stream is P8.
     assert_eq!(hdr_format_of(&injected), HdrFormat::DolbyVisionP8);
 }
 

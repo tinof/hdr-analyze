@@ -10,8 +10,6 @@ use crate::rpu_check::{self, RpuFormatKind};
 use crate::rpu_guard;
 
 pub fn check_hdr_format(input_file: &str) -> HdrFormat {
-    let path = Path::new(input_file);
-
     // 1. MediaInfo checks. Some HLG MKVs expose HLG only as
     // transfer_characteristics_Original while HDR_Format remains empty.
     let mut mi_hints = match Command::new("mediainfo")
@@ -43,6 +41,18 @@ pub fn check_hdr_format(input_file: &str) -> HdrFormat {
     };
     let dv_probe = format!("{} / {} / {}", mi_hints, mi_dv_text, mi_codec).to_lowercase();
 
+    hdr_format_from_probes(input_file, &mi_hints, &dv_probe)
+}
+
+/// The rest of [`check_hdr_format`], from what MediaInfo said: `mi_hints` (format and transfer) and
+/// `dv_probe` (those hints with the Dolby Vision fields and the codec, lowercased). MediaInfo
+/// versions differ in what they say about one file (26.12 names Dolby Vision in a raw stream, 26.01
+/// does not), so tests pass both texts themselves.
+pub(super) fn hdr_format_from_probes(
+    input_file: &str,
+    mi_hints: &str,
+    dv_probe: &str,
+) -> HdrFormat {
     if dv_probe.contains("dvhe") || dv_probe.contains("dolby vision") {
         if dv_probe.contains("dvhe.08") || dv_probe.contains("profile 8") {
             let rpu = probe_rpu_kind(input_file, "the configuration record's Profile 8 is kept");
@@ -63,9 +73,9 @@ pub fn check_hdr_format(input_file: &str) -> HdrFormat {
         return dv_format;
     }
 
-    let measurements = find_measurements_file(path).is_some();
+    let measurements = find_measurements_file(Path::new(input_file)).is_some();
 
-    if let Some(format) = classify_hdr_hints(&mi_hints, measurements) {
+    if let Some(format) = classify_hdr_hints(mi_hints, measurements) {
         return format;
     }
 
