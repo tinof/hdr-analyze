@@ -81,6 +81,20 @@ and a brighter HLG title in the development corpus for WS4.13.
   justifies builder, manifest, player and preview changes. No HDR10-trained residual model
   without held-out HLG references. Keep P14 reshaping and P16.6 separate.
 
+### 2026-12-22: E13.18 Split the chroma-siting module of the HLG fitting tool (PR #228)
+
+Step text:
+
+- [E13.18][desk][batch] Split `tools/fit_hlg_composer/src/siting.rs` (803 lines, limit 800) as a
+  pure move. Gate: `tool:fit_hlg_composer`, and a diff that shows only moved blocks.
+
+- **Evidence (PR #228):** `src/siting.rs` is now `src/siting/mod.rs` (586 lines), `spec.rs` (162),
+  `resample.rs` (76) and `tests.rs` (193). A line-exact comparison with the old file found every
+  line in its old order. Only `mod` and `use` lines, module docs and 9 visibility prefixes are
+  new, and the tests lost one indentation level. The same 14 tests before and after.
+  `tool:fit_hlg_composer` and the workspace gate pass.
+- **Resolution:** a pure move; `siting::<item>` paths stay valid.
+
 ### 2026-12-22: E13.19 Split the L1 scoring tool (PR #227)
 
 Step text:
