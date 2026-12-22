@@ -173,3 +173,30 @@ fn frame_luminance_is_the_linear_mean_inside_the_crop() {
         Some(0.0)
     );
 }
+
+/// Rayon nests the parts of a frame on one worker, as deep as chance has it, and a worker has
+/// 2 MiB of stack. With the histograms built on the stack the test build needed more than 1 MiB
+/// (E1.5); an overflow aborts the whole test run.
+#[test]
+fn a_frame_is_measured_on_a_small_stack() {
+    const WIDTH: u32 = 16;
+    const HEIGHT: u32 = 2048;
+    let frame = frame::Video::new(ffmpeg_next::format::Pixel::YUV420P10LE, WIDTH, HEIGHT);
+    let crop = CropRect {
+        x: 0,
+        y: 0,
+        width: WIDTH,
+        height: HEIGHT,
+    };
+    let pool = rayon::ThreadPoolBuilder::new()
+        .num_threads(4)
+        .stack_size(256 << 10)
+        .build()
+        .unwrap();
+    for transfer_function in [TransferFunction::Pq, TransferFunction::Hlg] {
+        let options = light_options(transfer_function);
+        for _ in 0..50 {
+            pool.install(|| analyze_native_frame_cropped(&frame, &crop, &options).unwrap());
+        }
+    }
+}
