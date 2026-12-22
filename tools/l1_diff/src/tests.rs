@@ -1,5 +1,7 @@
 //! Unit tests for the L1 scoring, the frame alignment and the sidecar checks.
 
+use super::alignment::{Alignment, RefL1};
+use super::scoring::{aggregate_shots, parse_shotlist_text, MetricSummary};
 use super::*;
 
 #[test]
