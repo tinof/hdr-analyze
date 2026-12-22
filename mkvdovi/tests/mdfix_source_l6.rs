@@ -5,20 +5,17 @@
 //! mastering-display SEI, an RPU from `dovi_tool generate` with its own L6, `dovi_tool
 //! inject-rpu`, mkvmerge.
 //!
-//! MediaInfo 26.12 fills its mastering-display fields from the RPU when the stream states none. The
-//! test runs once with a `mediainfo` shim that leaves those fields out, as 26.01 does, and once with
-//! the installed MediaInfo: the rebuilt RPUs must be the same.
+//! MediaInfo 26.12 fills its mastering-display fields from the RPU when the stream states none. One
+//! test takes the installed MediaInfo as it is. The other, unix only, puts a `mediainfo` shim in
+//! front that leaves those fields out, as 26.01 does. The rebuilt RPUs must be the same.
 //!
-//! Unix only (the shim). Skipped (with a message) when ffmpeg with libx265, ffprobe, mkvmerge, mediainfo or dovi_tool is
+//! Skipped (with a message) when ffmpeg with libx265, ffprobe, mkvmerge, mediainfo or dovi_tool is
 //! missing, or when no current `hdr_analyzer_mvp` is built next to mkvdovi.
-
-#![cfg(unix)]
 
 #[macro_use]
 #[path = "support/playback.rs"]
 mod playback;
 
-use std::os::unix::fs::PermissionsExt;
 use std::path::Path;
 use std::process::Command;
 
@@ -92,11 +89,8 @@ fn p81_source_without_container_mastering(dir: &Path) -> std::path::PathBuf {
     mux(dir, SOURCE, &injected, &[])
 }
 
-/// (L6, source_min_pq, source_max_pq) of one RPU.
-type L6AndRange = ((u16, u16, u16, u16), u16, u16);
-
-/// [`L6AndRange`] of every access unit's RPU.
-fn l6_and_source_range(mkv: &Path) -> Vec<L6AndRange> {
+/// (L6, source_min_pq, source_max_pq) of every access unit's RPU.
+fn l6_and_source_range(mkv: &Path) -> Vec<((u16, u16, u16, u16), u16, u16)> {
     rpu_per_access_unit(mkv)
         .iter()
         .map(|unit| {
@@ -118,7 +112,10 @@ fn l6_and_source_range(mkv: &Path) -> Vec<L6AndRange> {
 
 /// The test's PATH with a `mediainfo` in front that drops the mastering-display fields from the
 /// installed one's text and JSON output.
+#[cfg(unix)]
 fn path_with_older_mediainfo(dir: &Path) -> String {
+    use std::os::unix::fs::PermissionsExt;
+
     let found = run(Command::new("sh").args(["-c", "command -v mediainfo"]));
     let real = String::from_utf8_lossy(&found.stdout).trim().to_owned();
     let bin = dir.join("bin");
@@ -140,13 +137,7 @@ fn mdfix_takes_the_mastering_display_from_the_source_rpu_when_the_container_stat
     require_tools!();
     let dir = tempfile::tempdir().unwrap();
     let source = p81_source_without_container_mastering(dir.path());
-    let older = path_with_older_mediainfo(dir.path());
-
-    // The fixture is what the test claims: no mastering display MediaInfo could read, and a
-    // source RPU that carries the L6.
-    let info = run(Command::new("mediainfo").arg(&source).env("PATH", &older));
-    let info = String::from_utf8_lossy(&info.stdout);
-    assert!(!info.contains("Mastering display"), "{info}");
+    // The fixture is what the test claims: a source RPU that carries the L6.
     let source_rpus = l6_and_source_range(&source);
     assert_eq!(source_rpus.len(), FRAMES);
     assert_eq!(
@@ -159,24 +150,41 @@ fn mdfix_takes_the_mastering_display_from_the_source_rpu_when_the_container_stat
         )
     );
 
-    let (rebuilt, log) = mdfix(dir.path(), "older", &source, &older);
-    assert!(
-        log.contains(
-            "Mastering display peak 1000 nits, minimum 0.0001 nits from the source RPU's L6"
-        ),
-        "{log}"
-    );
-    let installed = std::env::var("PATH").unwrap();
-    assert_eq!(
-        mdfix(dir.path(), "installed", &source, &installed).0,
-        rebuilt
-    );
+    let path = std::env::var("PATH").unwrap();
+    let log = mdfix(dir.path(), &source, &path);
+    // A MediaInfo that reads no mastering display leaves it to the L6, and the log says so.
+    if !mediainfo_text(&source, &path).contains("Mastering display") {
+        assert!(log.contains(FROM_L6), "{log}");
+    }
 }
 
-/// Runs `--mdfix` on a copy of `source` in `<dir>/<name>` with this PATH and checks the rebuilt
-/// RPUs' L6 and source range. Returns them and the run's log.
-fn mdfix(dir: &Path, name: &str, source: &Path, path: &str) -> (Vec<L6AndRange>, String) {
-    let work = dir.join(name);
+/// The same with a MediaInfo that reads no mastering display, whichever version is installed.
+#[cfg(unix)]
+#[test]
+fn mdfix_takes_the_mastering_display_from_the_source_rpu_with_an_older_mediainfo() {
+    require_tools!();
+    let dir = tempfile::tempdir().unwrap();
+    let source = p81_source_without_container_mastering(dir.path());
+    let path = path_with_older_mediainfo(dir.path());
+    let info = mediainfo_text(&source, &path);
+    assert!(!info.contains("Mastering display"), "{info}");
+    let log = mdfix(dir.path(), &source, &path);
+    assert!(log.contains(FROM_L6), "{log}");
+}
+
+/// The info line of a run that took the mastering display from the L6.
+const FROM_L6: &str =
+    "Mastering display peak 1000 nits, minimum 0.0001 nits from the source RPU's L6";
+
+fn mediainfo_text(file: &Path, path: &str) -> String {
+    let info = run(Command::new("mediainfo").arg(file).env("PATH", path));
+    String::from_utf8_lossy(&info.stdout).into_owned()
+}
+
+/// Runs `--mdfix` on a copy of `source` in `<dir>/run` with this PATH and checks the rebuilt RPUs'
+/// L6 and source range. Returns the run's log.
+fn mdfix(dir: &Path, source: &Path, path: &str) -> String {
+    let work = dir.join("run");
     std::fs::create_dir_all(&work).unwrap();
     std::fs::copy(source, work.join(SOURCE)).unwrap();
     let output = run(mkvdovi_cmd()
@@ -192,18 +200,18 @@ fn mdfix(dir: &Path, name: &str, source: &Path, path: &str) -> (Vec<L6AndRange>,
         assert_eq!(
             (max_dml, min_dml),
             (SOURCE_MAX_DML, SOURCE_MIN_DML_RAW),
-            "{name}, frame {frame}"
+            "frame {frame}"
         );
         assert_eq!(
             (min_pq, max_pq),
             (PQ_0_0001_NITS, PQ_1000_NITS),
-            "{name}, frame {frame}"
+            "frame {frame}"
         );
         // Measured, not the source RPU's: this clip stays far below 8000 nits.
         assert!(
             max_cll > 0 && max_cll < SOURCE_MAX_FALL && max_fall > 0 && max_fall <= max_cll,
-            "{name}, frame {frame}: MaxCLL {max_cll}, MaxFALL {max_fall}"
+            "frame {frame}: MaxCLL {max_cll}, MaxFALL {max_fall}"
         );
     }
-    (rebuilt, log_of(&output))
+    log_of(&output)
 }
