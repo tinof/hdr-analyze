@@ -334,14 +334,14 @@ fn a_mismatch_rejects_while_the_manifest_is_incomplete() {
 /// where every picture is known, and `Pending` after it.
 #[test]
 fn an_unknown_pts_is_pending_only_above_the_finished_part() {
+    // Below it only a packet without a picture can be missing, which gets the fallback.
     let last_covered = pts(11);
     assert_eq!(rank(11), Some(14));
     let next = |mut matcher: AuMatcher, pts: i64| matcher.next(pts, &[0], false);
     for unknown in [i64::MIN, pts(1) - 1, last_covered - 1] {
-        let verdict = next(incomplete(), unknown);
         assert_eq!(
-            reason(&verdict),
-            Some(RejectReason::UnknownPts),
+            next(incomplete(), unknown),
+            AuVerdict::Fallback,
             "{unknown}"
         );
     }
@@ -377,11 +377,11 @@ fn a_complete_live_manifest_ends_as_the_finished_one() {
     }
 }
 
-/// The limit that `docs/LIVE_MANIFEST.md` states. An AU without a picture may lie below the covered
-/// pts and still come in a later chunk. A continuous read handles it. After a skip the matcher
-/// cannot tell it from a picture that the table must have, and rejects.
+/// An AU without a picture may lie below the covered pts and still come in a later chunk. A
+/// continuous read waits for it. After a skip or a seek it gets the fallback, as version 1 gives it,
+/// and the matcher joins again at the next IRAP.
 #[test]
-fn a_late_packet_without_a_picture_is_known_only_to_a_continuous_read() {
+fn a_late_packet_without_a_picture_never_rejects() {
     let mut title = hlg();
     title.aus.pts[15] = pts(14) + 1;
     let whole = PlaybackManifest::parse(&title.to_json().unwrap().to_string()).unwrap();
@@ -397,9 +397,35 @@ fn a_late_packet_without_a_picture_is_known_only_to_a_continuous_read() {
     assert_eq!(late(&mut matcher), AuVerdict::Fallback);
     assert_eq!(feed(&mut matcher, 16), injected(&whole, 16));
 
+    let mut seeking = skipping.clone();
     skipping.skip_pending();
-    let verdict = late(&mut skipping);
-    assert_eq!(reason(&verdict), Some(RejectReason::UnknownPts));
+    seeking.reset();
+    for mut matcher in [skipping, seeking] {
+        assert_eq!(late(&mut matcher), AuVerdict::Fallback);
+        matcher.append(&chunks[1]).unwrap();
+        let after: Vec<AuVerdict> = (16..33).map(|au| feed(&mut matcher, au)).collect();
+        assert!(after
+            .iter()
+            .any(|it| matches!(it, AuVerdict::Inject { .. })));
+        assert_eq!(matcher.rejection(), None);
+    }
+}
+
+/// The last AU of the table again, before the chunk with the next one: version 1 calls it out of
+/// order, and a skip must not hide it.
+#[test]
+fn an_au_the_table_has_is_out_of_order_at_the_end_of_the_rows() {
+    let title = hlg();
+    let whole = PlaybackManifest::parse(&title.to_json().unwrap().to_string()).unwrap();
+    let chunks = chunks(&whole, &[(3, 15)]);
+    let mut matcher = AuMatcher::from_live(live(&whole, &chunks, 1));
+    let mut finished = AuMatcher::new(&whole).unwrap();
+    for au in 0..15 {
+        assert_eq!(feed(&mut matcher, au), feed(&mut finished, au));
+    }
+    let verdict = feed(&mut matcher, 14);
+    assert_eq!(reason(&verdict), Some(RejectReason::Order));
+    assert_eq!(reason(&feed(&mut finished, 14)), Some(RejectReason::Order));
 }
 
 #[test]

@@ -56,6 +56,16 @@ impl RejectReason {
     }
 }
 
+/// What the table says about an AU's pts.
+enum Found {
+    /// The AU's decode index.
+    Row(usize),
+    /// Nothing yet: a later chunk can name it.
+    Later,
+    /// No picture of this title has it; a packet without a picture may.
+    NoPicture,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Rejection {
     pub reason: RejectReason,
@@ -208,8 +218,10 @@ impl AuMatcher {
                 detail: format!("AU at pts {pts} is laced"),
             });
         }
-        let Some(index) = self.locate(pts)? else {
-            return Ok((AuVerdict::Pending, None));
+        let index = match self.locate(pts)? {
+            Found::Row(index) => index,
+            Found::Later => return Ok((AuVerdict::Pending, None)),
+            Found::NoPicture => return Ok((AuVerdict::Fallback, None)),
         };
         // Every AU's size is checked, also the ones before the IRAP a seek waits for.
         self.check_bytes(index, data)?;
@@ -222,24 +234,35 @@ impl AuMatcher {
         })
     }
 
-    /// The table's decode index for this AU; `None` when a later chunk can still name it.
-    fn locate(&self, pts: i64) -> Result<Option<usize>, Rejection> {
+    /// Where the table has this AU.
+    fn locate(&self, pts: i64) -> Result<Found, Rejection> {
         let table = self.table();
         let State::Continuous { next } = self.state else {
-            let index = table.find(pts);
-            // Every picture up to the covered pts is in the table: only a later one can be missing.
-            if index.is_none() && (table.is_complete() || table.is_covered(pts)) {
-                return Err(Rejection {
+            return match table.find(pts) {
+                Some(index) => Ok(Found::Row(index)),
+                None if table.is_complete() => Err(Rejection {
                     reason: RejectReason::UnknownPts,
                     decode_index: None,
                     detail: format!("pts {pts} is not in the AU table"),
-                });
-            }
-            return Ok(index);
+                }),
+                // Every picture up to the covered pts is in the table, but a packet without one can
+                // still come in a later chunk. It gets the fallback in any case. In another file
+                // this could be a picture: the first IRAP the table knows tells, as after any seek.
+                None if table.is_covered(pts) => Ok(Found::NoPicture),
+                None => Ok(Found::Later),
+            };
         };
         let Some(&expected) = table.aus().pts.get(next) else {
             if !table.is_complete() {
-                return Ok(None);
+                // No later chunk repeats a pts, so a known one is out of order already.
+                return match table.find(pts) {
+                    None => Ok(Found::Later),
+                    Some(index) => Err(Rejection {
+                        reason: RejectReason::Order,
+                        decode_index: Some(next as u64),
+                        detail: format!("pts {pts} is AU {index}, and AU {next} comes next"),
+                    }),
+                };
             }
             return Err(Rejection {
                 reason: RejectReason::PastEnd,
@@ -257,7 +280,7 @@ impl AuMatcher {
                 detail: format!("pts {pts}, the table's next AU has pts {expected}"),
             });
         }
-        Ok(Some(next))
+        Ok(Found::Row(next))
     }
 
     /// Size, and the CRC-32 of an IRAP picture.

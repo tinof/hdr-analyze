@@ -169,15 +169,20 @@ of the finished manifest. A playback manifest and a complete live manifest never
 | State of the matcher | AU | Verdict |
 |---|---|---|
 | any | laced | rejected |
-| continuous read | the next row is not there | `Pending`; past the end when complete |
+| continuous read | the next row is not there | `Pending`; rejected as order when the table has this pts; past the end when complete |
 | continuous read | the next row has another pts | rejected: order or unknown pts |
-| waiting for an IRAP | unknown pts, at or below picture `covered_to - 1`, or complete | rejected: unknown pts |
+| waiting for an IRAP | unknown pts, complete | rejected: unknown pts |
+| waiting for an IRAP | unknown pts, at or below picture `covered_to - 1` | `Fallback` |
 | waiting for an IRAP | unknown pts otherwise | `Pending` |
 | any | known row with another size or IRAP CRC | rejected, also above `covered_to` |
 | waiting for an IRAP | known, not an IRAP | `Fallback` |
 | continuous read | known packet without a picture | `Fallback` |
 | any | known picture at or above `covered_to` | `Pending` |
 | any | known picture below `covered_to` | the L1 of its shot, as v1 |
+
+An unknown pts in the finished part can only be a packet without a picture that a later chunk names,
+so it gets the fallback. In another file it could be a picture. The first IRAP that the table knows
+then shows it, and nothing is injected before that.
 
 The size and the CRC are checked before the last four rows apply. A rejection stays for the rest of
 the playback, also after `append`.
@@ -195,8 +200,4 @@ A player has two ways to handle `Pending`:
   pictures or shots, so a rerun on the same file gives identical chunks. A receiver can then accept
   a repeat and refuse a different chunk with the same index.
 - A shot is final only after it ends. A long shot therefore holds back everything after its start.
-- After `skip_pending()` or a seek, one valid AU can be rejected. It is a packet without a picture
-  whose pts lies below pictures that decode before it, when no chunk has named it yet. The matcher
-  cannot tell it from a picture that the table must have. A continuous read handles it. The 21
-  playback manifests of real titles checked on 2026-12-22 have no packet without a picture.
 - `l1_policy` `rpu-bin` has no live form: an import reads a finished `RPU.bin`.
