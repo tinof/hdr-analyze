@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
-"""Advise a look file for one HDR10 title from contact sheets of its shots (ROADMAP WS4.4,
-WS4.15).
+"""Advise a look file for one HDR10 or CM v2.9 Dolby Vision title from contact sheets of its shots
+(ROADMAP WS4.4, WS4.15, WS4.25).
 
 Reads the source and the L1 sidecar (version 9) that hdr_analyzer_mvp wrote for it, renders the
 middle frame of each shot into labelled contact sheets grouped by dark weight, plus a copy of each
@@ -24,8 +24,8 @@ names: --sheets-dir, or a new <out stem>.failed-* beside --out.
 
 The sidecar defaults to <input stem>_measurements.bin.l1.json beside the input, where mkvdovi
 leaves it. --timeout and --max-budget-usd hold for each call. The note
-<out stem>.advice.json holds the model, the effort, the sheet count, the reasons, the cost and
-usage of every call, the failed calls and the look's name in the conversion record (file:<12 hex
+<out stem>.advice.json holds the model, the effort, the sheet count, studio_grade, the reasons, the
+cost and usage of every call, the failed calls and the look's name in the conversion record (file:<12 hex
 digits of the file's SHA-256>). Neither file, the prompt nor the sheets hold a file name, title or
 path.
 
@@ -176,9 +176,10 @@ def strict_json(data):
 
 def parse_args(argv):
     parser = argparse.ArgumentParser(
-        description="Advise a version 1 look file for one HDR10 title (ROADMAP WS4.4, WS4.15)."
+        description="Advise a version 1 look file for one HDR10 or CM v2.9 Dolby Vision title "
+        "(ROADMAP WS4.4, WS4.15)."
     )
-    parser.add_argument("input", type=Path, help="the HDR10 source (MKV)")
+    parser.add_argument("input", type=Path, help="the HDR10 or Dolby Vision source (MKV)")
     parser.add_argument("--out", type=Path, help="the look file to write")
     parser.add_argument("--sidecar", type=Path, help="the L1 sidecar (version 9) of the input")
     parser.add_argument("--sheets-dir", type=Path, help="keep the sheets in this empty folder")
