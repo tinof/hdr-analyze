@@ -1,6 +1,6 @@
 ---
 name: pre-pr-review
-description: Review a roadmap change before it ships. Scopes the diff once, runs the pre-pr-panel workflow (three Opus lenses at high effort, a spec lens on the step text, a Fable 5.2 whole-diff reviewer at high on a hard high-risk diff; each finding verified by an Opus skeptic), with `--gemini` a Gemini 4 Neon pass through Antigravity, optionally a Codex focused pass, fixes confirmed findings, runs the gates the touched paths require, then has the docs-keeper agent (Opus at low) update the docs. /ship:land step 3b runs its Claude panel and docs keeper as a builder self-check; the user can also type /pre-pr-review alone.
+description: Review a roadmap change before it ships. Scopes the diff once, runs the pre-pr-panel workflow (three Opus lenses at high effort, a spec lens on the step text; each finding verified by an Opus skeptic), with `--gemini` a Gemini 4 Neon pass through Antigravity, optionally a Codex focused pass, fixes confirmed findings, runs the gates the touched paths require, then has the docs-keeper agent (Opus at low) update the docs. /ship:land step 3b runs its Claude panel and docs keeper as a builder self-check; the user can also type /pre-pr-review alone.
 argument-hint: "[--base <branch>] [--gemini] [item ID]"
 disable-model-invocation: true
 ---
@@ -134,18 +134,6 @@ bypass or auto mode each call, its resume and each `gatesOnly` recompute ask for
  "specFile": "<scratchpad>/prepr-spec.md"}
 ```
 
-**`hard`** decides, with the paths, whether the Fable 5.2 whole-diff reviewer runs: it runs on a
-high-risk diff that is also hard. The workflow sees two hard criteria in the paths by itself
-(CPU/CUDA numeric code; two or more sides of a cross-binary contract). Add `"hard": true` to the args for the
-rest of the rubric in `.claude/workflow.md` "## Notes", and say in the report which reason held:
-- the changed logic lines, added plus deleted, are 300 or more:
-  `git diff --numstat origin/<base>...HEAD -- '*.rs' '*.cu' 'Cargo.toml' '*/Cargo.toml' '*.sh' '*.js' '*.py' ':(exclude)*/tests/**' ':(exclude)*/tests.rs' ':(exclude)*_tests.rs'`
-  (the contract's `logic` globs without its `tests`);
-- or you judge that the diff holds a design decision with a real trade-off, or fixes a defect whose
-  root cause was unknown when the step started.
-A line for this step in `<git common dir>/roadmap-builders.jsonl` (a builder agent built it) is one
-more reason. Its absence means nothing: the log is local to one host. Otherwise leave `hard` out.
-
 Keep these args: step 4 resumes with them.
 
 **Where the result is.** The workflow runs in the background. Its return value arrives in the
@@ -154,8 +142,8 @@ is a transcript, not that JSON, so do not parse it. If the result is missing, em
 unexpected, read the `{"type":"result",…}` lines of `journal.jsonl` in the transcript directory
 the launch result names. Each line is one agent's actual return value.
 
-It returns `complete`, `failedLenses`, `reviewers` (who ran, model, effort; Fable runs on a hard
-high-risk diff and is listed with its reason when it does not, the spec lens only with a `specFile`), `findings` (each verified by an independent
+It returns `complete`, `failedLenses`, `reviewers` (who ran, model, effort; the
+spec lens runs only with a `specFile`), `findings` (each verified by an independent
 Opus skeptic; a skeptic refutes only a failure that cannot happen and otherwise re-ranks it, so
 `priority` is the skeptic's and `finderPriority` the finder's), `refuted` (claims a
 skeptic refuted; they go into the step 8 record), `unverified` and
@@ -191,8 +179,8 @@ run the full panel.
   The proof does not check `mod` lines, so a dropped `mod tests;` would otherwise lose tests
   silently.
 
-The mode replaces only the reviewers: one move-integrity lens instead of the three lenses, the
-spec lens and Fable. The gates and the item's acceptance checks (`rpu-baseline compare
+The mode replaces only the reviewers: one move-integrity lens instead of the three lenses and
+the spec lens. The gates and the item's acceptance checks (`rpu-baseline compare
 --require-identical-l1`, the L1 gate without `--update`) still apply.
 
 ## 4. Verify and fix
@@ -209,10 +197,7 @@ spec lens and Fable. The gates and the item's acceptance checks (`rpu-baseline c
    defect; distinct defects at the same file:line stay separate. Merge the workflow's `refuted`
    list the same way: a refuted claim that describes the same defect as another finding adds its
    lens to that entry's `finders` and is not a row of its own. Only an unmatched refuted claim
-   becomes a `refuted` entry in the step 8 record. A refuted claim whose only finder is
-   `fable` was refuted by an Opus skeptic, which may share the blind spot that
-   reviewer is there to cover: read the code for it yourself and keep or reject it with a
-   reason, like an `unverified` one.
+   becomes a `refuted` entry in the step 8 record.
    **Pure move:** a confirmed move-integrity finding of a change that is not a move voids the mode.
    Rerun the workflow without `kind` (a fresh run, not a resume) before you fix anything.
 3. Check every finding against the code yourself. Classify it as confirmed / rejected (with a
@@ -228,7 +213,7 @@ Run the gates after the last fix, on the final file list. Fixes can touch files 
 scope, and those files can add gates. So first commit the fixes (step 6 gives the message), then
 recompute the list: call the Workflow tool with the same `scriptPath` as step 3 and
 `args: {"base": "origin/<base>", "files": [<git diff --name-only origin/<base>...HEAD>], "gatesOnly": true}`.
-That returns `requiredGates` from the same path rules (with `highRisk`, `hard` and `fable`, which this step does not use) and starts no agents. Use the union of
+That returns `requiredGates` from the same path rules (with `highRisk`, which this step does not use) and starts no agents. Use the union of
 that list and step 3's list. Do the same after every later fix round, and run the gates again. When the last run passes, save the commit it ran on,
 `git rev-parse HEAD`, as `gatedCommit` for step 8. The gate commands:
 
@@ -246,7 +231,7 @@ that list and step 3's list. Do the same after every later fix round, and run th
 | `pre-pr-record` | `.claude/skills/pre-pr-review/tests/clear-record-test.sh` (a throwaway repo; seconds) |
 | `reviewer-yield` | `.claude/skills/pre-pr-review/tests/reviewer-yield-test.sh` (hand-made records; seconds) |
 | `rust-check-hook` | `.claude/hooks/tests/rust-check-hold-test.sh && python3 .codex/hooks/test_rust_feedback.py` (a throwaway repo and worktrees, stub cargo and rustfmt; seconds) |
-| `panel-trigger` | `.claude/workflows/tests/pre-pr-panel-trigger-test.sh` (the panel's `gatesOnly` mode under node; seconds) |
+| `panel-trigger` | `.claude/workflows/tests/pre-pr-panel-trigger-test.sh` (the panel's high-risk rule, gate list and reviewer set, with stub agents under node; seconds) |
 
 The `test` gate is `scripts/ci/test-gate.sh`, the same script the `gate` of `.claude/workflow.md`
 runs. It builds the current analyzer next to the debug mkvdovi the integration tests run, writes the
@@ -318,14 +303,13 @@ Write `<scratchpad>/pre-pr-review.md`: the reviewers that ran (model and effort,
 commit or reason), gate results (standalone mode), blockers, docs changed, and what the docs writer
 reported.
 
-**Reviewer yield.** The Fable 5.2 reviewer is on the panel on an assumption (owner, 2026-11-10):
-on a hard high-risk diff it catches defects the Opus lenses miss. The Sonnet reviewer of the
-2026-11-08 trial left the panel on 2026-11-10 after 5 runs (two findings beyond Opus, both P3); its
-old records keep their row in the table and get no verdict. Gemini gets the same verdict as Fable,
-its runs counted from `geminiPass`; the Codex focused pass gets a run count but no verdict. Run
+**Reviewer yield.** The panel is Opus only. The Sonnet reviewer left it on 2026-11-10 and the Fable
+reviewer on 2026-12-22 (owner decisions); their old records keep a row in the table and get no
+verdict. Gemini gets a verdict, its runs counted from `geminiPass`; the Codex focused pass gets a run
+count but no verdict. Run
 `.claude/skills/pre-pr-review/reviewer-yield.sh` here and put its table, its beyond-Opus list and
 its verdicts in the report. It counts the records written so far; this review's own record follows
-in step 8, and its findings table already shows what Fable found this time. A beyond-Opus finding is a confirmed
+in step 8. A beyond-Opus finding is a confirmed
 one that no Opus lens also reported. Say in one line per new beyond-Opus finding whether it
 mattered (recorded priorities can understate it). At "candidate for removal" (10 runs, no
 beyond-Opus finding at P0-P2), name it in the report and in `/ship:land`'s handoff; the owner decides,
@@ -394,7 +378,7 @@ Then write the echoed path with the Write tool:
   is `{}`: `/ship:land` runs and records the gates.
 - `findings` has one entry per defect after the duplicate merge in step 4.2, with **every**
   reviewer that reported it in `finders` (`correctness`, `contracts`, `tests-and-gates`, `spec`,
-  `move-integrity`, `fable`, `gemini`, `codex-focused`; `sonnet` in records before 2026-11-10). It includes the workflow's `refuted`
+  `move-integrity`, `gemini`, `codex-focused`; `sonnet` in records before 2026-11-10 and `fable` before 2026-12-22). It includes the workflow's `refuted`
   claims (verdict `refuted`) and the ones you rejected, so a finder's false alarms count too.
 - `complete` is false when a Claude reviewer was still missing after the resume in step 4. `reviewers`, `geminiPass`, `geminiReason` and `geminiCost` are informational and do not affect reuse. `geminiCost` comes from the Gemini result: `seconds`, the length of `attempts`, and `usage` (`thinking_tokens`, `output_tokens`, `partial`); omit it when the pass was skipped.
 - `deferredP0P1` and `rejectedP0P1` do not block reuse. The owner sees them in the report.

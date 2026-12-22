@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 # Tests for ../reviewer-yield.sh on hand-made records: counts runs from `reviewers` (gemini and
 # codex-focused from geminiPass and codexFocusedPass), counts a finding as beyond-Opus only when
-# confirmed and no Opus lens shares it, gives verdicts (fable, gemini) at the run threshold and
-# none to a reviewer that left the panel (sonnet), skips records older than --since and unreadable files with a note, and refuses bad
+# confirmed and no Opus lens shares it, gives gemini a verdict at the run threshold and
+# none to a reviewer that left the panel (sonnet, fable), skips records older than --since and unreadable files with a note, and refuses bad
 # arguments.
 #
 # Usage: .claude/skills/pre-pr-review/tests/reviewer-yield-test.sh
@@ -57,18 +57,26 @@ has "lists the beyond-Opus P3 shared with codex" "bbbbbbbb P3 b.rs:2 [fable, cod
 hasnt "a finding shared with an Opus lens is not beyond-Opus" "a.rs:2 [correctness, fable]"
 hasnt "a finding shared with the spec lens is not beyond-Opus" "b.rs:3 [spec, fable]"
 hasnt "an old record does not count" "c.rs:1"
-has "fable observing below the threshold" "fable: observing (2 of 10 runs)"
-hasnt "a reviewer that left the panel gets no verdict" "sonnet:"
+hasnt "fable left the panel and gets no verdict" "fable:"
+hasnt "sonnet left the panel and gets no verdict" "sonnet:"
 has "gemini observing below the threshold" "gemini: observing (2 of 10 runs)"
 hasnt "codex-focused gets no verdict" "codex-focused:"
 
 # 2. verdicts at the threshold
 out=$("$script" --dir "$rec" --since 2026-06-01 --min-runs 2 2>&1)
-has "fable keeps with a P2 beyond-Opus finding" "fable: keep (2 beyond-Opus finding(s) in 2 runs)"
 has "gemini with no beyond-Opus finding is a removal candidate" "gemini: candidate for removal (no beyond-Opus finding at P0-P2 in 2 runs)"
-rm "$rec/aaaaaaaa1.json"
-out=$("$script" --dir "$rec" --since 2026-06-01 --min-runs 1 2>&1)
-has "P3-only beyond-Opus makes a removal candidate" "fable: candidate for removal (no beyond-Opus finding at P0-P2 in 1 runs)"
+# gemini alone, deferred P3: not enough to keep it.
+cat > "$rec/eeeeeeee5.json" <<EOF
+{"head":"eeeeeeee5555","reviewers":$reviewers,"geminiPass":"done","findings":[{"where":"e.rs:1","priority":"P3","verdict":"deferred","finders":["gemini"]}]}
+EOF
+out=$("$script" --dir "$rec" --since 2026-06-01 --min-runs 3 2>&1)
+has "P3-only beyond-Opus makes a removal candidate" "gemini: candidate for removal (no beyond-Opus finding at P0-P2 in 3 runs)"
+# gemini alone, fixed P2: keep.
+cat > "$rec/ffffffff6.json" <<EOF
+{"head":"ffffffff6666","reviewers":$reviewers,"geminiPass":"done","findings":[{"where":"f.rs:1","priority":"P2","verdict":"fixed","finders":["gemini"]}]}
+EOF
+out=$("$script" --dir "$rec" --since 2026-06-01 --min-runs 4 2>&1)
+has "gemini keeps with a P2 beyond-Opus finding" "gemini: keep (2 beyond-Opus finding(s) in 4 runs)"
 
 # 3. no records, bad arguments
 out=$("$script" --dir "$work/none" 2>&1); rc=$?

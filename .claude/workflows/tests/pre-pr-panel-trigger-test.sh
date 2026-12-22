@@ -1,9 +1,8 @@
 #!/usr/bin/env bash
-# Tests for the reviewer decision and gate list of ../pre-pr-panel.js, through its gatesOnly mode
-# (no agents start). The script runs under node with stub workflow globals. Expected values come
-# from the rule in .claude/workflow.md "## Notes" and the pre-pr-review skill: Fable reviews a diff
-# that is high-risk (a `## Tier 2 paths` file) and hard (CPU/CUDA numeric code, two or more sides
-# of a cross-binary contract, or `hard: true` from the skill).
+# Tests for the high-risk rule and gate list of ../pre-pr-panel.js, through its gatesOnly mode (no
+# agents start), and for the reviewers of a full run with stub agents. The script runs under node
+# with stub workflow globals. Expected values come from .claude/workflow.md: a diff is high-risk
+# when it touches a `## Tier 2 paths` file that needs CUDA parity, the L1 gate or a contract check.
 #
 # Usage: .claude/workflows/tests/pre-pr-panel-trigger-test.sh   (needs node)
 set -u
@@ -21,40 +20,52 @@ const run = args => {
 let fails = 0
 const check = (name, ok) => { console.log((ok ? 'ok   ' : 'FAIL ') + name); if (!ok) fails++ }
 const cases = [
-  // [name, files, hard, expected fable]
-  ['docs only, hard: true', ['docs/CI.md', 'CLAUDE.md'], true, false],
-  ['review tooling only, hard: true', ['.claude/workflows/pre-pr-panel.js'], true, false],
-  ['analysis code (numeric)', ['hdr_analyzer_mvp/src/analysis/histogram.rs'], false, true],
-  ['composer code (numeric)', ['dovi84_composer/src/bt2100_v1.rs'], false, true],
-  ['analyzer cli + mkvdovi external (two contract sides)', ['hdr_analyzer_mvp/src/cli.rs', 'mkvdovi/src/external.rs'], false, true],
-  ['mkvdovi measure + l1_diff (two contract sides)', ['mkvdovi/src/pipeline/measure.rs', 'tools/l1_diff/src/main.rs'], false, true],
-  ['analyzer cli alone (one contract side)', ['hdr_analyzer_mvp/src/cli.rs'], false, false],
-  ['mkvdovi pipeline alone (high-risk, not hard)', ['mkvdovi/src/pipeline/convert.rs'], false, false],
-  ['mkvdovi pipeline alone, hard: true', ['mkvdovi/src/pipeline/convert.rs'], true, true],
-  ['RPU builder alone, hard: true', ['dovi_rpu_builder/src/lib.rs'], true, true],
-  ['hard as a string is not hard', ['mkvdovi/src/pipeline/convert.rs'], 'true', false],
-  ['PQ histogram dump writer + display_sim reader (two contract sides)', ['hdr_analyzer_mvp/src/pq_hist_dump.rs', 'tools/display_sim/src/hist.rs'], false, true],
-  ['display_sim alone (high-risk, one contract side)', ['tools/display_sim/src/sim.rs'], false, false],
-  ['display_sim alone, hard: true', ['tools/display_sim/src/sim.rs'], true, true],
-  ['libplacebo build script, hard: true (high-risk)', ['scripts/build-libplacebo.sh'], true, true],
-  ['another script, hard: true (not high-risk)', ['scripts/rpu-baseline.sh'], true, false],
-  ['mkvdovi injector, hard: true (high-risk)', ['mkvdovi/src/inject/interleave.rs'], true, true],
-  ['mkvdovi injector as one file, hard: true (high-risk)', ['mkvdovi/src/inject.rs'], true, true],
-  ['nested look module, hard: true', ['mkvdovi/src/look/trims/level8.rs'], true, true],
-  ['similar directory outside look', ['mkvdovi/src/lookalike/mod.rs'], true, false],
-  ['single file outside look directory', ['mkvdovi/src/look.rs'], true, false],
-  ['another mkvdovi module, hard: true (not high-risk)', ['mkvdovi/src/injector_notes.rs'], true, false],
+  // [name, files, expected highRisk]
+  ['docs only', ['docs/CI.md', 'CLAUDE.md'], false],
+  ['review tooling only', ['.claude/workflows/pre-pr-panel.js'], false],
+  ['analysis code', ['hdr_analyzer_mvp/src/analysis/histogram.rs'], true],
+  ['composer code', ['dovi84_composer/src/bt2100_v1.rs'], true],
+  ['analyzer cli', ['hdr_analyzer_mvp/src/cli.rs'], true],
+  ['mkvdovi external', ['mkvdovi/src/external.rs'], true],
+  ['mkvdovi pipeline', ['mkvdovi/src/pipeline/convert.rs'], true],
+  ['l1_diff', ['tools/l1_diff/src/main.rs'], true],
+  ['RPU builder', ['dovi_rpu_builder/src/lib.rs'], true],
+  ['PQ histogram dump writer', ['hdr_analyzer_mvp/src/pq_hist_dump.rs'], true],
+  ['display_sim', ['tools/display_sim/src/sim.rs'], true],
+  ['libplacebo build script', ['scripts/build-libplacebo.sh'], true],
+  ['another script', ['scripts/rpu-baseline.sh'], false],
+  ['mkvdovi injector', ['mkvdovi/src/inject/interleave.rs'], true],
+  ['mkvdovi injector as one file', ['mkvdovi/src/inject.rs'], true],
+  ['nested look module', ['mkvdovi/src/look/trims/level8.rs'], true],
+  ['similar directory outside look', ['mkvdovi/src/lookalike/mod.rs'], false],
+  ['single file outside look directory', ['mkvdovi/src/look.rs'], false],
+  ['another mkvdovi module', ['mkvdovi/src/injector_notes.rs'], false],
 ]
 ;(async () => {
-  for (const [name, files, hard, want] of cases) {
-    const args = { base: 'origin/main', files, gatesOnly: true }
-    if (hard !== false) args.hard = hard
-    const r = await run(args)
-    check(`${name}: fable ${want}`, r && r.gatesOnly === true && r.fable === want)
+  for (const [name, files, want] of cases) {
+    const r = await run({ base: 'origin/main', files, gatesOnly: true })
+    check(`${name}: highRisk ${want}`, r && r.gatesOnly === true && r.highRisk === want)
   }
-  const look = await run({ base: 'origin/main', files: ['mkvdovi/src/look/mod.rs'], gatesOnly: true })
-  check('look code is high-risk', look.highRisk === true)
-  check('look alone does not trigger a hard review', look.hard === false && look.fable === false)
+  // A full run with stub agents: which reviewers start, and on which model.
+  const full = async extra => {
+    const started = []
+    const agent = async (prompt, o) => { started.push(o); return { findings: [] } }
+    const pipeline = (items, f) => Promise.all(items.map(f))
+    const parallel = fs => Promise.all(fs.map(f => f()))
+    const args = { base: 'origin/main', files: ['hdr_analyzer_mvp/src/analysis/histogram.rs'], ...extra }
+    const r = await new AsyncFunction('args', 'log', 'agent', 'parallel', 'pipeline', 'phase', src)(
+      args, () => {}, agent, parallel, pipeline, () => {})
+    return { r, started }
+  }
+  const lenses = x => x.started.map(o => o.label).sort().join()
+  const spec = await full({ specFile: '/tmp/spec.md' })
+  check('full run: three lenses and the spec lens', lenses(spec) === 'review:contracts,review:correctness,review:spec,review:tests-and-gates')
+  check('full run: every reviewer is Opus at high', spec.started.every(o => o.model === 'opus' && o.effort === 'high'))
+  check('full run: complete, all four listed as run', spec.r.complete === true && spec.r.reviewers.length === 4 && spec.r.reviewers.every(v => v.ran))
+  const plain = await full({})
+  check('full run without a specFile: the spec lens is listed as not run', lenses(plain) === 'review:contracts,review:correctness,review:tests-and-gates' && plain.r.reviewers.some(v => v.key === 'spec' && v.ran === false))
+  const move = await full({ kind: 'pure-move', moveProof: '/tmp/proof', moveFiles: ['hdr_analyzer_mvp/src/analysis/histogram.rs'] })
+  check('pure move: one move-integrity lens', move.r.kind === 'pure-move' && lenses(move) === 'review:move-integrity')
   const g = await run({ base: 'origin/main', files: ['.claude/hooks/rust-check.sh', '.claude/workflows/pre-pr-panel.js'], gatesOnly: true })
   check('gates: the hook path requires rust-check-hook', g.requiredGates.includes('rust-check-hook'))
   for (const file of ['.codex/hooks.json', '.codex/hooks/rust-feedback.py']) {
