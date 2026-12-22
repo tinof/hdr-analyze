@@ -200,10 +200,10 @@ pieces for HDR10+). Code: `mkvdovi/src/look/` (the formula, the look file, the r
 
 ## The look advisor
 
-`scripts/look-advisor/look-advisor.py` suggests a look file for one HDR10 or CM v2.9 Dolby Vision title. It runs outside
-the binaries and uses the Python standard library only. It needs `ffmpeg` with the `zscale`,
-`tonemap`, `drawtext` and `tile` filters, `ffprobe`, and `claude` on `PATH` (not for
-`--sheets-only`).
+`scripts/look-advisor/look-advisor.py` suggests a look file for one HDR10 or CM v2.9
+Dolby Vision title. It runs outside the binaries and uses the Python standard library only. It
+needs `ffmpeg` with the `zscale`, `tonemap`, `drawtext` and `tile` filters, `ffprobe`,
+and `claude` on `PATH` (not for `--sheets-only`).
 
 ```
 look-advisor.py INPUT.mkv --out LOOK.json [--sidecar FILE] [--sheets-dir DIR]
@@ -220,10 +220,11 @@ look-advisor.py INPUT.mkv --sheets-only --sheets-dir DIR
   nits shown five times brighter. `sheets.tsv` names it in its `lifted_sheet` column.
 - The prompt asks for the title's own look. It shows `auto` as one dark, vivid episode's look,
   not as a starting point.
-- A title with a Dolby Vision configuration record (ffprobe's `DOVI configuration record`), such as
-  a CM v2.9 title the subtitles add-on makes a manifest from, gets another opening. The prompt says
-  the studio's light levels and 100-nit trims stay, the look adds to them, the sheets do not show
-  those trims, and `auto` can be too strong here (WS4.25). The prompt of an HDR10 title is unchanged.
+- A title with a Dolby Vision configuration record (ffprobe's `DOVI configuration record`) gets
+  another opening (WS4.25). The script checks for the record only, not for the CM version.
+  - The prompt says the player keeps the studio's light levels and adds the look's 100-nit values
+    to the studio's 100-nit trims. The 600-nit trims are the look's alone.
+  - It also says the sheets do not show the studio's trims, and that `auto` can be too strong here.
 - It takes one answer from a headless `claude -p` call (default: the `opus` alias at effort
   `high`; the alias meant Opus 5.6 on 2026-12-21). `--timeout` (600 s) and `--max-budget-usd` (USD 2)
   apply to each call. A call may only read the sheets and answers the controls of a version 1 look
@@ -235,10 +236,10 @@ look-advisor.py INPUT.mkv --sheets-only --sheets-dir DIR
 - Ctrl-C ends the running `claude` call too.
 - The script checks the answer against `scripts/look-advisor/bounds.json` and writes its controls
   as the look file. Beside it goes `<out stem>.advice.json`: the model, the effort, the sheet
-  count, `lifted_sheets`, `studio_grade` (whether the title carries a Dolby Vision record), the reasons, `failed_calls` (each with its `result`, `failed` or
-  `refused`, `cost_usd` and `usage`), and the look's name in the record (`file:` and 12 hex digits
-  of the file's SHA-256). Its `cost_usd` is the sum of every call, failed ones included, or null
-  when one is missing. `usage` holds,
+  count, `lifted_sheets`, `studio_grade` (whether the title carries a Dolby Vision record), the
+  reasons, `failed_calls` (each with its `result`, `failed` or `refused`, `cost_usd` and `usage`), and
+  the look's name in the record (`file:` and 12 hex digits of the file's SHA-256). Its `cost_usd`
+  is the sum of every call, failed ones included, or null when one is missing. `usage` holds,
   per model a call billed (Claude Code can bill a small model beside the one asked for), the
   call's `input_tokens`, `output_tokens`,
   `cache_read_input_tokens`, `cache_creation_input_tokens`, `thinking_tokens` and `cost_usd`,
