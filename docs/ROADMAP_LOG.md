@@ -81,6 +81,22 @@ and a brighter HLG title in the development corpus for WS4.13.
   justifies builder, manifest, player and preview changes. No HDR10-trained residual model
   without held-out HLG references. Keep P14 reshaping and P16.6 separate.
 
+### 2026-12-22: E20.3 dropped; steering decisions (no PR closed a step)
+
+- **Decided 2026-12-22 (owner):** E20.3 is dropped. Its gate runs commands on the WSL host, which is
+  gone, and development compute moves to Modal. Step text:
+
+- [E20.3][desk] `docs/PERFORMANCE.md` says that on WSL2 the delivery steps follow the latency of
+  the Windows drive under `ext4.vhdx`: about 3 ms more per disk request while Windows' drive
+  optimizer runs in a maintenance window (measured 2026-11-28; mkvmerge reads in 128 KB requests,
+  so the mux slows most), and how to check it. Gate: the note gives the measurement and commands
+  that run as written on the WSL host; the November 2026 episode result names the state it was
+  timed in.
+
+- **Kept (owner):** the WS4.10 decision of 2026-12-21 on the advisor's retries.
+- **E13 gate:** until this day it compared against `~/mkvdovi-work/rpu-baseline/refactor-e6d63ed/`
+  and `p12-1-f4ce701/`, sets that were lost with the Windows PC. It now captures from the parent commit.
+
 ### 2026-12-21: WS4.15 one answer per look at effort `high` (no step closed)
 
 - **Owner (2026-12-21):** the advisor takes one answer per look instead of the median of three, at
