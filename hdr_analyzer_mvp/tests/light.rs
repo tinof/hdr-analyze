@@ -332,7 +332,9 @@ fn film() -> Vec<(TestShot, Expected)> {
     let bright = TestShot::new((0..41).map(|frame| 520 + frame % 2).collect(), 1000);
     // Frames 289..292 lie between two keyframes.
     let short = TestShot::new(vec![300, 301, 302], 819);
-    let last = TestShot::new((0..30).map(|frame| 560 + frame % 3).collect(), 1000);
+    // It ends three frames after a keyframe: x265 3.x gives a second temporal layer only to
+    // B-frames that no keyframe follows.
+    let last = TestShot::new((0..32).map(|frame| 560 + frame % 3).collect(), 1000);
     vec![
         (warm_up, Expected::Full),
         (between, Expected::Keyframes),
@@ -449,7 +451,7 @@ fn every_shot_matches_a_full_decode_and_the_threads_change_nothing() {
     // Shots, full shots, decoded, pictures, keyframes, middle pictures.
     let effort = counts(&stdout, "Light measurement: 7");
     let pictures = start as u64;
-    assert_eq!(pictures, 322);
+    assert_eq!(pictures, 324);
     let count = |kind| {
         film.iter()
             .filter(|(_, expected)| *expected == kind)
@@ -460,7 +462,7 @@ fn every_shot_matches_a_full_decode_and_the_threads_change_nothing() {
         effort[3..],
         [pictures, 81, count(Expected::KeyframesAndMiddle)]
     );
-    // 196 pictures belong to the full shots. The other 126 are 32 keyframes, the middle picture
+    // 196 pictures belong to the full shots. The other 128 are 32 keyframes, the middle picture
     // and pictures that stay undecoded; what is decoded twice are keyframes, and what the ranges
     // need before their first picture.
     assert!((229..300).contains(&effort[2]), "{effort:?}");
