@@ -2844,10 +2844,12 @@ fn only_a_configuration_record_gives_dolby_vision_a_version() {
         ("Dolby Vision|1.0\n", true),
         ("Dolby Vision / SMPTE ST 2086|1.0 / \n", true),
         ("Dolby Vision / SMPTE ST 2094 App 4|1.0 / 1\n", true),
+        ("Dolby Vision 2|2.0\n", true),
         ("Dolby Vision|1.0\nSMPTE ST 2086|\n", true),
         // RPUs without a record: 26.12, then 26.01, which does not name them.
         ("Dolby Vision|\n", false),
         ("Dolby Vision / SMPTE ST 2094 App 4| / 1\n", false),
+        ("Dolby Vision 2|\n", false),
         ("SMPTE ST 2094 App 4|1\n", false),
         // The record of a second video track says nothing about the first.
         ("SMPTE ST 2086|\nDolby Vision|1.0\n", false),

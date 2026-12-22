@@ -126,7 +126,7 @@ pub(super) fn states_dolby_vision_version(text: &str) -> bool {
                 .split('/')
                 .zip(versions.split('/'))
                 .any(|(format, version)| {
-                    format.trim().eq_ignore_ascii_case("dolby vision") && !version.trim().is_empty()
+                    format.to_lowercase().contains("dolby vision") && !version.trim().is_empty()
                 })
         })
 }
