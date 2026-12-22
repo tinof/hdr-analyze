@@ -19,8 +19,7 @@ mod light;
 mod peak;
 pub(crate) mod reduced_set;
 
-use self::light::light_fixed_point;
-pub(crate) use self::light::mean_luminance_nits;
+pub(crate) use self::light::{light_fixed_point, mean_luminance_nits};
 use self::peak::record_cross_quad_diff;
 pub(crate) use self::peak::{
     effective_tail_count, high_percentile_pq, low_percentile_pq, robust_peak_pq,
@@ -28,7 +27,7 @@ pub(crate) use self::peak::{
 };
 use self::reduced_set::PQ_EOTF_LUT;
 
-const PQ_HIST_BINS: usize = 4096;
+pub(crate) const PQ_HIST_BINS: usize = 4096;
 
 #[derive(Clone, Copy, Debug)]
 pub struct FrameAnalysisOptions<'a> {
@@ -134,7 +133,7 @@ pub(crate) fn mean_nits_from_pq_hist(histogram: &[u64]) -> f64 {
 
 /// Histogram bin of a per-pixel PQ value, in the f32 arithmetic of the CUDA kernel
 /// (`load_sample` in kernels.cu), so both backends put every pixel in the same bin.
-fn pixel_pq_bin(pq: f32) -> usize {
+pub(crate) fn pixel_pq_bin(pq: f32) -> usize {
     ((pq * (PQ_HIST_BINS - 1) as f32 + 0.5) as i32).clamp(0, PQ_HIST_BINS as i32 - 1) as usize
 }
 

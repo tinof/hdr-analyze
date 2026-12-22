@@ -10,6 +10,8 @@ use crate::analysis::histogram::pq_to_nits;
 use crate::cli::{PeakDomain, PeakEstimator};
 use crate::crop::CropRect;
 
+/// Version 10 ([`L1_SIDECAR_LIGHT_VERSION`]) is this version with `analysis.sampling`, written by
+/// `--light` only.
 /// Version 9 adds each PQ frame's mean light level, `frames.luminance_nits`: the mean
 /// linear-light BT.2020 luminance (0.2627 R + 0.6780 G + 0.0593 B, each component through the
 /// ST 2084 EOTF) over the analyzed pixels of the crop, in nits rounded to 0.001; and each scene's
@@ -56,6 +58,15 @@ use crate::crop::CropRect;
 /// provenance and moved `crop` to full-resolution source coordinates (`crop_space: "full"`).
 /// Version 1 stored the crop in analysis space.
 pub const L1_SIDECAR_VERSION: u32 = 9;
+
+/// The sidecar of `--light` (`crate::light`): `analysis.sampling` says that most frames carry the
+/// values of the nearest measured one. A reader that takes the arrays for measurements of every
+/// frame must not accept it, so it has its own version. `light_level` is never written.
+pub const L1_SIDECAR_LIGHT_VERSION: u32 = 10;
+
+/// `analysis.sampling` of `--light`: the scenes are the studio's shots; the keyframes were
+/// measured, and every frame of the shots they do not describe well enough.
+pub const LIGHT_SAMPLING: &str = "studio-keyframes-v1";
 
 /// Coordinate space of `L1Sidecar::crop` since version 2.
 pub const CROP_SPACE_FULL: &str = "full";
@@ -139,6 +150,10 @@ pub struct AnalysisMetadata {
     /// `"dovi84-bt2100-v1-spec420"` BT.2100 fit; HLG through the DV Profile 8.4 decode).
     /// Added in version 3.
     pub luminance_mapping: String,
+    /// Added in version 10, absent below it: which frames were measured ([`LIGHT_SAMPLING`]).
+    /// `downscale` and `sample_rate` are 1 there and do not say it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub sampling: Option<String>,
 }
 
 /// Provenance recorded alongside the L1 statistics.
@@ -406,11 +421,11 @@ fn luminance_series(measurements: &[FrameL1Measurement]) -> Option<Vec<f64>> {
 }
 
 /// Nits rounded to 0.001, the precision the sidecar stores light levels at.
-fn round_millinits(nits: f64) -> f64 {
+pub(crate) fn round_millinits(nits: f64) -> f64 {
     (nits * 1000.0).round() / 1000.0
 }
 
-fn pq_to_12bit(pq: f64) -> u16 {
+pub(crate) fn pq_to_12bit(pq: f64) -> u16 {
     (pq.clamp(0.0, 1.0) * 4095.0).round() as u16
 }
 
@@ -458,6 +473,7 @@ mod tests {
                 gpu: false,
                 no_crop: false,
                 luminance_mapping: crate::analysis::hlg::PQ_MAPPING.into(),
+                sampling: None,
             },
         };
         let path = write_l1_sidecar(
@@ -556,6 +572,7 @@ mod tests {
                     gpu: false,
                     no_crop: true,
                     luminance_mapping: crate::analysis::hlg::PQ_MAPPING.into(),
+                    sampling: None,
                 },
             },
         )
@@ -603,6 +620,7 @@ mod tests {
                     gpu: false,
                     no_crop: true,
                     luminance_mapping: composer.luminance_mapping().into(),
+                    sampling: None,
                 },
             };
             let path = write_l1_sidecar(
@@ -693,6 +711,7 @@ mod tests {
                     gpu: false,
                     no_crop: true,
                     luminance_mapping: crate::analysis::hlg::PQ_MAPPING.into(),
+                    sampling: None,
                 },
             },
         )

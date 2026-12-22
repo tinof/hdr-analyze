@@ -9,6 +9,7 @@ mod cli;
 mod ffmpeg_io;
 mod l1_sidecar;
 mod leading_pictures;
+mod light;
 mod live_log;
 mod media_source;
 mod optimizer;
@@ -63,6 +64,10 @@ fn main() -> Result<()> {
         ));
     }
 
+    if cli.light {
+        light::check_options(&cli)?;
+    }
+
     println!(
         "HDR Analyzer MVP (Native Pipeline) - Starting analysis of: {}",
         input_path
@@ -92,7 +97,11 @@ fn main() -> Result<()> {
         println!("Total frames: {}", frames);
     }
 
-    run(&cli, &video_info, &source, input_context)?;
+    if cli.light {
+        light::run(&cli, &video_info, &source, input_context)?;
+    } else {
+        run(&cli, &video_info, &source, input_context)?;
+    }
 
     println!("Native analysis complete!");
     Ok(())

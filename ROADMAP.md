@@ -62,6 +62,7 @@ Only IDs inside an owner-list entry's bold lead count as waiting for the owner.
 2. **E7.6 A run stopped in the final mux is not taken as converted.** Gate: a test red on the parent; a
    finished output without a temp dir is still skipped. Branch `fix/e7.6-partial-mux-output`. Release: patch.
 
+**Reassess:** needs-changed (WS4.26, PR #233): WS4.28's gate now has a whole film; WS4.27 is unblocked.
 **Reassess:** owner-decision (steering 2026-12-22): new Focus; E1.3 to batch; E20.3 dropped; E13 baselines recaptured.
 
 ### Waiting for the owner
@@ -460,7 +461,7 @@ The detailed gap table and validation method live in
 
 ### WS4: generated L3 and trims (the look)
 
-- **Status:** Open; Focus. WS4.1–WS4.4, WS4.7–WS4.11, WS4.19 and WS4.25 are in, among them the stop on a
+- **Status:** Open; Focus. WS4.1–WS4.4, WS4.7–WS4.11, WS4.19, WS4.25 and WS4.26 are in, among them the stop on a
   failed look step ([log](docs/ROADMAP_LOG.md)); open: CPU cost, review, HLG grading, the colourist.
 - **Gate:** HDR10 default validated on one title and one display (owner). WS4.16 widens it. HLG requires WS4.22 and WS4.23.
 - [WS4.5][owner][reassess] Weekly review of the conversion records and advised looks; refit
@@ -498,13 +499,11 @@ The detailed gap table and validation method live in
   without a GPU, and feeds the player while it is measured.
 - **Decided 2026-12-22 (agent, recommended; owner may override):** no shot's lift more than 20 codes from a full
   decode on the studio's shot list. Not taken: keyframes alone, up to 98 codes off.
-- [WS4.26][gpu] `hdr_analyzer_mvp --light`: the studio's shot list, every keyframe, and a full decode only of shots
-  whose lift is uncertain. Gate: on 12 development cuts no lift, L8 or L2 code more than 20 off; equal files
-  for every thread count; ordinary runs byte-identical.
 - [WS4.27][desk] `mkvdovi manifest` asks for the light measurement and reads sidecar v10. Gate: a light sidecar never
-  passes as a full one, nor the reverse; HDR10 and HLG manifests byte-identical. Needs: WS4.26.
+  passes as a full one, nor the reverse; HDR10 and HLG manifests byte-identical.
 - [WS4.28][desk] Live chunks for these films through the live manifest format (P15.6, P15.8). Gate: joined chunks
-  equal the finished manifest; a rerun gives the same chunks. Needs: WS4.27, P15.8.
+  equal the finished manifest; a rerun gives the same chunks; on one whole film not in the cuts, no shot's lift
+  more than 20 codes from a full decode (WS4.26 set its limits on all 12 cuts). Needs: WS4.27, P15.8.
 
 ### WS5: CM metadata XML export
 

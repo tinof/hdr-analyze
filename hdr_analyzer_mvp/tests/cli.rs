@@ -33,6 +33,8 @@ fn test_help_flag() {
         .stdout(predicate::str::contains("au-table-v1"))
         .stdout(predicate::str::contains("--require-gpu"))
         .stdout(predicate::str::contains("l1-sidecar-luminance"))
+        .stdout(predicate::str::contains("light-measurement-v1"))
+        .stdout(predicate::str::contains("--light"))
         .stdout(predicate::str::contains("--au-table-only"));
 }
 

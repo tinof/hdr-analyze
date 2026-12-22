@@ -36,8 +36,8 @@ below has the rules.
 
 | File | Written by | Contents |
 |---|---|---|
-| `<measurements>.l1.json` | analyzer | the L1 sidecar, version 7 (version 6's layout) |
-| `<measurements>.au.json` | analyzer, with `--au-table` | the AU table (version 1), bound to the sidecar by digest |
+| `<measurements>.l1.json` | analyzer | the L1 sidecar, version 9 (version 10 with `--light`) |
+| `<measurements>.au.json` | analyzer, with `--au-table` or `--light` | the AU table (version 1), bound to the sidecar by digest |
 | `<stem>.dvmanifest.json` | `mkvdovi manifest` | the playback manifest (version 1) |
 | `<stem>.dvmanifest.look.json` | `mkvdovi manifest`, with a look | the look's record ([LOOK.md](LOOK.md)), beside the manifest or in `$MKVDOVI_RECORD_DIR` |
 
@@ -88,7 +88,8 @@ It needs no second read of the file. The fields:
 - `version`: 1.
 - `sidecar_sha256`: SHA-256 of the sidecar bytes as written in the same run. The analyzer deletes
   a stale `.au.json` before analysis starts. It writes the sidecar first, then the AU table, each
-  through a temp name and a rename. mkvdovi uses the pair only when the digest matches.
+  through a temp name and a rename; `--light` puts the sidecar in place last.
+  mkvdovi uses the pair only when the digest matches.
 - `source`:
   - `file_name`, `size_bytes`;
   - `head_sha256` over bytes `[0, min(1 MiB, size))`;
@@ -110,7 +111,8 @@ It needs no second read of the file. The fields:
   - Sizes and CRCs are over the stored frame bytes after Matroska header stripping is undone,
     before any NAL reframing.
 - `leading_skipped`: the sidecar's `leading_skipped_frames`, the RASL pictures of the first IRAP.
-- `scene`: detector, metric, threshold and minimum length as run. The sidecar does not record
+- `scene`: detector, metric, threshold and minimum length as run. A `--light` run detects nothing:
+  its detector is `studio`, its metric `scene-refresh-flag`. The sidecar does not record
   these, and the quality class needs them.
 
 **Presentation index.** The presentation index of a picture is its pts rank among the pictures.
@@ -119,6 +121,10 @@ equal the sorted picture pts, minus the first `leading_skipped` entries. H.265 o
 RADL, so the smallest pts are the skipped RASL pictures. That matches mkvdovi's shot mapping,
 where scene 0 absorbs the leading pictures. If the check fails, the analyzer writes no AU table
 and exits with status 1. The `.bin` and the sidecar are written either way.
+
+A `--light` run does not decode every frame. It derives the decoder's output order from the picture
+order counts instead, refuses streams in which a decoder would drop or reorder pictures, and writes
+nothing when the order does not match the pts (`hdr_analyzer_mvp/src/light/order.rs`).
 
 `--au-table-only` writes the table without measuring. It still decodes every frame for the order
 check, and `sidecar_sha256` is null.

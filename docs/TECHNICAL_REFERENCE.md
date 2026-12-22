@@ -100,6 +100,11 @@ per-pixel luminance operations that text-based analysis cannot express.
   With the address, FFmpeg may use only its Matroska demuxer and open nothing else (`RESTRICTIONS`).
 - **Live log.** `pipeline/live.rs` follows the frame loop and decides what is final. `live_log.rs`
   only writes finished records, so another measurement mode can write the same log.
+- **Light measurement.** `light/` holds `--light`, which runs instead of `pipeline::run`.
+  `pass.rs` reads the packets once, `rpu.rs` and `shots.rs` take the shots from the studio's RPUs,
+  and `estimate.rs` decides which shots are decoded in full. `decode.rs` runs the decode threads.
+  `order.rs` proves the presentation order without decoding every picture. What a run accepts:
+  [CLI_REFERENCE.md](CLI_REFERENCE.md#light-measurement).
 - **Transfer detection.** The first frame is always decoded, and a PQ/HLG tag on it overrides the
   stream tag; otherwise the stream tag is used (`ffmpeg_io::resolve_transfer`). That picks up HLG
   signalled through the alternative-transfer SEI (VUI says BT.2020) or only in the MKV Colour

@@ -55,7 +55,10 @@ pub enum TransferOverride {
 // mkvdovi reads this line (`ANALYZER_FRAME_PEAK_CAPABILITY`, and `au-table-v1` for the AU table of
 // `crate::au_table`): keep the names; a new version of either gets a new token.
 // `l1-sidecar-luminance`: the sidecar v9 light levels of `crate::l1_sidecar` (PQ only).
-#[command(after_help = "Capabilities: l1-sidecar-frame-peak, au-table-v1, l1-sidecar-luminance")]
+// `light-measurement-v1`: `--light` (`crate::light`).
+#[command(
+    after_help = "Capabilities: l1-sidecar-frame-peak, au-table-v1, l1-sidecar-luminance, light-measurement-v1"
+)]
 pub struct Cli {
     /// Path to the input video file (positional)
     #[arg(value_name = "INPUT")]
@@ -264,6 +267,15 @@ pub struct Cli {
         conflicts_with = "au_table_only"
     )]
     pub live_log: Option<PathBuf>,
+
+    /// Measure a Dolby Vision file that a studio graded (CM v2.9 with L1 and L4) on the studio's
+    /// own shot list: decode the keyframes, and every picture only of the shots that the
+    /// keyframes do not describe well enough. Writes the sidecar (version 10) and the AU table
+    /// and no .bin, so the scene, histogram and optimizer options have no effect. CPU and PQ
+    /// only; --analysis-threads sets the decode threads (default: all cores but one). A file it
+    /// cannot measure this way is refused with the reason, and nothing is written.
+    #[arg(long)]
+    pub light: bool,
 }
 
 #[cfg(test)]

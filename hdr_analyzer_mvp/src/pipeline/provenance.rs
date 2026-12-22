@@ -56,6 +56,7 @@ impl RunSettings<'_> {
                     _ => PQ_MAPPING,
                 }
                 .to_owned(),
+                sampling: None,
             },
         }
     }

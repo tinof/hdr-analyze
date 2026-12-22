@@ -12,7 +12,8 @@ All defaults below are taken directly from `--help`; run `<binary> --help` to co
 
 Analyzes an HDR10/HLG video and writes a madVR-compatible `.bin` measurement file plus an
 analyzer-owned `<output>.l1.json` sidecar containing explicit full-precision-derived L1 statistics and
-provenance (sidecar version 9: analyzer version, input identity, sampling settings, full-resolution
+provenance (sidecar version 9, or 10 with [`--light`](#light-measurement):
+analyzer version, input identity, sampling settings, full-resolution
 crop, `analysis.luminance_mapping`, the stream frame count with the leading pictures no decoder
 outputs, `source.stream_frames` / `source.leading_skipped_frames`, the per-frame peak
 `frames.max_pq_12bit`, the applied `peak_source`, and for PQ input each frame's and scene's mean
@@ -42,6 +43,7 @@ hdr_analyzer_mvp "video.mkv"
 | `--au-table-only` | off | Write only the AU table: decode every frame for the presentation-order check, measure nothing, write no `.bin` and no sidecar (`sidecar_sha256` is null) |
 | `--read-url <URL>` | none | Read the bytes from a loopback address (see [below](#reading-a-file-that-is-still-arriving)) |
 | `--live-log <PATH>` | none | Write each shot as soon as it is final, as JSON lines ([format](FORMAT_COMPATIBILITY.md#live-log)). Needs `--au-table` |
+| `--light` | off | Measure a Dolby Vision file that a studio graded from a fraction of its pictures ([Light measurement](#light-measurement)). Writes the sidecar (version 10) and `<output>.au.json`, and no `.bin` |
 
 #### Reading a file that is still arriving
 
@@ -71,6 +73,44 @@ there. The `.bin`, the sidecar and the AU table are the same as without the flag
 except with the conservative profile. A log path that names the input or another file of the run is
 refused too. If the log cannot be created, the run ends before the analysis. After that the log never
 changes or fails the run. If it has to stop early, its last line says why.
+
+#### Light measurement
+
+`--light` reads the studio's shots and per-frame brightness from the CM v2.9 metadata, decodes the
+keyframes, and decodes a shot in full only when it is not known well enough. That is:
+
+- a shot without a keyframe;
+- a shot whose keyframes leave the lift of the look uncertain by more than 20 PQ codes;
+- a shot that the studio's metadata puts far from its keyframes: by more than 40 codes on average,
+  or by more than 150 codes at its brightest or darkest picture;
+- every shot until 20 keyframes of the file are read.
+
+`--light` measures one pixel of every 2x2 block, and which one changes from block to block. It runs
+on the CPU. `--analysis-threads` sets the number of decode threads (default: all cores but one), and
+the files are the same for every thread count.
+
+It needs Matroska with one HEVC video track in 10-bit 4:2:0 PQ (an untagged track is read as PQ).
+Every picture needs a CM v2.9 RPU with L1 and L4, and the timestamps must provably follow the
+picture order. Anything else is refused with exit status 1 and one line with the reason, and no file
+is written. Examples are CM v4.0 metadata, Profile 5, HLG, an L1 that changes inside a shot, spliced
+streams, or an active area that the crop probes do not find. The line also says when a full
+measurement without `--light` still works. A damaged film, with a picture missing that others refer
+to, is refused with FFmpeg 8. FFmpeg 7.1 and older fill such a gap with grey and do not say so;
+`--light` then measures what a full measurement would.
+
+A `.bin` at the output path stops the run before it changes anything, because its readers would take
+the two for one measurement. So does an option that `--light` does not take, or an input that has
+the name of one of the output files. After
+these checks the run removes the sidecar and the AU table of an earlier run at that path. A film
+that is then refused, or a run that fails, leaves neither file.
+
+`--light` cannot be combined with `--hwaccel`, `--require-gpu`, `--downscale` or `--sample-rate`
+above 1, `--no-crop`, `--crop-probes 0`, `--pre-denoise median3`, `--peak-domain luma`,
+`--peak-source`, a `--peak-estimator` other than `max`, `--transfer hlg`, `--au-table-only`,
+`--read-url`, `--live-log`, `--dump-frame-stats` or `--dump-pq-hist`. The scene, histogram and
+optimizer options have no effect. `--help` names the capability `light-measurement-v1`. `mkvdovi`,
+the look advisor and `l1_diff` do not read version 10 yet; what they must check is in
+[FORMAT_COMPATIBILITY.md](FORMAT_COMPATIBILITY.md#l1-measurement-sidecar).
 
 ### Scene detection
 
@@ -183,7 +223,7 @@ warning; `mkvdovi` refuses such HLG input (see [HLG input](#hlg-input)).
 
 | Flag | Default | Description |
 |------|---------|-------------|
-| `--analysis-threads <N>` | logical cores | Override Rayon worker count for histogram analysis |
+| `--analysis-threads <N>` | logical cores | Override Rayon worker count for histogram analysis. With `--light`: the number of decode threads (default: all cores but one) |
 | `--profile-performance` | off | Print per-stage throughput (decode vs. analysis) when finished |
 | `--dump-frame-stats <PATH>` | none | Write sample-rate-aligned CSV with selected/raw/percentile/robust peaks, sigma, correction, effective-tail count, and the scene-detection series (`scene_diff`, `scene_score`, `scene_baseline`, `scene_start`), then the frame's unrounded max-RGB average (`avg_max_rgb_pq`), then the `st2094-10` reduced-set maximum and its §6.1.3 minimum (`reduced_max_pq`, `reduced_min_pq`; 0 with another estimator). `HDR_ANALYZER_DUMP_MAX_RGB=<dir>` also writes every analyzed pixel's max-RGB value (`frame_<n>_x<x>_y<y>_w<w>_h<h>.f32`, little-endian f32 over the crop; on CUDA only with `--downscale 1`) for `scripts/validate_hlg_chroma_siting.sh` |
 | `--dump-pq-hist <PATH>` | none | Write every measured frame's 4096-bin PQ histogram of the peak domain (pixel counts before any smoothing; `pqhist` v1, 64 header bytes plus 16 KiB per frame, about 2.8 GB for a two-hour film) for `tools/display_sim`. Frames that `--sample-rate` skips repeat the previous record. At `--downscale 1` CPU and CUDA write the same bytes; above 1 the backends sample differently. A path that names the input, the `.bin`, the sidecar, the AU table or the `--dump-frame-stats` CSV is refused before anything is written; cannot be combined with `--au-table-only`. Schema: [FORMAT_COMPATIBILITY.md](FORMAT_COMPATIBILITY.md#pq-histogram-dump) |
