@@ -296,7 +296,17 @@ fn a_refused_run_touches_nothing() {
     let log = input.with_extension("refused").join(LOG);
     let (log, own) = (log.to_str().unwrap(), input.to_str().unwrap());
     let sidecar = input.with_extension("refused").join("m.bin.l1.json");
+    let temp = |name: &str| input.with_extension("refused").join(name);
+    let (sidecar_temp, au_temp) = (temp("m.bin.l1.json.tmp"), temp("m.bin.au.json.tmp"));
     for (flags, reason) in [
+        (
+            &["--au-table", "--live-log", sidecar_temp.to_str().unwrap()][..],
+            "is the temp file of the L1 sidecar",
+        ),
+        (
+            &["--au-table", "--live-log", au_temp.to_str().unwrap()],
+            "is the temp file of the AU table",
+        ),
         (&["--live-log", log][..], "--au-table"),
         (
             &["--au-table", "--live-log", log, "--sample-rate", "2"],

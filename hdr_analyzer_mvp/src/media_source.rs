@@ -308,6 +308,12 @@ fn request(url: &LoopbackUrl, position: u64, size: u64) -> io::Result<BufReader<
         }
     }
     if range != expected {
+        // Shown only when it is a range: a server may repeat the path here too.
+        let numbers = range.strip_prefix("bytes ").unwrap_or(&range);
+        let is_range = |byte: u8| byte.is_ascii_digit() || b"-/*".contains(&byte);
+        if !numbers.bytes().all(is_range) {
+            range = "?".to_owned();
+        }
         return Err(invalid(format!(
             "the server answered with the range '{range}', not '{expected}'"
         )));

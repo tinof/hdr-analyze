@@ -414,9 +414,7 @@ pub fn file_sha256(path: &Path) -> Result<String> {
 
 /// Writes through a temp file and a rename, so a reader never sees a partial table.
 pub fn write_au_table(path: &Path, table: &AuTable) -> Result<()> {
-    let mut temp = path.as_os_str().to_owned();
-    temp.push(".tmp");
-    let temp = PathBuf::from(temp);
+    let temp = crate::l1_sidecar::temp_path(path);
     let mut file = File::create(&temp)
         .with_context(|| format!("Failed to create AU table {}", temp.display()))?;
     serde_json::to_writer(&mut file, table)

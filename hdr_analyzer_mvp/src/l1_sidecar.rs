@@ -181,6 +181,13 @@ pub struct FrameL1Metadata {
     pub luminance_nits: Vec<f64>,
 }
 
+/// Where a file is written before it is renamed to `path`.
+pub fn temp_path(path: &Path) -> PathBuf {
+    let mut temp: OsString = path.as_os_str().to_owned();
+    temp.push(".tmp");
+    PathBuf::from(temp)
+}
+
 pub fn sidecar_path(output_path: &Path) -> PathBuf {
     let mut path: OsString = output_path.as_os_str().to_owned();
     path.push(".l1.json");
@@ -225,9 +232,7 @@ pub fn write_l1_sidecar(
     let path = sidecar_path(output_path);
     // Through a temp file and a rename: an interrupted run leaves no partial sidecar, and the
     // AU table's digest always refers to complete bytes.
-    let mut temp: OsString = path.as_os_str().to_owned();
-    temp.push(".tmp");
-    let temp = PathBuf::from(temp);
+    let temp = temp_path(&path);
     let file = File::create(&temp)
         .with_context(|| format!("Failed to create L1 sidecar {}", temp.display()))?;
     serde_json::to_writer_pretty(file, &sidecar)

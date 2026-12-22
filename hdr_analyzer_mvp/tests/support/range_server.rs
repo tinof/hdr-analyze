@@ -31,6 +31,8 @@ struct Shared {
     requests: Mutex<Vec<usize>>,
     released: Mutex<bool>,
     release: Condvar,
+    held: Mutex<bool>,
+    reached: Condvar,
 }
 
 pub struct RangeServer {
@@ -48,6 +50,8 @@ impl RangeServer {
             requests: Mutex::default(),
             released: Mutex::new(false),
             release: Condvar::new(),
+            held: Mutex::new(false),
+            reached: Condvar::new(),
         });
         let accepted = Arc::clone(&shared);
         std::thread::spawn(move || {
@@ -69,6 +73,13 @@ impl RangeServer {
 
     pub fn requests(&self) -> Vec<usize> {
         self.shared.requests.lock().unwrap().clone()
+    }
+
+    /// Returns once a response has sent every byte before `hold_at` and waits there.
+    #[allow(dead_code)] // not every file that includes this one holds a response
+    pub fn wait_until_held(&self) {
+        let held = self.shared.held.lock().unwrap();
+        drop(self.shared.reached.wait_while(held, |held| !*held).unwrap());
     }
 
     pub fn release(&self) {
@@ -130,6 +141,8 @@ impl Shared {
         let mut position = start;
         while position < end {
             if hold_at.is_some_and(|hold| position == hold) {
+                *self.held.lock().unwrap() = true;
+                self.reached.notify_all();
                 let released = self.released.lock().unwrap();
                 drop(
                     self.release

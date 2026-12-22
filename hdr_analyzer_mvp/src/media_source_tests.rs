@@ -1,3 +1,4 @@
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 
 use super::*;
@@ -165,6 +166,13 @@ fn a_read_that_fails_is_kept_and_nothing_more_is_fetched() {
             "the range 'bytes 0-99998/99999', not 'bytes 0-99999/100000'",
         ),
         (
+            head(&format!(
+                "HTTP/1.1 206 Partial Content\nContent-Range: bytes /{TOKEN}/film.mkv\n\n"
+            )),
+            0,
+            "the range '?', not",
+        ),
+        (
             head("HTTP/1.1 206 Partial Content\n\n"),
             0,
             "the range '', not",
@@ -212,14 +220,21 @@ fn a_read_waits_for_bytes_that_have_not_arrived() {
     let mut reader = reader(&server, data.len());
     let mut first = vec![0; 50_000];
     reader.read_exact(&mut first).unwrap();
+    server.wait_until_held();
+    // No byte after the first 50,000 is sent before `released` is set.
+    let released = Arc::new(AtomicBool::new(false));
+    let seen = Arc::clone(&released);
     let (sender, receiver) = std::sync::mpsc::channel();
     let waiting = std::thread::spawn(move || {
-        let mut rest = Vec::new();
-        reader.read_to_end(&mut rest).unwrap();
         sender.send(()).unwrap();
+        let mut rest = vec![0; 1];
+        reader.read_exact(&mut rest).unwrap();
+        assert!(seen.load(Ordering::SeqCst), "the read did not wait");
+        reader.read_to_end(&mut rest).unwrap();
         rest
     });
-    assert!(receiver.recv_timeout(Duration::from_millis(200)).is_err());
+    receiver.recv().unwrap(); // the reader is about to read
+    released.store(true, Ordering::SeqCst);
     server.release();
     let rest = waiting.join().unwrap();
     assert!([first, rest].concat() == data);

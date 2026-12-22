@@ -9,7 +9,7 @@ use crate::au_table::{
 };
 use crate::cli::{Cli, PeakDomain, PeakEstimator};
 use crate::ffmpeg_io::{probe_crop, TransferFunction, VideoInfo};
-use crate::l1_sidecar::{sidecar_path, write_l1_sidecar};
+use crate::l1_sidecar::{sidecar_path, temp_path, write_l1_sidecar};
 use crate::media_source::MediaSource;
 use crate::optimizer::{run_optimizer_pass, OptimizerProfile};
 use crate::pq_hist_dump::{check_dump_path, DumpHeader, PqHistWriter};
@@ -419,11 +419,16 @@ mod p010_tests;
 /// would overwrite it, or the run would overwrite them.
 fn check_extra_paths(cli: &Cli, input: &Path, output: &Path, au_path: &Path) -> Result<()> {
     let sidecar = sidecar_path(output);
+    // Both are written under this name first. An open log there would become the file.
+    let sidecar_temp = temp_path(&sidecar);
+    let au_temp = temp_path(au_path);
     let mut others = vec![
         ("input", input),
         ("measurement file", output),
         ("L1 sidecar", sidecar.as_path()),
+        ("temp file of the L1 sidecar", sidecar_temp.as_path()),
         ("AU table path", au_path),
+        ("temp file of the AU table", au_temp.as_path()),
     ];
     if let Some(stats) = &cli.dump_frame_stats {
         others.push(("--dump-frame-stats CSV", stats.as_path()));
