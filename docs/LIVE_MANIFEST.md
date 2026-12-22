@@ -182,15 +182,17 @@ the flag. With `--read-url` this starts while the film is still being downloaded
   and is listed in `provisional`.
 - mkvdovi reads its own chunks back and runs `matches_playback` before it writes the last one. On a
   difference it warns and writes no last chunk. The finished manifest is written all the same.
-- A problem with the parts never fails the run. A directory or a chunk that cannot be written, or an
-  analyzer that stops its [live log](FORMAT_COMPATIBILITY.md#live-log), ends them with a warning.
+- Once the checks below have passed, a problem with the parts never fails the run. A directory or a
+  chunk that cannot be written, or an analyzer that stops its
+  [live log](FORMAT_COMPATIBILITY.md#live-log), ends them with a warning.
 
-`--live-dir` always measures afresh, because the parts come from the analyzer's live log. The log
+`--live-dir` measures afresh, because the parts come from the analyzer's live log. Only a run whose
+live part could not start may use measurements that are already there, as without the option. The log
 stays in the work directory as `<stem>.live-<n>.jsonl`. These runs are refused before the analysis:
 
-- `<dir>` is not empty, another run has taken it, or another file of the run would go into it. A rerun
-  needs a new directory. The empty `header.json.tmp` marks a directory as taken until the header is
-  written.
+- `<dir>` cannot be read, is not empty, another run has taken it, or another file of the run would go
+  into it. A rerun needs a new directory. The empty `header.json.tmp` marks a directory as taken until
+  the header is written.
 - The film is Dolby Vision, or the shots come from `--rpu`.
 - `--analysis-quality fast`, which skips frames.
 
