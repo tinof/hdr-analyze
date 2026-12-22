@@ -1,6 +1,8 @@
 //! Typed reads of manifest JSON. Every miss is an `Error::Manifest` naming the field's path, so a
 //! refusal says where the file is wrong; nothing here panics.
 
+use std::ops::Range;
+
 use serde_json::{Map, Value};
 
 use crate::error::{Error, Result};
@@ -145,11 +147,15 @@ pub(super) fn check_digest(text: &str, path: &str) -> Result<()> {
     Ok(())
 }
 
-/// Indices that rise strictly and stay below `count`.
-pub(super) fn check_rising(indices: &[u64], count: u64, path: &str) -> Result<()> {
+/// Indices that rise strictly and stay within `range`.
+pub(super) fn check_rising(indices: &[u64], range: Range<u64>, path: &str) -> Result<()> {
+    let Range { start, end } = range;
     for (position, &index) in indices.iter().enumerate() {
-        if index >= count {
-            return fail(format!("{path}[{position}] = {index} is not below {count}"));
+        if index >= end {
+            return fail(format!("{path}[{position}] = {index} is not below {end}"));
+        }
+        if index < start {
+            return fail(format!("{path}[{position}] = {index} is below {start}"));
         }
         if position > 0 && index <= indices[position - 1] {
             return fail(format!("{path} is not strictly rising at [{position}]"));

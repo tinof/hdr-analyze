@@ -14,10 +14,10 @@
 use serde_json::{json, Map, Value};
 
 use super::json::{array_at, fail, field, ints, object, only_keys, str_at, uint_at};
-use super::{L1Policy, PlaybackManifest};
+use super::{L1Policy, ManifestShot, PlaybackManifest};
 use crate::builder::RpuBuilder;
 use crate::error::{Error, Result};
-use crate::params::CmVersion;
+use crate::params::{CmVersion, RpuParams};
 use crate::trims::{L2Trim, L3Offsets, L8Trim, ShotTrims};
 
 /// The columns of an L8 or L2 target, in the order of the trim's fields.
@@ -87,81 +87,14 @@ impl ManifestLook {
                 manifest.shots.len()
             ));
         }
-        if self.name.is_empty() {
-            return fail("look.name is empty");
-        }
-        if manifest.l1_policy == L1Policy::RpuBin {
-            return fail("a look needs l1_policy measured; an imported RPU.bin carries none");
-        }
-        if manifest.rpu.cm_version() == CmVersion::V29 {
-            return fail("a look needs a CM v4.0 rpu, and this one is CM v2.9");
-        }
-        let layout = self.shots.first().map(Layout::of);
-        if layout.as_ref().is_none_or(Layout::is_empty) {
-            return fail("the look has no trims; a manifest without trims has no look");
-        }
-        for (index, (shot, trims)) in manifest.shots.iter().zip(&self.shots).enumerate() {
-            if Some(Layout::of(trims)) != layout {
-                return fail(format!(
-                    "look shot {index} carries other blocks than shot 0; every shot of a look \
-                     carries the same L3, L8 targets and L2 targets"
-                ));
-            }
-            builder.shot_with_trims(shot.l1, trims).map_err(|error| {
-                Error::Manifest(format!("look shot {index} cannot be built: {error}"))
-            })?;
-        }
-        Ok(())
+        check_look(&self.name, manifest.l1_policy, &manifest.rpu)?;
+        let shots = manifest.shots.iter().zip(&self.shots);
+        check_trims(self.shots.first(), 0, shots, Some(builder))
     }
 
-    /// The `look` object. Only for a look that passed [`validate`](Self::validate): every shot has
-    /// the first shot's blocks.
+    /// The `look` object. Only for a look that passed [`validate`](Self::validate).
     pub(super) fn to_json(&self) -> Value {
-        let Some(first) = self.shots.first() else {
-            return json!({ "name": self.name, "shots": { "l3": null, "l8": [], "l2": [] } });
-        };
-        let l3 = first.l3.map(|_| {
-            let column = |offset: fn(&L3Offsets) -> u16| -> Vec<i32> {
-                self.shots
-                    .iter()
-                    .map(|trims| trims.l3.map_or(0, |l3| i32::from(offset(&l3)) - L3_ZERO))
-                    .collect()
-            };
-            json!({
-                "min": column(|l3| l3.min_pq_offset),
-                "avg": column(|l3| l3.avg_pq_offset),
-                "max": column(|l3| l3.max_pq_offset),
-            })
-        });
-        let l8: Vec<Value> = first
-            .l8
-            .iter()
-            .enumerate()
-            .map(|(position, target)| {
-                let rows = self
-                    .shots
-                    .iter()
-                    .map(|trims| l8_fields(&trims.l8[position]));
-                columns(
-                    rows,
-                    "target_display_index",
-                    target.target_display_index.into(),
-                )
-            })
-            .collect();
-        let l2: Vec<Value> = first
-            .l2
-            .iter()
-            .enumerate()
-            .map(|(position, target)| {
-                let rows = self
-                    .shots
-                    .iter()
-                    .map(|trims| l2_fields(&trims.l2[position]));
-                columns(rows, "target_max_pq", target.target_max_pq.into())
-            })
-            .collect();
-        json!({ "name": self.name, "shots": { "l3": l3, "l8": l8, "l2": l2 } })
+        json!({ "name": self.name, "shots": trims_json(&self.shots) })
     }
 
     /// Reads a `look` object for `shot_count` shots. Every column must have one entry per shot.
@@ -169,65 +102,156 @@ impl ManifestLook {
         let map = object(value, "look")?;
         only_keys(map, &["name", "shots"], "look")?;
         let name = str_at(map, "name", "look")?.to_owned();
-        let path = "look.shots";
-        let columns = object(field(map, "shots", "look")?, path)?;
-        only_keys(columns, &["l3", "l8", "l2"], path)?;
-        let mut shots = vec![ShotTrims::default(); shot_count];
-        match field(columns, "l3", path)? {
-            Value::Null => {}
-            value => {
-                let path = "look.shots.l3";
-                let l3 = object(value, path)?;
-                only_keys(l3, &L3_FIELDS, path)?;
-                let [min, avg, max] = L3_FIELDS.map(|key| column::<i16>(l3, key, path, shot_count));
-                let (min, avg, max) = (min?, avg?, max?);
-                for (index, trims) in shots.iter_mut().enumerate() {
-                    let offsets = L3Offsets::from_signed(min[index], avg[index], max[index])
-                        .map_err(|error| {
-                            Error::Manifest(format!("{path}, shot {index}: {error}"))
-                        })?;
-                    trims.l3 = Some(offsets);
-                }
-            }
-        }
-        for (position, entry) in array_at(columns, "l8", path)?.iter().enumerate() {
-            let path = format!("look.shots.l8[{position}]");
-            let map = object(entry, &path)?;
-            let target_display_index = uint_at(map, "target_display_index", &path)?;
-            let (rows, ms_weight) =
-                target_rows::<u16>(map, "target_display_index", &path, shot_count)?;
-            for ((trims, row), ms_weight) in shots.iter_mut().zip(rows).zip(ms_weight) {
-                trims.l8.push(L8Trim {
-                    target_display_index,
-                    trim_slope: row[0],
-                    trim_offset: row[1],
-                    trim_power: row[2],
-                    trim_chroma_weight: row[3],
-                    trim_saturation_gain: row[4],
-                    ms_weight,
-                });
-            }
-        }
-        for (position, entry) in array_at(columns, "l2", path)?.iter().enumerate() {
-            let path = format!("look.shots.l2[{position}]");
-            let map = object(entry, &path)?;
-            let target_max_pq = uint_at(map, "target_max_pq", &path)?;
-            // An L2 `ms_weight` may be -1.
-            let (rows, ms_weight) = target_rows::<i16>(map, "target_max_pq", &path, shot_count)?;
-            for ((trims, row), ms_weight) in shots.iter_mut().zip(rows).zip(ms_weight) {
-                trims.l2.push(L2Trim {
-                    target_max_pq,
-                    trim_slope: row[0],
-                    trim_offset: row[1],
-                    trim_power: row[2],
-                    trim_chroma_weight: row[3],
-                    trim_saturation_gain: row[4],
-                    ms_weight,
-                });
-            }
-        }
+        let shots = read_trims(field(map, "shots", "look")?, "look.shots", shot_count)?;
         Ok(Self { name, shots })
     }
+}
+
+/// The rules of a look's name and of the manifest that carries it.
+pub(super) fn check_look(name: &str, l1_policy: L1Policy, rpu: &RpuParams) -> Result<()> {
+    if name.is_empty() {
+        return fail("look.name is empty");
+    }
+    if l1_policy == L1Policy::RpuBin {
+        return fail("a look needs l1_policy measured; an imported RPU.bin carries none");
+    }
+    if rpu.cm_version() == CmVersion::V29 {
+        return fail("a look needs a CM v4.0 rpu, and this one is CM v2.9");
+    }
+    Ok(())
+}
+
+/// The rules of the trims of consecutive `shots`, the first of which is shot `offset` of its
+/// manifest: each carries the blocks of `first`, the trims of the manifest's shot 0, and builds
+/// with `builder` when there is one.
+pub(super) fn check_trims<'a>(
+    first: Option<&ShotTrims>,
+    offset: usize,
+    shots: impl Iterator<Item = (&'a ManifestShot, &'a ShotTrims)>,
+    builder: Option<&RpuBuilder>,
+) -> Result<()> {
+    let layout = first.map(Layout::of);
+    if layout.as_ref().is_none_or(Layout::is_empty) {
+        return fail("the look has no trims; a manifest without trims has no look");
+    }
+    for (position, (shot, trims)) in shots.enumerate() {
+        let index = offset + position;
+        if Some(Layout::of(trims)) != layout {
+            return fail(format!(
+                "look shot {index} carries other blocks than shot 0; every shot of a look \
+                 carries the same L3, L8 targets and L2 targets"
+            ));
+        }
+        if let Some(builder) = builder {
+            builder.shot_with_trims(shot.l1, trims).map_err(|error| {
+                Error::Manifest(format!("look shot {index} cannot be built: {error}"))
+            })?;
+        }
+    }
+    Ok(())
+}
+
+/// The columns of the trims of consecutive shots, which all have the first one's blocks
+/// ([`check_trims`]).
+pub(super) fn trims_json(shots: &[ShotTrims]) -> Value {
+    let Some(first) = shots.first() else {
+        return json!({ "l3": null, "l8": [], "l2": [] });
+    };
+    let l3 = first.l3.map(|_| {
+        let column = |offset: fn(&L3Offsets) -> u16| -> Vec<i32> {
+            shots
+                .iter()
+                .map(|trims| trims.l3.map_or(0, |l3| i32::from(offset(&l3)) - L3_ZERO))
+                .collect()
+        };
+        json!({
+            "min": column(|l3| l3.min_pq_offset),
+            "avg": column(|l3| l3.avg_pq_offset),
+            "max": column(|l3| l3.max_pq_offset),
+        })
+    });
+    let l8: Vec<Value> = first
+        .l8
+        .iter()
+        .enumerate()
+        .map(|(position, target)| {
+            let rows = shots.iter().map(|trims| l8_fields(&trims.l8[position]));
+            columns(
+                rows,
+                "target_display_index",
+                target.target_display_index.into(),
+            )
+        })
+        .collect();
+    let l2: Vec<Value> = first
+        .l2
+        .iter()
+        .enumerate()
+        .map(|(position, target)| {
+            let rows = shots.iter().map(|trims| l2_fields(&trims.l2[position]));
+            columns(rows, "target_max_pq", target.target_max_pq.into())
+        })
+        .collect();
+    json!({ "l3": l3, "l8": l8, "l2": l2 })
+}
+
+/// Reads the trim columns at `path` for `shot_count` shots. Every column must have one entry per
+/// shot.
+pub(super) fn read_trims(value: &Value, path: &str, shot_count: usize) -> Result<Vec<ShotTrims>> {
+    let columns = object(value, path)?;
+    only_keys(columns, &["l3", "l8", "l2"], path)?;
+    let mut shots = vec![ShotTrims::default(); shot_count];
+    match field(columns, "l3", path)? {
+        Value::Null => {}
+        value => {
+            let path = format!("{path}.l3");
+            let l3 = object(value, &path)?;
+            only_keys(l3, &L3_FIELDS, &path)?;
+            let [min, avg, max] = L3_FIELDS.map(|key| column::<i16>(l3, key, &path, shot_count));
+            let (min, avg, max) = (min?, avg?, max?);
+            for (index, trims) in shots.iter_mut().enumerate() {
+                let offsets = L3Offsets::from_signed(min[index], avg[index], max[index])
+                    .map_err(|error| Error::Manifest(format!("{path}, shot {index}: {error}")))?;
+                trims.l3 = Some(offsets);
+            }
+        }
+    }
+    for (position, entry) in array_at(columns, "l8", path)?.iter().enumerate() {
+        let path = format!("{path}.l8[{position}]");
+        let map = object(entry, &path)?;
+        let target_display_index = uint_at(map, "target_display_index", &path)?;
+        let (rows, ms_weight) = target_rows::<u16>(map, "target_display_index", &path, shot_count)?;
+        for ((trims, row), ms_weight) in shots.iter_mut().zip(rows).zip(ms_weight) {
+            trims.l8.push(L8Trim {
+                target_display_index,
+                trim_slope: row[0],
+                trim_offset: row[1],
+                trim_power: row[2],
+                trim_chroma_weight: row[3],
+                trim_saturation_gain: row[4],
+                ms_weight,
+            });
+        }
+    }
+    for (position, entry) in array_at(columns, "l2", path)?.iter().enumerate() {
+        let path = format!("{path}.l2[{position}]");
+        let map = object(entry, &path)?;
+        let target_max_pq = uint_at(map, "target_max_pq", &path)?;
+        // An L2 `ms_weight` may be -1.
+        let (rows, ms_weight) = target_rows::<i16>(map, "target_max_pq", &path, shot_count)?;
+        for ((trims, row), ms_weight) in shots.iter_mut().zip(rows).zip(ms_weight) {
+            trims.l2.push(L2Trim {
+                target_max_pq,
+                trim_slope: row[0],
+                trim_offset: row[1],
+                trim_power: row[2],
+                trim_chroma_weight: row[3],
+                trim_saturation_gain: row[4],
+                ms_weight,
+            });
+        }
+    }
+    Ok(shots)
 }
 
 /// An L8 trim's fields in the order of [`TRIM_FIELDS`].
