@@ -30,11 +30,6 @@ pub(super) fn check_sampling(sidecar: &L1Sidecar, light: bool) -> Result<(), Sid
     let is_light = match (version, sidecar.sampling()) {
         (1..=L1_SIDECAR_MAX_VERSION, None) => false,
         (L1_SIDECAR_LIGHT_VERSION, Some(LIGHT_SAMPLING)) => true,
-        (L1_SIDECAR_LIGHT_VERSION, None) => {
-            return Err(SidecarError::Invalid(format!(
-                "v{version} does not say which pictures it measured"
-            )))
-        }
         (1..=L1_SIDECAR_LIGHT_VERSION, Some(sampling)) => {
             return Err(SidecarError::Invalid(format!(
                 "v{version} names the sampling '{sampling}', which this mkvdovi does not know"

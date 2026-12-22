@@ -696,7 +696,6 @@ fn a_light_sidecar_passes_only_for_a_run_that_asks_for_one() {
     assert!(matches!(check(&light, false), Err(SidecarError::Light)));
     for asked in [false, true] {
         for (version, sampling) in [
-            (10, None),
             (10, Some("studio-keyframes-v2")),
             (9, Some("studio-keyframes-v1")),
         ] {
@@ -706,8 +705,13 @@ fn a_light_sidecar_passes_only_for_a_run_that_asks_for_one() {
                 "{version} {sampling:?}: {result:?}"
             );
         }
-        let newer = check(&sidecar(11, None), asked);
-        assert!(matches!(newer, Err(SidecarError::UnsupportedVersion(11))));
+        for version in [10, 11] {
+            let result = check(&sidecar(version, None), asked);
+            assert!(
+                matches!(result, Err(SidecarError::UnsupportedVersion(v)) if v == version),
+                "{version}: {result:?}"
+            );
+        }
     }
 }
 
