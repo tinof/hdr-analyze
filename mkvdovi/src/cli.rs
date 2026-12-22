@@ -15,7 +15,7 @@ pub enum SubCmd {
     Manifest(ManifestArgs),
 }
 
-/// `mkvdovi manifest`. The flags after `--work-dir` are the conversion's flags that change the
+/// `mkvdovi manifest`. The flags from `--hlg-composer` on are the conversion's flags that change the
 /// measured L1 or the RPU, with the same defaults, so the manifest describes the RPUs a
 /// conversion with the same flags writes, `--look` included (docs/LOOK.md). The opt-in
 /// `--peak-estimator` (ROADMAP WS1.7) is not one of them: a manifest describes the RPUs of the
@@ -35,6 +35,22 @@ pub struct ManifestArgs {
     /// Use it when the input is on a read-only mount.
     #[arg(long)]
     pub work_dir: Option<std::path::PathBuf>,
+
+    /// Read the film from this loopback address instead of its path, for a film that is still
+    /// arriving: http://127.0.0.1:PORT/... (or localhost, [::1]), a server that answers range
+    /// requests and holds a read back until its bytes are there. INPUT still names the film: its
+    /// name, its size and its first and last MiB come from the path. The manifest is the one of the
+    /// finished file. A read that fails ends the run without one. Messages show only the address's
+    /// host and port.
+    #[arg(long, value_name = "URL")]
+    pub read_url: Option<String>,
+
+    /// Also write the manifest in parts into this empty or new directory while the analysis runs
+    /// (docs/LIVE_MANIFEST.md): `header.json`, then `chunk-NNNNNN.json` as shots become final. The
+    /// last chunk follows the manifest itself. HDR10 and HLG only, always with a fresh analysis,
+    /// and not with --analysis-quality fast. A problem with the parts does not fail the run.
+    #[arg(long, value_name = "DIR", conflicts_with = "rpu")]
+    pub live_dir: Option<std::path::PathBuf>,
 
     /// Take the shots and the RPU parameters from this `RPU.bin` (display order, as
     /// `dovi_tool generate` writes it and `dovi_tool extract-rpu` returns it) instead of

@@ -278,3 +278,28 @@ pub fn demuxed_base_layer(dir: &Path, twin: &Path) -> PathBuf {
         .arg(twin.join("enhancement_layer.hevc")));
     base_layer
 }
+
+/// A copy of mkvdovi in `dir` with a stand-in analyzer beside it, which prints `help` for `--help`,
+/// writes the arguments of any analysis to `<dir>/calls` and fails. No GPU is needed to see what a
+/// GPU run asks for.
+#[cfg(unix)]
+pub fn mkvdovi_with_stand_in_analyzer(dir: &Path, help: &str) -> PathBuf {
+    use std::os::unix::fs::PermissionsExt;
+
+    std::fs::create_dir(dir).unwrap();
+    let mkvdovi = dir.join("mkvdovi");
+    #[allow(deprecated)]
+    std::fs::copy(assert_cmd::cargo::cargo_bin("mkvdovi"), &mkvdovi).unwrap();
+    let analyzer = dir.join("hdr_analyzer_mvp");
+    let script = format!(
+        "#!/bin/sh\ncase \"$1\" in\n\
+         --help) echo '{help}' ;;\n\
+         --version) echo 'hdr_analyzer_mvp 0.0.0 (+cuda)' ;;\n\
+         *) echo \"$@\" >> '{}'; exit 1 ;;\n\
+         esac\n",
+        dir.join("calls").display()
+    );
+    std::fs::write(&analyzer, script).unwrap();
+    std::fs::set_permissions(&analyzer, std::fs::Permissions::from_mode(0o755)).unwrap();
+    mkvdovi
+}

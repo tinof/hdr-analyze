@@ -65,7 +65,7 @@ fn reject_unsupported_input(hdr_type: HdrFormat, input_file: &str) -> Result<()>
         hdr_type,
         HdrFormat::DolbyVisionP8 | HdrFormat::DolbyVisionMel
     ) {
-        if let dv_record::Probe::Record(record) = dv_record::probe_input(Path::new(input_file)) {
+        if let dv_record::Probe::Record(record) = dv_record::probe_input(input_file) {
             // Only an ID 2 needs the stream's own transfer, so other inputs skip that probe.
             let hlg =
                 record.compatibility_id() == Some(2) && metadata::has_hlg_transfer(input_file);

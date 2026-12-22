@@ -2,16 +2,18 @@
 //! the look's trims and the source identity, and the coverage class; or, for an imported
 //! `RPU.bin`, from the AU table and what the file was proven to carry.
 
+use std::path::Path;
+
 use anyhow::{bail, Context, Result};
 use dovi84_composer::Composer;
 use dovi_rpu_builder::manifest::{
     Aus, Coverage, L1Policy, ManifestLook, ManifestShot, PlaybackManifest, Producer, QualityClass,
     Source, Track, PQ_MAPPING,
 };
-use dovi_rpu_builder::{ExtraShots, Profile, RpuParams};
+use dovi_rpu_builder::{ExtraShot, ExtraShots, Profile, RpuParams};
 use serde_json::{Map, Value};
 
-use super::au_table::{AuTable, Pair, AU_TABLE_VERSION};
+use super::au_table::{AuTable, Pair, TableSource, TableTrack, AU_TABLE_VERSION};
 use super::identity::FileIdentity;
 use crate::metadata::{self, L1Sidecar};
 use crate::pipeline::config::Settled;
@@ -64,7 +66,7 @@ pub(super) struct Inputs<'a> {
 
 pub(super) fn manifest(inputs: &Inputs<'_>) -> Result<PlaybackManifest> {
     let table = &inputs.pair.table;
-    let rpu = rpu(inputs)?;
+    let rpu = rpu(inputs.settled, inputs.trim_targets, inputs.hlg_composer)?;
     let pictures = table.aus.picture_count();
     let extra = &inputs.shots;
     if extra.length != pictures {
@@ -73,14 +75,7 @@ pub(super) fn manifest(inputs: &Inputs<'_>) -> Result<PlaybackManifest> {
             extra.length
         );
     }
-    let shots = extra
-        .shots
-        .iter()
-        .map(|shot| ManifestShot {
-            start: shot.start,
-            l1: shot.l1,
-        })
-        .collect();
+    let shots = manifest_shots(&extra.shots);
     let look = inputs.look.clone().map(|name| ManifestLook {
         name,
         shots: extra.shots.iter().map(|shot| shot.trims.clone()).collect(),
@@ -102,6 +97,17 @@ pub(super) fn manifest(inputs: &Inputs<'_>) -> Result<PlaybackManifest> {
         look,
         class,
     })
+}
+
+/// The starts and the L1 of `shots`.
+pub(super) fn manifest_shots(shots: &[ExtraShot]) -> Vec<ManifestShot> {
+    shots
+        .iter()
+        .map(|shot| ManifestShot {
+            start: shot.start,
+            l1: shot.l1,
+        })
+        .collect()
 }
 
 /// Everything an imported `RPU.bin` manifest is built from (ROADMAP P15.4): the shots and the
@@ -174,21 +180,8 @@ fn assemble(parts: Parts<'_>) -> Result<PlaybackManifest> {
             sidecar_sha256,
             rpu_bin_sha256: parts.rpu_bin_sha256,
         },
-        source: Source {
-            file_name: parts.file_name.to_owned(),
-            size_bytes: parts.identity.size_bytes,
-            head_sha256: table.source.head_sha256.clone(),
-            tail_sha256: table.source.tail_sha256.clone(),
-            lookup_key: parts.identity.lookup_key(),
-        },
-        track: Track {
-            container: table.track.container.clone(),
-            codec: table.track.codec.clone(),
-            width: table.track.width,
-            height: table.track.height,
-            codec_private_sha256: table.track.codec_private_sha256.clone(),
-            time_base: (table.track.time_base[0], table.track.time_base[1]),
-        },
+        source: source(parts.file_name, parts.identity, &table.source),
+        track: track(&table.track),
         aus: Aus {
             pts: table.aus.pts(),
             size: table.aus.size.clone(),
@@ -213,23 +206,51 @@ fn assemble(parts: Parts<'_>) -> Result<PlaybackManifest> {
     Ok(manifest)
 }
 
+/// The manifest's name for the film at `path`.
+pub(super) fn file_name(path: &str) -> String {
+    let name = Path::new(path).file_name().unwrap_or_default();
+    name.to_string_lossy().into_owned()
+}
+
+pub(super) fn source(file_name: &str, identity: &FileIdentity, table: &TableSource) -> Source {
+    Source {
+        file_name: file_name.to_owned(),
+        size_bytes: identity.size_bytes,
+        head_sha256: table.head_sha256.clone(),
+        tail_sha256: table.tail_sha256.clone(),
+        lookup_key: identity.lookup_key(),
+    }
+}
+
+pub(super) fn track(table: &TableTrack) -> Track {
+    Track {
+        container: table.container.clone(),
+        codec: table.codec.clone(),
+        width: table.width,
+        height: table.height,
+        codec_private_sha256: table.codec_private_sha256.clone(),
+        time_base: (table.time_base[0], table.time_base[1]),
+    }
+}
+
 /// The RPU parameters `extra.json` gets ([`metadata::rpu_params`]), with the 8.4 composer named:
 /// `extra.json` carries the preset because `generate_rpu` installs the selected composer
 /// afterwards, and a player has no such step.
-fn rpu(inputs: &Inputs<'_>) -> Result<RpuParams> {
-    let settled = inputs.settled;
+pub(super) fn rpu(
+    settled: &Settled,
+    trim_targets: &[u32],
+    hlg_composer: Option<Composer>,
+) -> Result<RpuParams> {
     let mut params = metadata::rpu_params(
         settled.dv_profile,
         &settled.static_meta,
-        inputs.trim_targets,
+        trim_targets,
         settled.cm_v40_config.as_ref(),
         settled.level5_offsets,
         true,
     )?;
     if let Profile::P84 { composer } = &mut params.profile {
-        let selected = inputs
-            .hlg_composer
-            .context("a Profile 8.4 manifest needs the HLG composer")?;
+        let selected = hlg_composer.context("a Profile 8.4 manifest needs the HLG composer")?;
         *composer = selected.into();
     }
     Ok(params)

@@ -21,6 +21,9 @@ the reasons and the code paths. What users see: [FORMAT_COMPATIBILITY.md](FORMAT
   each RPU with the exact slice it parsed; it is stricter (bytes before the first start code, an
   empty file and any refused RPU are errors). The `manifest --rpu` import uses it.
 - `external.rs`: tool checks and invocation.
+- `film.rs`: a film's path and, with `manifest --read-url`, the loopback address its bytes come from
+  (ROADMAP P15.8). The probes take `impl Into<Film>`, so a plain path gives the calls it always gave.
+  `Address::run` records a failed read. `admission::admit_input` asks for it before any verdict.
 - `inject/`: the in-process RPU injection (ROADMAP E20.1, "RPU injection" below). `inject::inject`
   writes an `RPU.bin` into a raw HEVC stream byte for byte as `dovi_tool inject-rpu` 2.3.4 does,
   on the same parser (`hevc_parser`, pinned `=0.6.12` in `mkvdovi/Cargo.toml`) and the same
@@ -40,8 +43,10 @@ the reasons and the code paths. What users see: [FORMAT_COMPATIBILITY.md](FORMAT
   P9.4), `look` (which look a file gets and its plan, "RPU generation" below), `timing` (the source's video timestamps in the mux
   and the check of the output's, ROADMAP E7.3), `rpu_count` (the output's RPU count against its
   video frames, E7.2), and `manifest/` (`mkvdovi manifest`: the AU table
-  reader, the manifest build, `import.rs` for `--rpu`, `dolby_vision.rs` for the admission of a
-  Dolby Vision file (WS4.9), no temp dir; [PLAYBACK_MANIFEST.md](PLAYBACK_MANIFEST.md)).
+  reader, the manifest build, `import.rs` for `--rpu`, `admission.rs` for the checks before the
+  analysis and MediaInfo's second answer after it, `dolby_vision.rs` for the admission of a
+  Dolby Vision file (WS4.9), `live/` for `--live-dir`, no temp dir;
+  [PLAYBACK_MANIFEST.md](PLAYBACK_MANIFEST.md), [LIVE_MANIFEST.md](LIVE_MANIFEST.md)).
 - `verify.rs` (with `verify/look.rs`, the look check), `progress.rs`.
 
 ## External tools

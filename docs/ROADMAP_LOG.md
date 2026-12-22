@@ -81,6 +81,27 @@ and a brighter HLG title in the development corpus for WS4.13.
   justifies builder, manifest, player and preview changes. No HDR10-trained residual model
   without held-out HLG references. Keep P14 reshaping and P16.6 separate.
 
+### 2026-12-23: P15.8 mkvdovi writes the manifest while the film arrives (PR #234)
+
+- [P15.8][desk] `mkvdovi manifest --read-url --live-dir` writes the header and chunks. Gate: joined chunks equal the
+  finished manifest for HLG, and for HDR10 with and without stated MaxCLL; no flag, no change. Needs: P15.6, P15.7.
+
+Evidence:
+
+- `mkvdovi/tests/live_manifest.rs`: the joined parts equal the finished manifest for HLG, for HDR10 with stated light
+  levels and without them, with the looks `auto`, `l3`, a look file and `off`. Through the address each manifest has the
+  bytes of a run with neither flag.
+- `mkvdovi/tests/manifest_address.rs`: every request of a run fails once, as a dropped connection and as a 503, on an
+  HDR10 film and on a CM v4.0 film. None gives a manifest or the final status 65.
+- Without the flags, eight sample films gave the tool calls, exit status and manifest bytes of the build before.
+- Workspace gate, `clippy-cuda`, `l1-regression` and `scripts/gpu-parity.sh` pass. A real 4K film on a GPU is the add-on's
+  H1.42.
+- Self-check: the pre-PR panel confirmed six findings. Five are fixed; the contract lists of `CLAUDE.md` and
+  `AGENTS.md` still lack the live log.
+
+Resolution: `--read-url` and `--live-dir` also work alone. MediaInfo is asked in its fast mode once and in full at the
+end, and both answers must agree. The film's last shot never closes a chunk, so the last chunk always has a shot.
+
 ### 2026-12-22: WS4.26 Measure a graded film from its keyframes (PR #233)
 
 - [WS4.26][gpu] `hdr_analyzer_mvp --light`: the studio's shot list, every keyframe, and a full decode only of shots

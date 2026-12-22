@@ -10,6 +10,8 @@ use colored::Colorize;
 use std::path::Path;
 use std::process::Command;
 
+use crate::film::Film;
+
 /// The fields of a Dolby Vision configuration record as ffprobe's `-show_streams` prints them.
 /// A field ffprobe did not print, or printed as something other than a small number, is `None`.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
@@ -64,8 +66,17 @@ impl DvConfigRecord {
 
 /// The configuration record of `input`'s first video stream, for [`profile8_compatibility_refusal`]
 /// and the admission of a Dolby Vision file to `mkvdovi manifest` (ROADMAP WS4.9).
-pub(crate) fn probe_input(input: &Path) -> Probe {
-    probe(input)
+pub(crate) fn probe_input<'a>(film: impl Into<Film<'a>>) -> Probe {
+    let film = film.into();
+    let mut command = record_command();
+    let Some(address) = film.address() else {
+        return run(command.arg(film.path()));
+    };
+    film.add_to_ffprobe(&mut command);
+    match address.run(&mut command) {
+        Ok(text) => classify(true, text.as_bytes()),
+        Err(_) => Probe::Unreadable,
+    }
 }
 
 /// What ffprobe said about the first video stream.
@@ -140,19 +151,26 @@ pub(super) fn report(probe: Probe, hlg_source: bool) -> (bool, Vec<Line>) {
 }
 
 fn probe(output_file: &Path) -> Probe {
-    match Command::new("ffprobe")
-        .args([
-            "-v",
-            "error",
-            "-select_streams",
-            "v:0",
-            "-show_streams",
-            "-of",
-            "default=nw=1",
-        ])
-        .arg(output_file)
-        .output()
-    {
+    run(record_command().arg(output_file))
+}
+
+/// The ffprobe command that shows the record, without its input.
+fn record_command() -> Command {
+    let mut command = Command::new("ffprobe");
+    command.args([
+        "-v",
+        "error",
+        "-select_streams",
+        "v:0",
+        "-show_streams",
+        "-of",
+        "default=nw=1",
+    ]);
+    command
+}
+
+fn run(command: &mut Command) -> Probe {
+    match command.output() {
         Ok(output) => classify(output.status.success(), &output.stdout),
         Err(_) => Probe::Unreadable,
     }

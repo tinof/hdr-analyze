@@ -25,12 +25,14 @@ use dovi_rpu_builder::{
     RpuParams, L1, RPU_NAL_HEADER,
 };
 
+use super::admission::{confirm, Refusal, Wanted};
 use super::au_table::AuTable;
 use super::build;
 use super::identity::{sha256_hex, FileIdentity};
-use super::{write_manifest, Paths};
+use super::{write_manifest, Outcome, Paths};
 use crate::cli::{Args, HwAccel};
 use crate::external;
+use crate::film::Film;
 use crate::pipeline::analyzer::analyzer_executable;
 use crate::progress;
 use crate::rpu_guard::{parse_source_rpu_bytes, SourceRpu};
@@ -42,7 +44,7 @@ const IMPORT_L1_AVG_CM_VERSION: CmVersion = CmVersion::V29;
 
 /// What one import needs from `manifest_file`.
 pub(super) struct Request<'a> {
-    pub(super) input_file: &'a str,
+    pub(super) film: Film<'a>,
     pub(super) rpu_file: &'a Path,
     pub(super) args: &'a Args,
     /// `Some` for HLG: the composer the file must carry.
@@ -51,8 +53,8 @@ pub(super) struct Request<'a> {
     pub(super) identity: FileIdentity,
 }
 
-/// Runs the import. `Ok(false)`: refused, with the reason printed.
-pub(super) fn manifest_from_rpu(request: Request<'_>) -> Result<bool> {
+/// Runs the import.
+pub(super) fn manifest_from_rpu(request: Request<'_>) -> Result<Result<Outcome, Refusal>> {
     let rpu_file = request.rpu_file;
     let bytes = match std::fs::read(rpu_file) {
         Ok(bytes) => bytes,
@@ -61,7 +63,7 @@ pub(super) fn manifest_from_rpu(request: Request<'_>) -> Result<bool> {
                 "Cannot read the RPU file {}: {error}",
                 rpu_file.display()
             ));
-            return Ok(false);
+            return Ok(Err(Refusal::printed()));
         }
     };
     let rpus = match parse_source_rpu_bytes(&bytes) {
@@ -71,7 +73,7 @@ pub(super) fn manifest_from_rpu(request: Request<'_>) -> Result<bool> {
                 "The RPU file {} cannot be imported: {error:#}",
                 rpu_file.display()
             ));
-            return Ok(false);
+            return Ok(Err(Refusal::printed()));
         }
     };
     let derived = params_from_rpu(&rpus[0].rpu, request.hlg_composer)
@@ -83,27 +85,30 @@ pub(super) fn manifest_from_rpu(request: Request<'_>) -> Result<bool> {
                 "The RPU file {} cannot be imported: {reason}.",
                 rpu_file.display()
             ));
-            return Ok(false);
+            return Ok(Err(Refusal::printed()));
         }
     };
 
     let Some(table) = au_table(&request)? else {
-        return Ok(false);
+        return Ok(Err(Refusal::printed()));
     };
-    let input = Path::new(request.input_file);
+    // The analyzer has read the film to its end, so the film is complete.
+    let wanted = Wanted {
+        rpu_import: true,
+        live: false,
+    };
+    if let Some(refusal) = confirm(request.film, request.args, wanted)? {
+        return Ok(Err(refusal));
+    }
     if let Err(error) = check_reproduced(&params, &shots, &rpus, &table, request.hlg_composer) {
         progress::print_error(&format!(
             "The RPU file {} is not reproducible from a manifest, so it is not imported: {error}.",
             rpu_file.display()
         ));
-        return Ok(false);
+        return Ok(Err(Refusal::printed()));
     }
     let manifest = build::imported(build::Imported {
-        file_name: input
-            .file_name()
-            .unwrap_or_default()
-            .to_string_lossy()
-            .into_owned(),
+        file_name: build::file_name(request.film.path()),
         identity: request.identity,
         table: &table,
         rpu_bin_sha256: sha256_hex(&bytes),
@@ -120,7 +125,7 @@ pub(super) fn manifest_from_rpu(request: Request<'_>) -> Result<bool> {
         manifest.aus.picture_count(),
         manifest.source.lookup_key
     ));
-    Ok(true)
+    Ok(Ok(Outcome::Written))
 }
 
 /// The RPU parameters the file's first RPU states. The profile comes from the input (HLG: 8.4
@@ -250,7 +255,7 @@ fn au_table(request: &Request<'_>) -> Result<Option<AuTable>> {
     let paths = request.paths;
     let mut command = Command::new(analyzer_executable());
     command
-        .arg(request.input_file)
+        .arg(request.film.path())
         .arg("-o")
         .arg(&paths.measurements)
         .arg("--au-table-only");
@@ -266,9 +271,12 @@ fn au_table(request: &Request<'_>) -> Result<Option<AuTable>> {
     if request.args.require_gpu {
         command.arg("--require-gpu");
     }
+    if let Some(address) = request.film.address() {
+        command.arg("--read-url").arg(address.url());
+    }
     progress::print_info(&format!(
         "Writing the AU table of {} into {} (no measurement)...",
-        request.input_file,
+        request.film.path(),
         paths.work_dir.display()
     ));
     let ran = external::run_command_inherit_stderr(&mut command, &paths.log)?;
@@ -281,7 +289,7 @@ fn au_table(request: &Request<'_>) -> Result<Option<AuTable>> {
     }
     let table = AuTable::read_unbound(&paths.au_table).and_then(|table| {
         table
-            .check_source(Path::new(request.input_file), &request.identity)
+            .check_source(Path::new(request.film.path()), &request.identity)
             .map(|()| table)
     });
     match table {

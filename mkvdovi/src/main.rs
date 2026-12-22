@@ -8,6 +8,7 @@ use walkdir::WalkDir;
 
 mod cli;
 mod external;
+mod film;
 mod inject;
 mod look;
 mod metadata;

@@ -297,7 +297,8 @@ Schema and rules: [`PLAYBACK_MANIFEST.md`](PLAYBACK_MANIFEST.md).
 `hdr_analyzer_mvp --live-log <PATH>` writes version 1 of `hdr-analyze.live-log`. It holds the shots
 and the AU table's rows while the film is still being measured. A reader can use the first shots
 long before the run ends. The writer is `hdr_analyzer_mvp/src/live_log.rs`; a change of the format
-bumps the version.
+bumps the version. The reader is `mkvdovi/src/pipeline/manifest/live/log.rs`
+(`mkvdovi manifest --live-dir`), with no crate link between the two.
 
 The file has one JSON object per line, and each line is written at once. A run empties the file when
 its analysis starts. A run that is refused, or that cannot open its input, leaves an older log as it

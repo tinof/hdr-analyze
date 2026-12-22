@@ -17,6 +17,7 @@ use super::manifest::au_table_path;
 use super::measure::Measured;
 use super::source_checks::{self, Severity};
 use crate::cli::{Args, CmVersion, HwAccel};
+use crate::film::Film;
 use crate::metadata::{self, HdrFormat};
 use crate::progress;
 use crate::resume;
@@ -56,7 +57,7 @@ pub(super) fn prepare_configuration(
     source_l6: Option<&SourceL6>,
 ) -> Result<Option<Configured>> {
     let Some(settled) = settle_configuration(
-        input_file,
+        input_file.into(),
         args,
         hlg_composer,
         measured,
@@ -104,7 +105,7 @@ pub(super) fn prepare_configuration(
 /// sampled source RPU's L6) fills the mastering display the container does not state, before the
 /// defaults (P12.1).
 pub(super) fn settle_configuration(
-    input_file: &str,
+    film: Film<'_>,
     args: &Args,
     hlg_composer: Option<Composer>,
     measured: &mut Measured,
@@ -115,7 +116,7 @@ pub(super) fn settle_configuration(
     // MaxCLL / MaxFALL are resolved after the L1 sidecar is loaded: measured values fill what the
     // source does not state.
     let hlg_source = measured.hdr_type == HdrFormat::Hlg;
-    let mut static_meta = metadata::read_static_metadata(input_file);
+    let mut static_meta = metadata::read_static_metadata(film);
     match fill_mastering_from_source_l6(&mut static_meta, source_l6, args.mdfix) {
         Some((Severity::Info, message)) => progress::print_info(&message),
         Some((Severity::Warn, message)) => progress::print_warn(&message),
@@ -123,7 +124,7 @@ pub(super) fn settle_configuration(
     }
     metadata::apply_static_defaults(&mut static_meta, &["max_dml", "min_dml"], hlg_source);
 
-    let cm_v40_config = cm_v40_config(input_file, args);
+    let cm_v40_config = cm_v40_config(film, args);
     warn_on_hdr10plus_peaks(measured, &static_meta, args);
 
     // Each step below may take the HDR10+ metadata path instead (`fall_back_to_hdr10plus`), so
@@ -209,13 +210,13 @@ fn min_dml_nits(raw: u16) -> f64 {
 }
 
 /// The CM v4.0 configuration (L9 primaries, L11 content type), or `None` under `--cm-version v29`.
-fn cm_v40_config(input_file: &str, args: &Args) -> Option<metadata::CmV40Config> {
+fn cm_v40_config(film: Film<'_>, args: &Args) -> Option<metadata::CmV40Config> {
     // Build CM v4.0 config if enabled
     let cm_v40_config = if args.cm_version == CmVersion::V40 {
         // Detect or use provided source primaries
         let source_primaries = args
             .source_primaries
-            .unwrap_or_else(|| metadata::detect_source_primaries(input_file));
+            .unwrap_or_else(|| metadata::detect_source_primaries(film));
 
         Some(metadata::CmV40Config {
             source_primary_index: source_primaries,

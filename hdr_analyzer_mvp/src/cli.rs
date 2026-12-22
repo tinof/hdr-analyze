@@ -258,7 +258,8 @@ pub struct Cli {
     /// and the AU table's rows (docs/FORMAT_COMPATIBILITY.md). The other outputs do not change.
     /// Needs --au-table. Refused with the two options that change shots after the last frame:
     /// --sample-rate above 1, and a histogram peak source (--peak-source histogram99 or
-    /// histogram999, the default of --peak-domain luma) while the histogram smoothing pass runs.
+    /// histogram999) while the histogram smoothing pass runs. --peak-domain luma uses histogram99
+    /// by default, except with --optimizer-profile conservative, which uses max.
     // The conflict is not redundant: clap waives `requires` when --au-table-only rules it out.
     #[arg(
         long,
