@@ -9,7 +9,7 @@ use std::process::Command;
 use super::format::{
     classify_hdr_hints, ffprobe_hdr_format, ffprobe_indicates_hlg, first_video_transfer,
     hdr_format_from_probes, hints_indicate_hlg, hlg_colour_contract, pq_range_contract,
-    ColourField,
+    states_dolby_vision_version, ColourField,
 };
 use super::probe::{parse_mediainfo_duration_seconds, video_track_frame_count};
 use super::rpu_config::nits_to_pq_code;
@@ -2835,6 +2835,41 @@ fn profile81_raw_stream_is_dolby_vision_p8_from_the_rpu_alone() {
     );
     // Whatever the installed MediaInfo says, the stream is P8.
     assert_eq!(hdr_format_of(&injected), HdrFormat::DolbyVisionP8);
+}
+
+/// MediaInfo's `HDR_Format|HDR_Format_Version` as 26.01 and 26.12 print it for these files.
+#[test]
+fn only_a_configuration_record_gives_dolby_vision_a_version() {
+    for (text, expected) in [
+        ("Dolby Vision|1.0\n", true),
+        ("Dolby Vision / SMPTE ST 2086|1.0 / \n", true),
+        ("Dolby Vision / SMPTE ST 2094 App 4|1.0 / 1\n", true),
+        ("SMPTE ST 2086|\nDolby Vision|1.0\n", true),
+        // RPUs without a record: 26.12, then 26.01, which does not name them.
+        ("Dolby Vision|\n", false),
+        ("Dolby Vision / SMPTE ST 2094 App 4| / 1\n", false),
+        ("SMPTE ST 2094 App 4|1\n", false),
+        ("|\n", false),
+        ("", false),
+    ] {
+        assert_eq!(states_dolby_vision_version(text), expected, "{text:?}");
+    }
+}
+
+/// The same question to the installed MediaInfo.
+#[test]
+fn mediainfo_reads_a_record_from_the_mux_and_none_from_the_raw_stream() {
+    if let Some(reason) = missing_clip_tools(&[HDR_FORMAT_TOOLS, PROFILE81_TOOLS].concat()) {
+        eprintln!(
+            "Skipping mediainfo_reads_a_record_from_the_mux_and_none_from_the_raw_stream: {reason}"
+        );
+        return;
+    }
+    let dir = tempfile::tempdir().unwrap();
+    let (injected, clip) = profile81_clip(dir.path());
+    let reads_record = |path: &Path| mediainfo_reads_dolby_vision_record(path.to_str().unwrap());
+    assert!(reads_record(&clip));
+    assert!(!reads_record(&injected));
 }
 
 #[test]
