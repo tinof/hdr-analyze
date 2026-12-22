@@ -1,5 +1,7 @@
 //! The files of a `--light` run: the version 10 sidecar and the AU table bound to it.
 
+use std::fs::File;
+use std::io::{ErrorKind, Write};
 use std::path::{Path, PathBuf};
 
 use anyhow::{Context, Result};
@@ -27,8 +29,13 @@ pub fn write(output: &Path, sidecar: &[u8], table: &AuTable) -> Result<Written> 
         table: au_table_path(output),
     };
     let temp = temp_path(&written.sidecar);
-    let result = std::fs::write(&temp, sidecar)
-        .with_context(|| format!("cannot write {}", temp.display()))
+    let result = remove_if_present(&temp)
+        .and_then(|_| remove_if_present(&temp_path(&written.table)))
+        .and_then(|_| {
+            File::create_new(&temp)
+                .and_then(|mut file| file.write_all(sidecar))
+                .with_context(|| format!("cannot write {}", temp.display()))
+        })
         .and_then(|()| write_au_table(&written.table, table))
         .and_then(|()| {
             std::fs::rename(&temp, &written.sidecar)
@@ -42,6 +49,15 @@ pub fn write(output: &Path, sidecar: &[u8], table: &AuTable) -> Result<Written> 
         return Err(error);
     }
     Ok(written)
+}
+
+/// Writing to a name follows a link that is already there; removing the name first does not.
+pub fn remove_if_present(path: &Path) -> Result<bool> {
+    match std::fs::remove_file(path) {
+        Ok(()) => Ok(true),
+        Err(error) if error.kind() == ErrorKind::NotFound => Ok(false),
+        Err(error) => Err(error).with_context(|| format!("cannot remove {}", path.display())),
+    }
 }
 
 #[cfg(test)]
@@ -94,6 +110,28 @@ mod tests {
         let output = directory.path().join("m.bin");
         write(&output, b"{}", &table()).unwrap();
         assert_eq!(names(directory.path()), ["m.bin.au.json", "m.bin.l1.json"]);
+    }
+
+    /// A link left under a temporary name must not become the way into another file.
+    #[cfg(unix)]
+    #[test]
+    fn a_link_under_a_temporary_name_is_replaced_and_not_followed() {
+        for link in ["m.bin.l1.json.tmp", "m.bin.au.json.tmp"] {
+            let directory = tempfile::tempdir().unwrap();
+            let other = directory.path().join("other");
+            std::fs::write(&other, b"keep").unwrap();
+            std::os::unix::fs::symlink(&other, directory.path().join(link)).unwrap();
+            let output = directory.path().join("m.bin");
+            let written = write(&output, b"{}", &table()).unwrap();
+            assert_eq!(std::fs::read(&other).unwrap(), b"keep", "{link}");
+            for path in [&written.sidecar, &written.table] {
+                assert!(!path.is_symlink(), "{link}");
+            }
+            assert_eq!(
+                names(directory.path()),
+                ["m.bin.au.json", "m.bin.l1.json", "other"]
+            );
+        }
     }
 
     /// A directory in the place of one of the files makes its rename fail.
