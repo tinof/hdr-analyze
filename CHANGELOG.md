@@ -8,7 +8,7 @@ This document provides a historical record of completed milestones, feature impl
 
 ### Added
 
-- **The analyzer can measure a file while it is still downloading (`hdr_analyzer_mvp --read-url`).** A local server supplies the bytes and holds each read back until they are there. The input path still names the file, and the measurements are byte-identical to those of the finished file. Only loopback addresses are accepted, and a read that fails ends the run. See [`docs/CLI_REFERENCE.md`](docs/CLI_REFERENCE.md#reading-a-file-that-is-still-arriving).
+- **The analyzer can measure a file while it is still downloading (`hdr_analyzer_mvp --read-url`).** A local server supplies the bytes and holds each read back until they are there. The input path still names the file, and the measurements are byte-identical to those of the finished file. Only loopback addresses and Matroska files are accepted, and a read that fails ends the run. See [`docs/CLI_REFERENCE.md`](docs/CLI_REFERENCE.md#reading-a-file-that-is-still-arriving).
 - **Shots can be used before the analysis ends (`hdr_analyzer_mvp --live-log`).** The analyzer writes each shot to a log as soon as no later frame can change it, with the packet table a playback manifest needs. The shots are exactly those of the finished sidecar. mkvdovi does not read the log yet. See [`docs/FORMAT_COMPATIBILITY.md`](docs/FORMAT_COMPATIBILITY.md#live-log).
 
 ### Changed

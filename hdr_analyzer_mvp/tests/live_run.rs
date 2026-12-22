@@ -165,6 +165,8 @@ fn read_log(path: &Path) -> Vec<Value> {
         .collect()
 }
 
+const PROXIES: [&str; 4] = ["http_proxy", "HTTP_PROXY", "all_proxy", "ALL_PROXY"];
+
 fn command(input: &Path, name: &str, flags: &[&str]) -> (PathBuf, Command) {
     let dir = input.with_extension(name);
     std::fs::create_dir_all(&dir).unwrap();
@@ -172,7 +174,7 @@ fn command(input: &Path, name: &str, flags: &[&str]) -> (PathBuf, Command) {
     command.arg(input).arg("-o").arg(dir.join("m.bin"));
     command.args(flags);
     // The client must not need these.
-    for proxy in ["http_proxy", "HTTP_PROXY", "all_proxy", "ALL_PROXY"] {
+    for proxy in PROXIES {
         command.env(proxy, "http://127.0.0.1:9");
     }
     (dir, command)
@@ -568,6 +570,84 @@ fn an_address_that_serves_another_file_is_refused() {
     let run = analyze(&input, "other", &["--no-crop", "--read-url", &server.url()]);
     run.assert_no_outputs();
     assert!(run.text().contains("the server answered with the range"));
+}
+
+/// The film comes from outside, and FFmpeg picks the format by content. A playlist under the name
+/// of a film must not make it open what the playlist names. Without the reader's whitelists FFmpeg
+/// connects for the DASH body and waits on a socket for the SDP one.
+#[test]
+fn a_playlist_behind_the_address_opens_nothing() {
+    let nested = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let port = nested.local_addr().unwrap().port();
+    let connections = std::sync::Arc::new(std::sync::atomic::AtomicUsize::new(0));
+    let counted = std::sync::Arc::clone(&connections);
+    std::thread::spawn(move || {
+        for _connection in nested.incoming().flatten() {
+            counted.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+        }
+    });
+    let hls = format!(
+        "#EXTM3U\n#EXT-X-VERSION:3\n#EXT-X-TARGETDURATION:10\n#EXTINF:10.0,\n\
+         http://127.0.0.1:{port}/a.ts\n#EXT-X-ENDLIST\n"
+    );
+    let dash = format!(
+        "<?xml version=\"1.0\"?>\n<MPD xmlns=\"urn:mpeg:dash:schema:mpd:2011\" \
+         profiles=\"urn:mpeg:dash:profile:isoff-on-demand:2011\" type=\"static\" \
+         mediaPresentationDuration=\"PT10S\" minBufferTime=\"PT2S\"><Period><AdaptationSet \
+         mimeType=\"video/mp4\"><Representation id=\"1\" bandwidth=\"1000\" codecs=\"hvc1\" \
+         width=\"64\" height=\"64\"><BaseURL>http://127.0.0.1:{port}/v.mp4</BaseURL>\
+         <SegmentBase indexRange=\"0-100\"><Initialization range=\"0-100\"/></SegmentBase>\
+         </Representation></AdaptationSet></Period></MPD>\n"
+    );
+    let concat = format!("ffconcat version 1.0\nfile http://127.0.0.1:{port}/a.mkv\n");
+    let sdp = "v=0\r\no=- 0 0 IN IP4 127.0.0.1\r\ns=x\r\nc=IN IP4 127.0.0.1\r\nt=0 0\r\n\
+               m=video 0 RTP/AVP 96\r\na=rtpmap:96 H264/90000\r\n";
+    // A container FFmpeg reads without opening anything else: only Matroska is allowed.
+    let mut wav = b"RIFF\x24\x10\0\0WAVEfmt \x10\0\0\0\x01\0\x01\0\x40\x1f\0\0\x40\x1f\0\0\x01\0\x08\0data\0\x10\0\0".to_vec();
+    wav.resize(44 + 4096, 128);
+
+    let dir = tempfile::tempdir().unwrap();
+    for (name, body) in [
+        ("dash", dash.into_bytes()),
+        ("sdp", sdp.into()),
+        ("hls", hls.into_bytes()),
+        ("concat", concat.into_bytes()),
+        ("wav", wav),
+    ] {
+        let input = dir.path().join(format!("{name}.mkv"));
+        std::fs::write(&input, &body).unwrap();
+        let server = RangeServer::start(body, Behaviour::default());
+        let (run_dir, mut command) = command(&input, name, &["--read-url", &server.url()]);
+        // A proxy would take the connection that this test counts.
+        for proxy in PROXIES {
+            command.env_remove(proxy);
+        }
+        let mut child = command
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped())
+            .spawn()
+            .unwrap();
+        let started = Instant::now();
+        while child.try_wait().unwrap().is_none() {
+            if started.elapsed() > Duration::from_secs(60) {
+                child.kill().unwrap();
+                panic!("{name}: the run waits for something the body names");
+            }
+            std::thread::sleep(Duration::from_millis(10));
+        }
+        let run = Run {
+            output: child.wait_with_output().unwrap(),
+            dir: run_dir,
+        };
+        let opened = connections.load(std::sync::atomic::Ordering::SeqCst);
+        assert_eq!(opened, 0, "{name}: {}", run.text());
+        run.assert_no_outputs();
+        let text = run.text();
+        assert!(
+            text.contains("--read-url reads only Matroska files"),
+            "{name}: {text}"
+        );
+    }
 }
 
 /// The purpose of both flags: shots of a file whose rest has not arrived yet.

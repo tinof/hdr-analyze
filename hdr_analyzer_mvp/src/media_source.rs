@@ -10,8 +10,13 @@
 //! [`MediaSource::next_packet`] and [`MediaSource::check`] report it whatever FFmpeg made of it.
 //! It follows no redirect and no proxy setting, so nothing leaves the machine.
 //!
+//! The bytes come from outside and FFmpeg picks the format by content, so a playlist under the
+//! film's name (DASH, SDP) would make it open the addresses and files the playlist names. FFmpeg
+//! limits that for a file it opens itself, and not at all for a reader. [`RESTRICTIONS`] do.
+//!
 //! Every [`MediaSource::open`] has a connection of its own, and any number may be open at once.
 
+use std::ffi::{c_char, CStr};
 use std::fmt;
 use std::io::{self, BufRead, BufReader, Read, Seek, SeekFrom, Write};
 use std::net::{SocketAddr, TcpStream, ToSocketAddrs};
@@ -19,12 +24,20 @@ use std::sync::{Arc, OnceLock};
 
 use anyhow::{Context, Result};
 use ffmpeg_next::format::context::{Input, StreamIo};
-use ffmpeg_next::{format, Error, Packet};
+use ffmpeg_next::{format, Dictionary, Error, Packet};
 
 /// FFmpeg's buffer over the reader, and so the size of one read from the connection.
 const BUFFER_BYTES: usize = 256 << 10;
 /// The longest response head the reader accepts.
 const MAX_HEAD_BYTES: u64 = 16 << 10;
+
+/// What FFmpeg may do with the bytes behind an address, as the options of `avformat_open_input`.
+/// The format is compared with the demuxer's name (`matroska,webm`) before that demuxer reads
+/// anything. No protocol has the name `none`, so nothing else can be opened either way.
+const RESTRICTIONS: [(&str, &str); 2] = [
+    ("format_whitelist", "matroska"),
+    ("protocol_whitelist", "none"),
+];
 
 /// The first read that failed, shared by every reader of a run.
 type ReadFailure = Arc<OnceLock<String>>;
@@ -72,11 +85,21 @@ impl MediaSource {
             failure: Arc::clone(&self.failure),
         };
         let io = StreamIo::from_read_seek_with_capacity(reader, BUFFER_BYTES)?;
+        let mut options = Dictionary::new();
+        for (name, value) in RESTRICTIONS {
+            options.set(name, value);
+        }
         // FFmpeg detects the format with the path's extension, as without the flag; it opens only
         // the reader.
-        let input = format::input_from_stream(io, Some(&self.path), None);
+        let input = format::input_from_stream(io, Some(&self.path), Some(options));
         self.check()?;
-        Ok(input?)
+        let input = input.context(
+            "--read-url reads only Matroska files, and FFmpeg could not open this as one",
+        )?;
+        if !is_restricted(&input) {
+            anyhow::bail!("--read-url: this FFmpeg does not take the options that restrict it");
+        }
+        Ok(input)
     }
 
     /// An error when any read through the address has failed so far.
@@ -103,6 +126,19 @@ impl MediaSource {
             }
         }
     }
+}
+
+/// Whether FFmpeg took every one of [`RESTRICTIONS`]: it ignores an option that it does not know.
+fn is_restricted(input: &Input) -> bool {
+    // SAFETY: `input` owns a live AVFormatContext. Both fields are null or strings that it owns,
+    // and they are only read while it is borrowed.
+    let taken = unsafe {
+        let context = &*input.as_ptr();
+        [context.format_whitelist, context.protocol_whitelist].map(|field: *mut c_char| {
+            (!field.is_null()).then(|| CStr::from_ptr(field).to_bytes().to_vec())
+        })
+    };
+    taken == RESTRICTIONS.map(|(_, value)| Some(value.as_bytes().to_vec()))
 }
 
 /// `http://127.0.0.1:PORT/...`. Shown as host and port only: the path can hold a secret token.

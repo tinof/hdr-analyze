@@ -96,6 +96,7 @@ per-pixel luminance operations that text-based analysis cannot express.
   pass. Its `next_packet` replaces ffmpeg-next's `packets()`, which ends at a read error as if the
   file had ended. The address is read by a small HTTP range reader and not by FFmpeg's HTTP client:
   FFmpeg can hide a request that failed during a seek, and it follows redirects and proxy settings.
+  With the address, FFmpeg may use only its Matroska demuxer and open nothing else (`RESTRICTIONS`).
 - **Live log.** `pipeline/live.rs` follows the frame loop and decides what is final. `live_log.rs`
   only writes finished records, so another measurement mode can write the same log.
 - **Transfer detection.** The first frame is always decoded, and a PQ/HLG tag on it overrides the

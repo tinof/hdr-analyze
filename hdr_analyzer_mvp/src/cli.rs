@@ -245,8 +245,9 @@ pub struct Cli {
     /// Read the input's bytes from this loopback address instead of its path, for a file that is
     /// still arriving: http://127.0.0.1:PORT/... (or localhost, [::1]), a server that answers range
     /// requests with 206 and holds a read back until its bytes are there. INPUT still names the
-    /// file: its name, its size and the hashes of its first and last MiB come from the path. A read
-    /// that fails ends the run with an error. Messages show only the address's host and port.
+    /// file: its name, its size and the hashes of its first and last MiB come from the path. Only
+    /// Matroska files are read this way. A read that fails ends the run with an error. Messages
+    /// show only the address's host and port.
     #[arg(long, value_name = "URL")]
     pub read_url: Option<String>,
 

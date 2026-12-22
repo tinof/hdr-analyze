@@ -59,6 +59,8 @@ there. The `.bin`, the sidecar and the AU table are the same as without the flag
   Any other address is refused. Messages show only its host and port.
 - The server answers `Range: bytes=N-` with status 206 and the rest of the file. It holds a read
   back until the bytes are there. The analyzer sets no time limit.
+- The file must be Matroska. Anything else is refused, because a playlist under the film's name
+  could make FFmpeg open other addresses.
 - The first-frame check, the crop probes and the main pass each have connections of their own.
 - Any read that fails ends the run with exit status 1. No measurements are written.
 
