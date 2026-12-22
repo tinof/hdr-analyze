@@ -36,6 +36,8 @@ const MAX_LIFT_SPREAD: f64 = 20.0;
 /// on the light value.
 const MAX_MIDDLE_DIFFERENCE: f64 = 60.0;
 const DARK_NITS: f64 = 60.0;
+/// The highest 12-bit code.
+const WHITE: f64 = 4095.0;
 
 /// A measured keyframe of a shot.
 #[derive(Clone, Copy, Debug)]
@@ -140,7 +142,9 @@ impl Estimator {
         let key = shot.keyframes[nearest(&positions, middle)];
         let difference = f64::from(shot.anchors[middle].abs_diff(shot.anchors[key.frame]));
         Decision::Estimated {
-            mean_code,
+            // L4 can fall further than a picture that is already black, and the estimate then ends
+            // below 0. The lift is read inside the limits too, so this moves no decision.
+            mean_code: mean_code.clamp(0.0, WHITE),
             decode_middle: slope * difference > MAX_MIDDLE_DIFFERENCE && key.nits < DARK_NITS,
         }
     }
@@ -204,7 +208,7 @@ fn slope(keyframes: &[(f64, f64)]) -> f64 {
 /// The largest minus the smallest lift for a shot mean within `error` of `mean_code`.
 fn lift_spread(mean_code: f64, error: f64, studio_avg: u16) -> f64 {
     let low = (mean_code - error).max(0.0);
-    let high = (mean_code + error).min(4095.0);
+    let high = (mean_code + error).min(WHITE);
     let step = (high - low) / f64::from(LIFT_SAMPLES - 1);
     let (lowest, highest) =
         (0..LIFT_SAMPLES).fold((f64::MAX, f64::MIN), |(lowest, highest), index| {

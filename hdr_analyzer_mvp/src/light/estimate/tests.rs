@@ -190,6 +190,20 @@ fn the_slope_is_fitted_above_an_l4_range_of_30_and_stays_within_its_limits() {
     );
 }
 
+/// The keyframe of the second shot has 34 codes at L4 1000, and the rest of the shot an L4 100
+/// lower: 34 - 100 * 9 / 10 is -56.
+#[test]
+fn an_estimate_below_black_is_black() {
+    let mut anchors = vec![900; 10];
+    anchors[0] = 1000;
+    let dark = shot(anchors, &[(0, 34.0)], 819, 50.0);
+    let expected = Decision::Estimated {
+        mean_code: 0.0,
+        decode_middle: true,
+    };
+    assert_eq!(decide_all(&[warm_up(0.0), dark])[1], expected);
+}
+
 /// With one keyframe the error is the typical scatter: sqrt(20/19) times the warm-up's. The
 /// prototype reads a lift spread of 20 codes at a scatter of 20 and 22 at 21.
 #[test]
