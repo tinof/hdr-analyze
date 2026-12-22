@@ -67,7 +67,7 @@ fn one_frame_scenes(light: &[f64]) -> Vec<(u32, u32, f64)> {
 
 /// The advisor in `dir` with this PATH; CLAUDECODE is set, as in a Claude Code session.
 fn advise(dir: &Path, path: &str, args: &[&str]) -> Output {
-    Command::new(which("python3"))
+    Command::new(python3())
         .arg(script())
         .args(args)
         .current_dir(dir)
@@ -914,7 +914,7 @@ fn an_interrupted_advisor_stops_its_claude_call() {
     let path = one_shot_title(dir);
     std::fs::write(dir.join("hang"), "").unwrap();
     // A test run from a background shell inherits an ignored SIGINT; a terminal's does not.
-    let python = which("python3");
+    let python = python3();
     let with_sigint = "import os, signal, sys\n\
                        signal.signal(signal.SIGINT, signal.SIG_DFL)\n\
                        os.execv(sys.argv[1], sys.argv[1:])";
@@ -1357,7 +1357,7 @@ fn an_overwrite_that_cannot_remove_the_note_keeps_both_old_files() {
         advisor = importlib.util.module_from_spec(spec)\n\
         spec.loader.exec_module(advisor)\n\
         sys.exit(advisor.main(sys.argv[2:]))\n";
-    let output = Command::new(which("python3"))
+    let output = Command::new(python3())
         .args(["-B", "-c", guarded])
         .arg(script())
         .args([SOURCE, "--out", LOOK, "--overwrite"])
@@ -1570,7 +1570,7 @@ fn each_failed_call_asks_for_one_wait() {
     let outside = (envelope(&outside).to_string(), 0);
     replies(dir, &[boom.clone(), outside, boom]);
     let waits = dir.join("waits");
-    let output = Command::new(which("python3"))
+    let output = Command::new(python3())
         .arg(script())
         .args([SOURCE, "--out", LOOK, "--retry-wait", "700"])
         .current_dir(dir)

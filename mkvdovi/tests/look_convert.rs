@@ -61,7 +61,7 @@ fn title(dir: &Path) -> String {
 
 /// The command on `clip.mkv` in `dir`, on a terminal that gives `answers` or without one.
 fn convert_with_look(dir: &Path, path: &str, answers: Option<&str>, args: &[&str]) -> Output {
-    let python = which("python3");
+    let python = python3();
     let mut command = Command::new(&python);
     if let Some(answers) = answers {
         command.args(["-c", ON_A_TERMINAL, answers]).arg(&python);

@@ -5,6 +5,10 @@
 //! mastering-display SEI, an RPU from `dovi_tool generate` with its own L6, `dovi_tool
 //! inject-rpu`, mkvmerge.
 //!
+//! MediaInfo 26.12 fills its mastering-display fields from the RPU when the stream states none. One
+//! test takes the installed MediaInfo as it is. The other, unix only, puts a `mediainfo` shim in
+//! front that leaves those fields out, as 26.01 does. The rebuilt RPUs must be the same.
+//!
 //! Skipped (with a message) when ffmpeg with libx265, ffprobe, mkvmerge, mediainfo or dovi_tool is
 //! missing, or when no current `hdr_analyzer_mvp` is built next to mkvdovi.
 
@@ -106,17 +110,34 @@ fn l6_and_source_range(mkv: &Path) -> Vec<((u16, u16, u16, u16), u16, u16)> {
         .collect()
 }
 
+/// The test's PATH with a `mediainfo` in front that drops the mastering-display fields from the
+/// installed one's text and JSON output.
+#[cfg(unix)]
+fn path_with_older_mediainfo(dir: &Path) -> String {
+    use std::os::unix::fs::PermissionsExt;
+
+    let found = run(Command::new("sh").args(["-c", "command -v mediainfo"]));
+    let real = String::from_utf8_lossy(&found.stdout).trim().to_owned();
+    let bin = dir.join("bin");
+    std::fs::create_dir_all(&bin).unwrap();
+    let shim = bin.join("mediainfo");
+    std::fs::write(
+        &shim,
+        format!(
+            "#!/bin/sh\n'{real}' \"$@\" | sed -e '/MasteringDisplay_/d' -e '/^Mastering display/d'\n"
+        ),
+    )
+    .unwrap();
+    std::fs::set_permissions(&shim, std::fs::Permissions::from_mode(0o755)).unwrap();
+    format!("{}:{}", bin.display(), std::env::var("PATH").unwrap())
+}
+
 #[test]
 fn mdfix_takes_the_mastering_display_from_the_source_rpu_when_the_container_states_none() {
     require_tools!();
     let dir = tempfile::tempdir().unwrap();
     let source = p81_source_without_container_mastering(dir.path());
-
-    // The fixture is what the test claims: no mastering display MediaInfo could read, and a
-    // source RPU that carries the L6.
-    let info = run(Command::new("mediainfo").arg(&source));
-    let info = String::from_utf8_lossy(&info.stdout);
-    assert!(!info.contains("Mastering display"), "{info}");
+    // The fixture is what the test claims: a source RPU that carries the L6.
     let source_rpus = l6_and_source_range(&source);
     assert_eq!(source_rpus.len(), FRAMES);
     assert_eq!(
@@ -129,16 +150,48 @@ fn mdfix_takes_the_mastering_display_from_the_source_rpu_when_the_container_stat
         )
     );
 
-    let work = dir.path().join("run");
+    let path = std::env::var("PATH").unwrap();
+    let log = mdfix(dir.path(), &source, &path);
+    // A MediaInfo that reads no mastering display leaves it to the L6, and the log says so.
+    if !mediainfo_text(&source, &path).contains("Mastering display") {
+        assert!(log.contains(FROM_L6), "{log}");
+    }
+}
+
+/// The same with a MediaInfo that reads no mastering display, whichever version is installed.
+#[cfg(unix)]
+#[test]
+fn mdfix_takes_the_mastering_display_from_the_source_rpu_with_an_older_mediainfo() {
+    require_tools!();
+    let dir = tempfile::tempdir().unwrap();
+    let source = p81_source_without_container_mastering(dir.path());
+    let path = path_with_older_mediainfo(dir.path());
+    let info = mediainfo_text(&source, &path);
+    assert!(!info.contains("Mastering display"), "{info}");
+    let log = mdfix(dir.path(), &source, &path);
+    assert!(log.contains(FROM_L6), "{log}");
+}
+
+/// The info line of a run that took the mastering display from the L6.
+const FROM_L6: &str =
+    "Mastering display peak 1000 nits, minimum 0.0001 nits from the source RPU's L6";
+
+fn mediainfo_text(file: &Path, path: &str) -> String {
+    let info = run(Command::new("mediainfo").arg(file).env("PATH", path));
+    String::from_utf8_lossy(&info.stdout).into_owned()
+}
+
+/// Runs `--mdfix` on a copy of `source` in `<dir>/run` with this PATH and checks the rebuilt RPUs'
+/// L6 and source range. Returns the run's log.
+fn mdfix(dir: &Path, source: &Path, path: &str) -> String {
+    let work = dir.join("run");
     std::fs::create_dir_all(&work).unwrap();
-    std::fs::copy(&source, work.join(SOURCE)).unwrap();
-    let output = run(mkvdovi_cmd().current_dir(&work).arg(SOURCE).args([
-        "--mdfix",
-        "--keep-source",
-        "--verify",
-        "--hwaccel",
-        "none",
-    ]));
+    std::fs::copy(source, work.join(SOURCE)).unwrap();
+    let output = run(mkvdovi_cmd()
+        .current_dir(&work)
+        .env("PATH", path)
+        .arg(SOURCE)
+        .args(["--mdfix", "--keep-source", "--verify", "--hwaccel", "none"]));
     let rebuilt = l6_and_source_range(&work.join("clip.mdfix.DV.mkv"));
     assert_eq!(rebuilt.len(), FRAMES);
     for (frame, &((max_dml, min_dml, max_cll, max_fall), min_pq, max_pq)) in
@@ -160,11 +213,5 @@ fn mdfix_takes_the_mastering_display_from_the_source_rpu_when_the_container_stat
             "frame {frame}: MaxCLL {max_cll}, MaxFALL {max_fall}"
         );
     }
-    let log = log_of(&output);
-    assert!(
-        log.contains(
-            "Mastering display peak 1000 nits, minimum 0.0001 nits from the source RPU's L6"
-        ),
-        "{log}"
-    );
+    log_of(&output)
 }

@@ -50,10 +50,10 @@ pub(super) fn admit(input_file: &str, detected: HdrFormat) -> Verdict {
             if metadata::sample_rpus(input_file).is_none() {
                 return Verdict::NotDolbyVision;
             }
-            return no_record(metadata::mediainfo_names_dolby_vision(input_file));
+            return no_record(metadata::mediainfo_reads_dolby_vision_record(input_file));
         }
         Probe::Unreadable if unsupported => return Verdict::NotDolbyVision,
-        Probe::NoRecord => return no_record(metadata::mediainfo_names_dolby_vision(input_file)),
+        Probe::NoRecord => return no_record(metadata::mediainfo_reads_dolby_vision_record(input_file)),
         Probe::Unreadable => {
             return Verdict::Refused(
                 Outcome::Refused,
@@ -67,11 +67,11 @@ pub(super) fn admit(input_file: &str, detected: HdrFormat) -> Verdict {
     judge_sample(record.profile(), metadata::sample_rpus(input_file))
 }
 
-/// ffprobe read the stream and no configuration record. Final only when MediaInfo names no Dolby
-/// Vision either: an older ffprobe does not read the record from Matroska, and a labelled file
+/// ffprobe read the stream and no configuration record. Final only when MediaInfo reads none
+/// either: an older ffprobe does not read the record from Matroska, and a labelled file
 /// must not get a final answer from it.
-pub(super) fn no_record(mediainfo_names_dolby_vision: bool) -> Verdict {
-    if mediainfo_names_dolby_vision {
+pub(super) fn no_record(mediainfo_reads_record: bool) -> Verdict {
+    if mediainfo_reads_record {
         return Verdict::Refused(
             Outcome::Refused,
             "MediaInfo names Dolby Vision, but ffprobe reads no Dolby Vision configuration record from this file; update FFmpeg (an older ffprobe does not read it from Matroska).".to_owned(),
@@ -215,7 +215,7 @@ mod tests {
     }
 
     #[test]
-    fn a_missing_record_is_final_only_when_mediainfo_names_no_dolby_vision() {
+    fn a_missing_record_is_final_only_when_mediainfo_reads_none_either() {
         let (outcome, reason) = refused(Some(no_record(false)));
         assert_eq!(outcome, Outcome::Final);
         assert!(

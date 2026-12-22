@@ -10,8 +10,6 @@ use crate::rpu_check::{self, RpuFormatKind};
 use crate::rpu_guard;
 
 pub fn check_hdr_format(input_file: &str) -> HdrFormat {
-    let path = Path::new(input_file);
-
     // 1. MediaInfo checks. Some HLG MKVs expose HLG only as
     // transfer_characteristics_Original while HDR_Format remains empty.
     let mut mi_hints = match Command::new("mediainfo")
@@ -43,6 +41,18 @@ pub fn check_hdr_format(input_file: &str) -> HdrFormat {
     };
     let dv_probe = format!("{} / {} / {}", mi_hints, mi_dv_text, mi_codec).to_lowercase();
 
+    hdr_format_from_probes(input_file, &mi_hints, &dv_probe)
+}
+
+/// The rest of [`check_hdr_format`], from what MediaInfo said: `mi_hints` (format and transfer) and
+/// `dv_probe` (those hints with the Dolby Vision fields and the codec, lowercased). MediaInfo
+/// versions differ in what they say about one file (26.12 names Dolby Vision in a raw stream, 26.01
+/// does not), so tests pass both texts themselves.
+pub(super) fn hdr_format_from_probes(
+    input_file: &str,
+    mi_hints: &str,
+    dv_probe: &str,
+) -> HdrFormat {
     if dv_probe.contains("dvhe") || dv_probe.contains("dolby vision") {
         if dv_probe.contains("dvhe.08") || dv_probe.contains("profile 8") {
             let rpu = probe_rpu_kind(input_file, "the configuration record's Profile 8 is kept");
@@ -63,9 +73,9 @@ pub fn check_hdr_format(input_file: &str) -> HdrFormat {
         return dv_format;
     }
 
-    let measurements = find_measurements_file(path).is_some();
+    let measurements = find_measurements_file(Path::new(input_file)).is_some();
 
-    if let Some(format) = classify_hdr_hints(&mi_hints, measurements) {
+    if let Some(format) = classify_hdr_hints(mi_hints, measurements) {
         return format;
     }
 
@@ -74,8 +84,8 @@ pub fn check_hdr_format(input_file: &str) -> HdrFormat {
 }
 
 /// MediaInfo's HDR format, profile and level of the video track (`dvhe.08`, "Dolby Vision, Version
-/// 1.0, Profile 7"); empty when MediaInfo does not run. In Matroska MediaInfo names Dolby Vision
-/// from the track's configuration record.
+/// 1.0, Profile 7"); empty when MediaInfo does not run. MediaInfo takes them from the track's
+/// configuration record and, since 26.12, from the RPUs of a stream without one.
 fn mediainfo_dolby_vision_fields(input_file: &str) -> String {
     match Command::new("mediainfo")
         .args([
@@ -89,12 +99,36 @@ fn mediainfo_dolby_vision_fields(input_file: &str) -> String {
     }
 }
 
-/// True when MediaInfo names Dolby Vision for the video track. `mkvdovi manifest` asks when
-/// ffprobe reads no configuration record (ROADMAP WS4.9): an older ffprobe does not read it from
+/// True when MediaInfo reads a Dolby Vision configuration record for the first video track. `mkvdovi
+/// manifest` asks when ffprobe reads none (ROADMAP WS4.9): an older ffprobe does not read it from
 /// Matroska, while MediaInfo does.
-pub fn mediainfo_names_dolby_vision(input_file: &str) -> bool {
-    let text = mediainfo_dolby_vision_fields(input_file).to_lowercase();
-    text.contains("dvhe") || text.contains("dolby vision")
+pub fn mediainfo_reads_dolby_vision_record(input_file: &str) -> bool {
+    Command::new("mediainfo")
+        .args([
+            "--Inform=Video;%HDR_Format%|%HDR_Format_Version%\\n",
+            input_file,
+        ])
+        .output()
+        .is_ok_and(|output| states_dolby_vision_version(&String::from_utf8_lossy(&output.stdout)))
+}
+
+/// Whether the first line of `formats|versions` (one line per video track) gives Dolby Vision a
+/// version. The first track is the one ffprobe is asked about. Only the configuration record
+/// has one (`dv_version_major`.`dv_version_minor`). MediaInfo 26.12 also names Dolby Vision from the
+/// RPUs alone, with every other field filled and the version empty. Both lists use the same order:
+/// `Dolby Vision / SMPTE ST 2094 App 4| / 1` is HDR10+ version 1 and a Dolby Vision without one.
+pub(super) fn states_dolby_vision_version(text: &str) -> bool {
+    text.lines()
+        .next()
+        .and_then(|track| track.split_once('|'))
+        .is_some_and(|(formats, versions)| {
+            formats
+                .split('/')
+                .zip(versions.split('/'))
+                .any(|(format, version)| {
+                    format.to_lowercase().contains("dolby vision") && !version.trim().is_empty()
+                })
+        })
 }
 
 /// What a sample of a Dolby Vision input's RPUs says (`mkvdovi manifest`, ROADMAP WS4.9).
