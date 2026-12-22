@@ -16,7 +16,7 @@
 use std::process::{Command, Stdio};
 use std::sync::OnceLock;
 
-use anyhow::{bail, Context, Result};
+use anyhow::{bail, Result};
 use serde_json::Value;
 
 /// What a refused `--read-url` may be instead: the analyzer's rule (`hdr_analyzer_mvp`
@@ -124,30 +124,36 @@ impl Address {
         &self.url
     }
 
-    /// Runs a tool that reads the address, and returns what it printed. A run that failed, or that
-    /// reports a failed read, is recorded.
+    /// Runs a tool that reads the address, and returns what it printed. A tool that does not start,
+    /// fails or reports a failed read is recorded.
     pub fn run(&self, command: &mut Command) -> Result<String> {
         let tool = command.get_program().to_string_lossy().into_owned();
         for proxy in PROXIES {
             command.env_remove(proxy);
         }
-        let output = command
-            .stdin(Stdio::null())
-            .output()
-            .with_context(|| format!("{tool} could not be started"))?;
+        let output = match command.stdin(Stdio::null()).output() {
+            Ok(output) => output,
+            Err(error) => bail!(self.record(format!("{tool} could not be started ({error})"))),
+        };
         let failed_read = String::from_utf8_lossy(&output.stderr)
             .lines()
             .any(|line| FAILED_READ.iter().any(|start| line.starts_with(start)));
-        if failed_read || !output.status.success() {
-            bail!(self.fail(&tool));
+        match String::from_utf8(output.stdout) {
+            Ok(text) if output.status.success() && !failed_read => Ok(text),
+            _ => bail!(self.fail(&tool)),
         }
-        String::from_utf8(output.stdout).with_context(|| format!("{tool} printed no UTF-8"))
     }
 
     /// Records that `tool` could not read the film, and returns that as a message. The first
     /// failure stays.
     pub fn fail(&self, tool: &str) -> String {
-        let reason = format!("{tool} could not read the film through {}", self.shown);
+        self.record(format!(
+            "{tool} could not read the film through {}",
+            self.shown
+        ))
+    }
+
+    fn record(&self, reason: String) -> String {
         self.failure.get_or_init(|| reason.clone());
         reason
     }

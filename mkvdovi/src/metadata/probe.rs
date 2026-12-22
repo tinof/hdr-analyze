@@ -63,14 +63,24 @@ fn run_mediainfo(film: Film<'_>, options: &[&str]) -> Result<Value> {
         None => external::get_command_output(cmd.arg(film.path()))?,
         Some(address) => address.run(cmd.arg(address.url()))?,
     };
-    let json: Value = serde_json::from_str(&out).context("Failed to parse mediainfo JSON")?;
-    if let Some(address) = film.address() {
-        // The film is Matroska with a video track, so an answer without one is no answer.
-        if first_video_track(&json).is_none() {
-            bail!(address.fail("mediainfo"));
-        }
+    let json = serde_json::from_str(&out).context("Failed to parse mediainfo JSON");
+    answered(film, "mediainfo", json, |json| {
+        first_video_track(json).is_some()
+    })
+}
+
+/// `json`, the answer of `tool`. The film has a video track, so an answer without one means that
+/// the tool could not read the film. Through an address that is a failed read.
+fn answered(
+    film: Film<'_>,
+    tool: &str,
+    json: Result<Value>,
+    has_video: impl FnOnce(&Value) -> bool,
+) -> Result<Value> {
+    match film.address() {
+        Some(address) if !json.as_ref().is_ok_and(has_video) => bail!(address.fail(tool)),
+        _ => json,
     }
-    Ok(json)
 }
 
 /// The first video track of a MediaInfo answer.
@@ -107,16 +117,15 @@ fn run_ffprobe(film: Film<'_>, show: &[&str]) -> Result<Value> {
     cmd.args(show);
     cmd.args(["-show_frames", "-read_intervals", "%+#1"]);
     let out = read_with_ffprobe(film, &mut cmd)?;
-    let json: Value = serde_json::from_str(&out).context("Failed to parse ffprobe JSON")?;
-    if let Some(address) = film.address() {
+    let json = serde_json::from_str(&out).context("Failed to parse ffprobe JSON");
+    answered(film, "ffprobe", json, |json| {
         let streams = json.get("streams").and_then(Value::as_array);
-        let video =
-            |stream: &Value| stream.get("codec_type").and_then(Value::as_str) == Some("video");
-        if !streams.is_some_and(|streams| streams.iter().any(video)) {
-            bail!(address.fail("ffprobe"));
-        }
-    }
-    Ok(json)
+        let mut kinds = streams
+            .into_iter()
+            .flatten()
+            .map(|stream| &stream["codec_type"]);
+        kinds.any(|kind| kind == "video")
+    })
 }
 
 /// Runs an ffprobe command on `film` and returns what it printed.

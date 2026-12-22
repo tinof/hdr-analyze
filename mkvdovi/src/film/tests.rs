@@ -94,6 +94,21 @@ fn a_tool_that_reports_a_failed_read_gives_no_answer_whatever_its_status() {
     assert_eq!(run(said), (Some("answer\n".to_owned()), None));
 }
 
+/// A probe that never ran proves nothing about the film either: without FFmpeg there is no check for
+/// unlabelled Dolby Vision.
+#[test]
+fn a_tool_that_cannot_be_started_is_a_failure_too() {
+    let address = Address::parse(URL).unwrap();
+    assert!(address
+        .run(&mut Command::new("/nonexistent/ffmpeg"))
+        .is_err());
+    let failure = address.failure().unwrap();
+    assert!(
+        failure.starts_with("/nonexistent/ffmpeg could not be started ("),
+        "{failure}"
+    );
+}
+
 #[cfg(unix)]
 #[test]
 fn no_proxy_setting_reaches_a_tool() {
