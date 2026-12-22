@@ -24,9 +24,19 @@ const SLOPE_LIMITS: (f64, f64) = (0.5, 2.0);
 /// [`ASSUMED_SCATTER`] codes.
 const MIN_RESIDUALS: usize = 6;
 const ASSUMED_SCATTER: f64 = 60.0;
+/// The typical scatter is never taken to be smaller than this. A film can open on a still picture
+/// with many keyframes and no scatter at all, and one keyframe of the next shot must not pass for
+/// certain because of it: this much error alone moves a lift that follows the mean by 25 codes.
+const MIN_SCATTER: f64 = 25.0;
 /// The typical scatter counts as this many extra keyframes in every shot's own scatter, so two
 /// keyframes that agree by chance do not make a shot certain.
 const PRIOR_WEIGHT: f64 = 2.0;
+/// L4 places the frames between the keyframes, and it is only trusted to do that near them. A shot
+/// is decoded in full when L4 moves the mean of the keyframes by more than the first limit, or
+/// puts a frame further than the second one above the brightest or below the darkest keyframe.
+/// The lift can be flat around a wrong estimate, so [`MAX_LIFT_SPREAD`] does not see this case.
+const MAX_ANCHOR_CORRECTION: f64 = 40.0;
+const MAX_ANCHOR_OVERREACH: f64 = 150.0;
 /// Points at which the lift is read across the uncertain range of the mean.
 const LIFT_SAMPLES: u32 = 9;
 /// A shot is uncertain when the lift differs by more than this over that range.
@@ -123,12 +133,25 @@ impl Estimator {
         let frames = shot.anchors.len();
         let positions: Vec<usize> = shot.keyframes.iter().map(|key| key.frame).collect();
         // Each keyframe stands for the frames nearest to it.
-        let represented: f64 = (0..frames)
-            .map(|frame| residuals[nearest(&positions, frame)])
-            .sum::<f64>()
-            / frames as f64;
+        let represented = |values: &[f64]| {
+            let sum: f64 = (0..frames)
+                .map(|frame| values[nearest(&positions, frame)])
+                .sum();
+            sum / frames as f64
+        };
         let mean_anchor = mean(shot.anchors.iter().map(|&anchor| f64::from(anchor)));
-        let mean_code = slope * mean_anchor + represented;
+        let mean_code = slope * mean_anchor + represented(&residuals);
+
+        let key_anchors: Vec<f64> = positions
+            .iter()
+            .map(|&frame| f64::from(shot.anchors[frame]))
+            .collect();
+        let correction = slope * (mean_anchor - represented(&key_anchors)).abs();
+        if correction > MAX_ANCHOR_CORRECTION
+            || slope * overreach(shot.anchors, &key_anchors) > MAX_ANCHOR_OVERREACH
+        {
+            return Decision::Full;
+        }
 
         let count = residuals.len() as f64;
         let variance = (squared_deviations(&residuals) + PRIOR_WEIGHT * self.typical_square(slope))
@@ -163,9 +186,21 @@ impl Estimator {
         if count < MIN_RESIDUALS {
             ASSUMED_SCATTER * ASSUMED_SCATTER
         } else {
-            sum / count as f64
+            (sum / count as f64).max(MIN_SCATTER * MIN_SCATTER)
         }
     }
+}
+
+/// How far the L4 of a shot goes above the highest or below the lowest L4 of its keyframes.
+fn overreach(anchors: &[u16], key_anchors: &[f64]) -> f64 {
+    let range = |values: &mut dyn Iterator<Item = f64>| {
+        values.fold((f64::MAX, f64::MIN), |(low, high), value| {
+            (low.min(value), high.max(value))
+        })
+    };
+    let (lowest, highest) = range(&mut anchors.iter().map(|&anchor| f64::from(anchor)));
+    let (key_lowest, key_highest) = range(&mut key_anchors.iter().copied());
+    (highest - key_highest).max(key_lowest - lowest)
 }
 
 fn mean(values: impl ExactSizeIterator<Item = f64>) -> f64 {
@@ -207,8 +242,8 @@ fn slope(keyframes: &[(f64, f64)]) -> f64 {
 
 /// The largest minus the smallest lift for a shot mean within `error` of `mean_code`.
 fn lift_spread(mean_code: f64, error: f64, studio_avg: u16) -> f64 {
-    let low = (mean_code - error).max(0.0);
-    let high = (mean_code + error).min(WHITE);
+    let low = (mean_code - error).clamp(0.0, WHITE);
+    let high = (mean_code + error).clamp(0.0, WHITE);
     let step = (high - low) / f64::from(LIFT_SAMPLES - 1);
     let (lowest, highest) =
         (0..LIFT_SAMPLES).fold((f64::MAX, f64::MIN), |(lowest, highest), index| {

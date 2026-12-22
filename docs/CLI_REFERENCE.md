@@ -77,11 +77,17 @@ changes or fails the run. If it has to stop early, its last line says why.
 #### Light measurement
 
 `--light` reads the studio's shots and per-frame brightness from the CM v2.9 metadata, decodes the
-keyframes, and decodes a shot in full only when it is not known well enough. That is a shot without
-a keyframe, or one whose keyframes leave the lift of the look uncertain by more than 20 PQ codes.
-Until 20 keyframes of the file are read, every shot is decoded in full. `--light` runs on the CPU.
-`--analysis-threads` sets the number of decode threads (default: all cores but one), and the files
-are the same for every thread count.
+keyframes, and decodes a shot in full only when it is not known well enough. That is:
+
+- a shot without a keyframe;
+- a shot whose keyframes leave the lift of the look uncertain by more than 20 PQ codes;
+- a shot that the studio's metadata puts far from its keyframes: by more than 40 codes on average,
+  or by more than 150 codes at its brightest or darkest picture;
+- every shot until 20 keyframes of the file are read.
+
+`--light` measures one pixel of every 2x2 block, and which one changes from block to block. It runs
+on the CPU. `--analysis-threads` sets the number of decode threads (default: all cores but one), and
+the files are the same for every thread count.
 
 It needs Matroska with one HEVC video track in 10-bit 4:2:0 PQ (an untagged track is read as PQ).
 Every picture needs a CM v2.9 RPU with L1 and L4, and the timestamps must provably follow the
@@ -91,7 +97,8 @@ streams, or an active area that the crop probes do not find. The line also says 
 measurement without `--light` still works.
 
 A `.bin` at the output path stops the run before it changes anything, because its readers would take
-the two for one measurement. An option that `--light` does not take also stops it that early. After
+the two for one measurement. So does an option that `--light` does not take, or an input that has
+the name of one of the output files. After
 these checks the run removes the sidecar and the AU table of an earlier run at that path. A film
 that is then refused, or a run that fails, leaves neither file.
 

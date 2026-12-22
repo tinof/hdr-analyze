@@ -54,7 +54,7 @@ fn warm_up(scatter: f64) -> TestShot {
     shot(vec![1000; 20], &codes, 819, 50.0)
 }
 
-/// Eleven shots with L4 ramps up and down and brightness that follows L4 at a slope of 1.25 with
+/// Twelve shots with L4 ramps up and down and brightness that follows L4 at a slope of 1.25 with
 /// noise; the prototype's script builds the same numbers with the same generator.
 fn film() -> Vec<TestShot> {
     let mut state = 7u64;
@@ -63,18 +63,19 @@ fn film() -> Vec<TestShot> {
         (state >> 8) % below
     };
     // Frames, L4 at the start and its step, noise, keyframe spacing, studio average, nits.
-    let plan: [(usize, i64, i64, i64, usize, u16, f64); 11] = [
+    let plan: [(usize, i64, i64, i64, usize, u16, f64); 12] = [
         (96, 900, 0, 8, 8, 819, 30.0),
         (60, 1200, 3, 9, 10, 900, 20.0),
         (48, 600, 1, 12, 12, 819, 2.0),
         (5, 800, 0, 0, 99, 819, 5.0),
         (72, 1500, 6, 10, 12, 1200, 80.0),
         (90, 700, 8, 90, 15, 819, 4.0),
-        (40, 1100, -13, 6, 20, 700, 9.0),
-        (40, 1100, -13, 6, 20, 700, 90.0),
+        (27, 1100, -6, 6, 20, 700, 9.0),
+        (27, 1100, -6, 6, 20, 700, 90.0),
         (24, 2200, 0, 5, 24, 1900, 300.0),
         (64, 650, 2, 200, 16, 600, 3.0),
         (30, 500, 10, 4, 10, 819, 1.0),
+        (40, 1100, -13, 6, 20, 700, 9.0),
     ];
     plan.into_iter()
         .map(|(frames, base, step, noise, spacing, studio_avg, nits)| {
@@ -114,12 +115,13 @@ fn the_film_is_decided_like_the_prototype_decides_it() {
         None, // no keyframe
         Some((2202.212467, false)),
         Some((1362.142111, false)),
-        Some((1114.590494, true)),
+        Some((1335.144232, true)),
         // The same L4 distance, but the picture is bright.
-        Some((1118.243534, false)),
-        Some((2809.0, false)),
-        None, // the keyframes leave 34 codes of error
-        Some((867.106988, false)),
+        Some((1338.885452, false)),
+        Some((2808.0, false)),
+        None, // the keyframes scatter too much
+        Some((864.982549, false)),
+        None, // L4 falls far below that of the last keyframe
     ];
     for (index, (decision, expected)) in decide_all(&film()).iter().zip(expected).enumerate() {
         match (decision, expected) {
@@ -180,38 +182,82 @@ fn the_slope_is_fitted_above_an_l4_range_of_30_and_stays_within_its_limits() {
         assert!((value - expected).abs() < 1e-6, "{value}, not {expected}");
     };
     // Brightness moves twice as much as L4: slope 1 at a range of 30, 2 at 31.
-    near(mean_with(30, [2000.0, 2060.0], 1100), 2030.0 + 85.0 / 2.0);
-    near(mean_with(31, [2000.0, 2062.0], 1100), 2031.0 + 84.5);
+    near(mean_with(30, [2000.0, 2060.0], 1050), 2030.0 + 35.0 / 2.0);
+    near(mean_with(31, [2000.0, 2062.0], 1050), 2031.0 + 34.5);
     // Slopes of 4 and 0.1 count as 2 and 0.5.
-    near(mean_with(100, [2000.0, 2400.0], 1200), 2200.0 + 150.0);
+    near(mean_with(100, [2000.0, 2400.0], 1080), 2200.0 + 30.0);
     near(
-        mean_with(100, [2000.0, 2010.0], 1200),
-        2005.0 + 150.0 * 0.5 / 2.0,
+        mean_with(100, [2000.0, 2010.0], 1080),
+        2005.0 + 30.0 * 0.5 / 2.0,
     );
 }
 
-/// The keyframe of the second shot has 34 codes at L4 1000, and the rest of the shot an L4 100
-/// lower: 34 - 100 * 9 / 10 is -56.
+/// The keyframe of the second shot has 20 codes at L4 1000, and the rest of the shot an L4 40
+/// lower: 20 - 40 * 9 / 10 is -16.
 #[test]
 fn an_estimate_below_black_is_black() {
-    let mut anchors = vec![900; 10];
+    let mut anchors = vec![960; 10];
     anchors[0] = 1000;
-    let dark = shot(anchors, &[(0, 34.0)], 819, 50.0);
+    let dark = shot(anchors, &[(0, 20.0)], 819, 50.0);
     let expected = Decision::Estimated {
         mean_code: 0.0,
-        decode_middle: true,
+        decode_middle: false,
     };
     assert_eq!(decide_all(&[warm_up(0.0), dark])[1], expected);
 }
 
-/// With one keyframe the error is the typical scatter: sqrt(20/19) times the warm-up's. The
-/// prototype reads a lift spread of 20 codes at a scatter of 20 and 22 at 21.
+/// Two keyframes that agree leave the typical scatter over sqrt(3) as the error, and the typical
+/// scatter is sqrt(20/19) times the warm-up's: 20.5 codes of error for 34.6 and 21.5 for 36.4.
+/// The prototype reads a lift spread of 20 codes and 22 there.
 #[test]
 fn a_lift_that_can_move_by_more_than_20_codes_needs_every_frame() {
-    let single = || shot(vec![1000; 3], &[(0, 900.0)], 819, 50.0);
-    let second = |scatter| decide_all(&[warm_up(scatter), single()])[1];
-    assert!(matches!(second(20.0), Decision::Estimated { .. }));
-    assert_eq!(second(21.0), Decision::Full);
+    let second = |scatter| decide_all(&[warm_up(scatter), pair()])[1];
+    assert!(matches!(second(34.6), Decision::Estimated { .. }));
+    assert_eq!(second(36.4), Decision::Full);
+}
+
+fn pair() -> TestShot {
+    shot(vec![1000; 4], &[(0, 900.0), (2, 900.0)], 819, 50.0)
+}
+
+/// A film can open on a black screen or a logo: many keyframes, and not one code of scatter.
+/// That says nothing about the shots after it, so a single keyframe still does not settle one
+/// whose lift depends on its mean. Two that agree do.
+#[test]
+fn a_still_opening_does_not_make_a_single_keyframe_certain() {
+    let single = shot(vec![1000; 4], &[(0, 900.0)], 819, 50.0);
+    assert_eq!(decide_all(&[warm_up(0.0), single])[1], Decision::Full);
+    let two = decide_all(&[warm_up(0.0), pair()])[1];
+    assert!(matches!(two, Decision::Estimated { .. }));
+}
+
+/// The one keyframe has L4 1000, the slope is 1, and at 2000 codes no error moves the lift. So
+/// only the limits on what L4 may add decide: 40 codes on the mean of the shot, 150 codes at its
+/// brightest or darkest frame.
+#[test]
+fn a_shot_that_l4_puts_far_from_its_keyframes_needs_every_frame() {
+    let is_full = |others: [u16; 3]| {
+        let anchors = vec![1000, others[0], others[1], others[2]];
+        let second = shot(anchors, &[(0, 2000.0)], 819, 90.0);
+        decide_all(&[warm_up(0.0), second])[1] == Decision::Full
+    };
+    // The mean lies 39.75 and 40.5 codes away.
+    assert!(!is_full([1053; 3]));
+    assert!(is_full([1054; 3]));
+    assert!(!is_full([947; 3]));
+    assert!(is_full([946; 3]));
+    // The mean stays at 1000, and one frame lies 150 or 151 codes away.
+    assert!(!is_full([1150, 900, 950]));
+    assert!(is_full([1151, 900, 949]));
+    assert!(!is_full([850, 1100, 1050]));
+    assert!(is_full([849, 1100, 1051]));
+}
+
+/// A range that ends below black or above white is one point: the lift does not move there.
+#[test]
+fn a_mean_outside_the_codes_has_no_lift_spread() {
+    assert_eq!(lift_spread(-100.0, 50.0, 0), 0.0);
+    assert_eq!(lift_spread(4300.0, 50.0, 0), 0.0);
 }
 
 /// 20 single keyframes say nothing about the scatter inside a shot. A shot of 5 keyframes that
@@ -225,7 +271,7 @@ fn the_scatter_is_assumed_until_six_residuals_are_known() {
             .collect();
         let codes: Vec<(usize, f64)> = (0..count).map(|frame| (frame, 900.0)).collect();
         shots.push(shot(vec![1000; count], &codes, 819, 50.0));
-        shots.push(shot(vec![1000; 3], &[(0, 900.0)], 819, 50.0));
+        shots.push(pair());
         *decide_all(&shots).last().unwrap()
     };
     assert_eq!(last(5), Decision::Full);
