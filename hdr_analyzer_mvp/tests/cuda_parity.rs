@@ -18,6 +18,9 @@
 //! Every run also writes `--dump-pq-hist` (ROADMAP WS7.1): the 4096-bin PQ histograms must be
 //! byte-identical too, 64 header bytes plus 16 KiB per frame.
 //!
+//! Every run of an MKV clip also writes `--live-log` (ROADMAP P15.7), whose shots and rows must
+//! be those of its sidecar and AU table.
+//!
 //! `nvdec_cpu_analysis_matches_software_decode` (ROADMAP E12.2) runs CPU analysis of NVDEC
 //! frames (`--hwaccel cuda` without GPU analysis) against software decode (`--hwaccel none`):
 //! `.bin` and sidecar byte-identical, every NVDEC frame repacked, the same crop-monitor report.
@@ -32,6 +35,9 @@ use std::process::Command;
 
 use dovi84_composer::Composer;
 use serde_json::Value;
+
+#[path = "support/live_log.rs"]
+mod live_log;
 
 const PQ_VAR: &str = "HDR_ANALYZE_CUDA_PARITY_PQ";
 const HLG_VAR: &str = "HDR_ANALYZE_CUDA_PARITY_HLG";
@@ -155,8 +161,10 @@ fn run_analyzer(
     let au_table = clip
         .extension()
         .is_some_and(|extension| extension.eq_ignore_ascii_case("mkv"));
+    let live_log_path = PathBuf::from(format!("{}.live.jsonl", bin.display()));
     if au_table {
         command.arg("--au-table");
+        command.arg("--live-log").arg(&live_log_path);
     }
     let output = command.output().expect("run analyzer");
     let stdout = String::from_utf8_lossy(&output.stdout);
@@ -176,18 +184,30 @@ fn run_analyzer(
     let sidecar_path = PathBuf::from(format!("{}.l1.json", bin.display()));
     let sidecar_text = std::fs::read_to_string(&sidecar_path)
         .unwrap_or_else(|error| panic!("{label}: read {}: {error}", sidecar_path.display()));
+    let sidecar: Value = serde_json::from_str(&sidecar_text).expect("parse L1 sidecar");
+    let au_table: Option<Value> = au_table.then(|| {
+        let path = PathBuf::from(format!("{}.au.json", bin.display()));
+        let text = std::fs::read_to_string(&path)
+            .unwrap_or_else(|error| panic!("{label}: read {}: {error}", path.display()));
+        serde_json::from_str(&text).expect("parse AU table")
+    });
+    if let Some(table) = &au_table {
+        // The shots written while the film was measured are the finished ones, on the GPU too.
+        let text = std::fs::read_to_string(&live_log_path).expect("read live log");
+        let log: Vec<Value> = text
+            .lines()
+            .map(|line| serde_json::from_str(line).expect("parse live log"))
+            .collect();
+        let shots = live_log::assert_log_matches(&log, &sidecar, table);
+        eprintln!("{label} [{hwaccel}]: {} live shots", shots.len());
+    }
     Run {
         bin: std::fs::read(bin).expect("read measurements"),
-        sidecar: serde_json::from_str(&sidecar_text).expect("parse L1 sidecar"),
+        sidecar,
         sidecar_text,
         stdout: stdout.into_owned(),
         frame_stats: std::fs::read_to_string(&stats_path).expect("read frame stats"),
-        au_table: au_table.then(|| {
-            let path = PathBuf::from(format!("{}.au.json", bin.display()));
-            let text = std::fs::read_to_string(&path)
-                .unwrap_or_else(|error| panic!("{label}: read {}: {error}", path.display()));
-            serde_json::from_str(&text).expect("parse AU table")
-        }),
+        au_table,
         pq_hist: std::fs::read(&pq_hist_path).expect("read PQ histogram dump"),
     }
 }
