@@ -81,6 +81,29 @@ and a brighter HLG title in the development corpus for WS4.13.
   justifies builder, manifest, player and preview changes. No HDR10-trained residual model
   without held-out HLG references. Keep P14 reshaping and P16.6 separate.
 
+### 2026-12-22: WS4.26 Measure a graded film from its keyframes (PR #233)
+
+- [WS4.26][gpu] `hdr_analyzer_mvp --light`: the studio's shot list, every keyframe, and a full decode only of shots
+  whose lift is uncertain. Gate: on 12 development cuts no lift, L8 or L2 code more than 20 off; equal files
+  for every thread count; ordinary runs byte-identical.
+- **Result:** `--light` reads the shots (`scene_refresh_flag`) and L4 of a CM v2.9 film, decodes every keyframe, and
+  decodes a shot in full when its keyframes do not settle its lift. It writes sidecar version 10
+  (`analysis.sampling`) and the AU table, no `.bin`. No reader accepts version 10 before WS4.27.
+- **Evidence:** the yardstick is a full decode on the studio's own shot list. On 12 cuts of a minute (224 shots) the
+  worst lift is 9 codes off and the worst L8 or L2 code 3, with equal files for 1 and 3 threads. Ordinary runs
+  write the same bytes as `main` on four clips (two graded films, PQ, HLG) with four option sets. Workspace tests,
+  both clippy runs, the L1 gate and `cuda-parity` on Modal pass.
+- **Found in review:** each cut starts in the warm-up, which hid a weak spot. Behind a still opening of 20
+  keyframes, a shot of 14 pictures whose L4 rises far above that of its two keyframes came out 98 codes off. A
+  shot is now decoded in full when L4 moves its mean by more than 40 codes or one picture by more than 150, and
+  the scatter between keyframes is never taken below 25 codes. In simulations on the same measurements (still
+  openings, the cuts joined in 12 random orders) the worst lift is 18, for at most 2% more pictures.
+- **Not settled:** those limits were chosen on all 12 cuts, so no unseen cut is left. WS4.28 checks a whole film.
+- **Damaged films:** FFmpeg 8 drops a picture whose reference is missing, and the film is refused. FFmpeg 7.1 and
+  older fill the gap with grey and do not say so; `--light` then measures what a full run measures.
+- **Speed:** on three cores of the Oracle host, with its services running, 0.8 and 0.5 times playback speed on two
+  dark cuts, before the review fixes. Decoding takes nearly all of it, about 0.2 s of CPU per 4K picture.
+
 ### 2026-12-22: P15.7 Final shots while the analysis runs (PR #232)
 
 - [P15.7][desk] The analyzer reads a loopback URL (`--read-url`) and logs each shot once it is final. Gate: live
