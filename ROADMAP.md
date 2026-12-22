@@ -492,6 +492,17 @@ The detailed gap table and validation method live in
 - [WS4.17][desk] The owner's verdicts reach the advisor's prompt. Gate: tests red on the parent.
 - [WS4.18][desk] Look file version 2: a look per sequence of shots, in `mkvdovi` and the advisor.
   Gate: tests red on the parent; a version 1 file gives the same RPU. Needs: WS4.16.
+- **Light measurement (owner, 2026-12-22):** a CM v2.9 Dolby Vision film gets its look manifest on a host
+  without a GPU, and feeds the player while it is measured.
+- **Decided 2026-12-22 (agent, recommended; owner may override):** no shot's lift more than 20 codes from a full
+  decode on the studio's shot list. Not taken: keyframes alone, up to 98 codes off.
+- [WS4.26][gpu] `hdr_analyzer_mvp --light`: the studio's shot list, every keyframe, and a full decode only of shots
+  whose lift is uncertain. Gate: on 12 development cuts no lift, L8 or L2 code more than 20 off; equal files
+  for every thread count; ordinary runs byte-identical.
+- [WS4.27][desk] `mkvdovi manifest` asks for the light measurement and reads sidecar v10. Gate: a light sidecar never
+  passes as a full one, nor the reverse; HDR10 and HLG manifests byte-identical. Needs: WS4.26.
+- [WS4.28][desk] Live chunks for these films through the live manifest format (P15.6, P15.8). Gate: joined chunks
+  equal the finished manifest; a rerun gives the same chunks. Needs: WS4.27, P15.8.
 
 ### WS5: CM metadata XML export
 
