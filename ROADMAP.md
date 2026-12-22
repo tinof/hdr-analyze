@@ -624,13 +624,16 @@ The detailed gap table and validation method live in
 ### E1: regression gates
 
 - **Status:** Core complete. CI runs the L1 regression gate, the `--features cuda` clippy and
-  synthetic accuracy; E1.2 answered; gate (3) is met by E1.3 ([log](docs/ROADMAP_LOG.md)). Open: E1.4.
+  synthetic accuracy; E1.2 answered; gate (3) is met by E1.3 ([log](docs/ROADMAP_LOG.md)). Open: E1.4, E1.5.
 - **Gate:** (owner, 2026-10-17; (2) on Modal since 2026-12-19) (1) the WS0 gate (step 1 merged
   into WS0.1). (2) A CI job runs `scripts/gpu-parity.sh` on Modal for PRs from this repository's
   branches whose diff touches a `cuda-parity` path (`.claude/workflow.md` "## Gates"; owner,
   2026-12-21), never for fork PRs (outside code with the token), and blocks on failure. (3) A CI job compiles `kernels.cu` with NVRTC from the pip wheel, without a GPU, and is
   red on a deliberately broken kernel.
 - [E1.4][desk] The CI job of gate (2). Gate: gate (2). Needs: E1.2 (yes).
+- [E1.5][gpu] `every_chroma_pair_gets_the_same_hue_bin_on_the_gpu_and_the_cpu` once ended in a stack overflow on
+  Modal (L4, 2026-12-22); the same commit passed when repeated. Find the cause before E1.4 blocks on it. Gate: the
+  cause named, or 20 runs of that test without a crash.
 
 ### E2: crop detection
 
