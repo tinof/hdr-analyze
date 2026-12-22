@@ -1,5 +1,5 @@
-//! One picture measured for `--light`: the PQ path of `analyze_native_frame_cropped` on every
-//! second pixel both ways.
+//! One picture measured for `--light`: the PQ path of `analyze_native_frame_cropped` on one pixel
+//! of every 2x2 block.
 //!
 //! It runs on one thread and sums in pixel order, because the workers already take a core each and
 //! a sum of floating-point rows must not depend on how threads share them.
@@ -13,9 +13,10 @@ use crate::analysis::frame::{
 };
 use crate::crop::CropRect;
 
-/// Every second pixel of a row and every second row. The chroma of 4:2:0 video has that spacing
-/// too, so each chroma sample is read once.
-const STRIDE: usize = 2;
+/// Side of the blocks. The chroma of 4:2:0 video has that spacing too, so each chroma sample is
+/// read once. Which pixel of a block is read changes from block to block: always the same one
+/// would see only every second row and column, and miss half of a picture of fine lines.
+const BLOCK: usize = 2;
 
 /// What `--light` records of a picture; the fields mean what they mean in `FrameL1Measurement`,
 /// over the sampled pixels.
@@ -62,13 +63,19 @@ pub fn measure_picture(
     let (mut sum_luma, mut sum_max_rgb, mut sum_light) = (0.0f64, 0.0f64, 0u64);
     let mut highest = 0.0f32;
     let mut count = 0u64;
-    for y in (crop.y as usize..bottom as usize).step_by(STRIDE) {
-        let (luma, cb, cr) = (
-            row(picture, 0, y),
-            row(picture, 1, y / 2),
-            row(picture, 2, y / 2),
-        );
-        for x in (crop.x as usize..right as usize).step_by(STRIDE) {
+    let (right, bottom) = (right as usize, bottom as usize);
+    for (line, top) in (crop.y as usize..bottom).step_by(BLOCK).enumerate() {
+        let rows = [top, (top + 1).min(bottom - 1)].map(|y| {
+            (
+                row(picture, 0, y),
+                row(picture, 1, y / 2),
+                row(picture, 2, y / 2),
+            )
+        });
+        for (column, left) in (crop.x as usize..right).step_by(BLOCK).enumerate() {
+            // The right column in every second row of blocks, the lower row in every second column.
+            let x = (left + line % 2).min(right - 1);
+            let (luma, cb, cr) = &rows[column % 2];
             let code = luma(x);
             let rgb = pq_rgb(code, cb(x / 2), cr(x / 2));
             let [red, green, blue] = rgb;
@@ -168,12 +175,42 @@ mod tests {
         assert!((measured.avg_luma_pq - expected.avg_luma_pq).abs() < 1e-12);
     }
 
-    /// Only the pixels at even offsets from the corner of the crop are read, and none outside.
+    /// Neutral luma that alternates between two codes, so a sample that always took the same pixel
+    /// of a block would see only one of them. Every pixel is the expected value.
+    #[test]
+    fn fine_lines_and_checks_measure_like_every_pixel() {
+        let patterns: [fn(usize, usize) -> usize; 5] = [
+            |_, y| y % 2,
+            |x, _| x % 2,
+            |x, y| (x + y) % 2,
+            |_, y| y / 2 % 2,
+            |x, _| x / 2 % 2,
+        ];
+        for (index, pattern) in patterns.iter().enumerate() {
+            let picture = picture(|plane, x, y| match plane {
+                0 => [240, 320][pattern(x, y)],
+                _ => 512,
+            });
+            let expected = full(&picture, 0.1);
+            let measured = measure_picture(&picture, &CROP, 0.1).unwrap();
+            let difference = 4095.0 * (measured.avg_max_rgb_pq - expected.avg_max_rgb_pq);
+            assert!(
+                difference.abs() < 1e-6,
+                "pattern {index}: {difference} codes"
+            );
+            assert_eq!(measured.max_rgb_pq, expected.max_rgb_pq, "pattern {index}");
+        }
+    }
+
+    /// One pixel of every 2x2 block is read: the right column in every second row of blocks and
+    /// the lower row in every second column of them. None is read outside the crop.
     #[test]
     fn the_other_pixels_do_not_count() {
         let expected = measure_picture(&picture(gradient), &CROP, 0.1).unwrap();
         let disturbed = picture(|plane, x, y| {
-            let sampled = plane > 0 || (x % 2 == 0 && y % 2 == 0);
+            // The corner of the crop is on even pixels, and at an odd block row (6 / 2).
+            let (column, line) = (x / 2 + CROP.x as usize / 2, y / 2 + CROP.y as usize / 2);
+            let sampled = plane > 0 || (x % 2 == line % 2 && y % 2 == column % 2);
             let shift = usize::from(plane > 0);
             let (left, top) = (CROP.x as usize >> shift, CROP.y as usize >> shift);
             let inside = (left..left + (CROP.width as usize >> shift)).contains(&x)
