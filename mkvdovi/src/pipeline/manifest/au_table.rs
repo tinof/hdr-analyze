@@ -124,20 +124,26 @@ impl AuTable {
             .map_err(|error| format!("the AU table does not parse ({error})"))
     }
 
-    /// The table describes `input` as it is now: its file name, size and both chunk digests.
+    /// [`TableSource::check`] of the table's source.
     pub(super) fn check_source(&self, input: &Path, identity: &FileIdentity) -> Result<(), String> {
-        let source = &self.source;
+        self.source.check(input, identity)
+    }
+}
+
+impl TableSource {
+    /// The table describes `input` as it is now: its file name, size and both chunk digests.
+    pub(super) fn check(&self, input: &Path, identity: &FileIdentity) -> Result<(), String> {
         let name = input.file_name().map(|name| name.to_string_lossy());
-        if name.as_deref() != Some(source.file_name.as_str()) {
+        if name.as_deref() != Some(self.file_name.as_str()) {
             return Err(format!(
                 "the AU table describes '{}', not '{}'",
-                source.file_name,
+                self.file_name,
                 name.unwrap_or_default()
             ));
         }
-        if source.size_bytes != identity.size_bytes
-            || source.head_sha256 != hex(&identity.head)
-            || source.tail_sha256 != hex(&identity.tail)
+        if self.size_bytes != identity.size_bytes
+            || self.head_sha256 != hex(&identity.head)
+            || self.tail_sha256 != hex(&identity.tail)
         {
             return Err("the input's size or chunk digests differ from the AU table's".into());
         }

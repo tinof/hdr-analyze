@@ -1,8 +1,9 @@
 # Live manifest (P15.6)
 
 Status, 2026-12-22: the format, its parser and writer, and the matcher are implemented in
-`dovi_rpu_builder::manifest`. No program writes or reads live manifests yet. `mkvdovi manifest
---live-dir` (ROADMAP P15.8) and the NuvioTV fork (its step DV4.20) are the first planned users.
+`dovi_rpu_builder::manifest`. [`mkvdovi manifest --live-dir`](#mkvdovi-manifest---live-dir) writes
+live manifests (P15.8). No program reads them yet; the NuvioTV fork (its step DV4.20) is the first
+planned reader.
 
 ## Purpose
 
@@ -154,6 +155,53 @@ compare the two. A chunk of another file is always code 8.
 `matches_playback(&PlaybackManifest)` compares a complete live manifest with the finished one and
 names the first difference. It leaves out the sidecar's version and digest and the `rpu.level6`
 fields in `provisional`. A producer runs it on its own reader before it writes the last chunk.
+
+## `mkvdovi manifest --live-dir`
+
+`mkvdovi manifest <input> --live-dir <dir>` writes the parts of a live manifest while the analyzer
+measures, and the [playback manifest](PLAYBACK_MANIFEST.md#mkvdovi-manifest) at the end as without
+the flag. With `--read-url` this starts while the film is still being downloaded. Code:
+`mkvdovi/src/pipeline/manifest/live/`.
+
+| File in `<dir>` | When it appears |
+|---|---|
+| `header.json` | once the analyzer knows the crop, before the first shot is final |
+| `chunk-000000.json`, `chunk-000001.json`, ... | once every shot of the chunk is final |
+| the chunk with `last: true` | after the finished manifest is written |
+
+- Each file is written under `<name>.tmp` and then renamed. A `.json` file is complete from the
+  moment its name is there.
+- A chunk closes at the first final shot that brings it to 240 pictures or more. The film's last
+  shot never closes one, because the last chunk needs a shot. It takes everything that is left.
+- For HDR10 the looks `auto` and a look file take light levels from three shots on each side. A
+  shot goes out once those are final. `l3`, no look and HLG do not wait.
+- The borders depend on the shots and their order, never on time. The same film gives the same
+  files on every machine with the same versions, analyzer build and settings.
+- The header's `rpu` comes from the conversion's configuration phase, run before the first shot. A
+  MaxCLL or MaxFALL that the source does not state gets mkvdovi's default there (1000 and 400 nits)
+  and is listed in `provisional`.
+- mkvdovi reads its own chunks back and runs `matches_playback` before it writes the last one. On a
+  difference it warns and writes no last chunk. The finished manifest is written all the same.
+- A problem with the parts never fails the run. A chunk that cannot be written, or an analyzer that
+  stops its [live log](FORMAT_COMPATIBILITY.md#live-log), ends them with a warning.
+
+`--live-dir` always measures afresh, because the parts come from the analyzer's live log. The log
+stays in the work directory as `<stem>.live-<n>.jsonl`. These runs are refused before the analysis:
+
+- `<dir>` is not empty, or another file of the run would go into it. A rerun needs a new directory.
+- The film is Dolby Vision, or the shots come from `--rpu`.
+- `--analysis-quality fast`, which skips frames.
+
+The last line of the output says how it ended. `--quiet` leaves it out.
+
+| Last line | Finished manifest | Exit status |
+|---|---|---:|
+| `Live manifest: <n> chunks written to <dir>, the last one included.` | written | 0 |
+| `Live manifest: <n> chunks written to <dir>, without the last one.` | written | 0 |
+| the same line, after a line that gives the reason | not written | 1 |
+| the reason of a final refusal, after that line | not written | 65 |
+
+A run that is refused before the analysis prints only its reason and writes nothing into `<dir>`.
 
 ## Matching
 

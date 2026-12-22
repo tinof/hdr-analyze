@@ -8,6 +8,7 @@ use std::sync::mpsc;
 use std::thread;
 use std::time::{Duration, Instant};
 
+use crate::film::command_line;
 use crate::progress::{self, ByteProgress, Spinner};
 
 /// Find a specific tool on PATH.
@@ -481,7 +482,11 @@ pub fn run_command_inherit_stderr(cmd: &mut Command, log_path: &Path) -> Result<
     let log_file = File::create(log_path).context("Failed to create log file")?;
     let mut log_writer = std::io::BufWriter::new(log_file);
 
-    writeln!(log_writer, "Running command (stderr inherited): {:?}", cmd)?;
+    writeln!(
+        log_writer,
+        "Running command (stderr inherited): {}",
+        command_line(cmd)
+    )?;
 
     cmd.stdout(Stdio::piped());
     cmd.stderr(Stdio::inherit());

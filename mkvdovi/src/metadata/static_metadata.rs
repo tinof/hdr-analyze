@@ -4,7 +4,10 @@ use std::collections::HashMap;
 use std::fs;
 use std::path::Path;
 
+use super::probe::video_tracks;
 use super::{find_details_file, get_mediainfo_json, L1Sidecar, MeasuredLightLevels};
+use crate::film::Film;
+use crate::progress;
 
 /// Store a source-stated MaxCLL / MaxFALL. Zero means "unknown" in CTA-861.3, so it is not a
 /// stated value and never replaces one.
@@ -55,70 +58,68 @@ pub(super) fn parse_details_number(s: &str) -> Option<f64> {
     }
 }
 
-/// Static HDR metadata the source states (MediaInfo, then a Details.txt override for
-/// MaxCLL/MaxFALL), without defaults for what is missing.
-pub fn read_static_metadata(input_file: &str) -> HashMap<String, f64> {
+/// The mastering display and the light levels in MediaInfo's answer.
+pub(super) fn mediainfo_static_metadata(json: &Value) -> HashMap<String, f64> {
     let mut meta: HashMap<String, f64> = HashMap::new();
-
-    // Try MediaInfo
-    if let Ok(json) = get_mediainfo_json(input_file) {
-        if let Some(tracks) = json
-            .get("media")
-            .and_then(|m| m.get("track"))
-            .and_then(|t| t.as_array())
+    for track in video_tracks(json) {
+        // Parse MasteringDisplay_Luminance
+        if let Some(mdl) = track
+            .get("MasteringDisplay_Luminance")
+            .and_then(|s| s.as_str())
         {
-            for track in tracks {
-                if track.get("@type").and_then(|s| s.as_str()) == Some("Video") {
-                    // Parse MasteringDisplay_Luminance
-                    if let Some(mdl) = track
-                        .get("MasteringDisplay_Luminance")
-                        .and_then(|s| s.as_str())
-                    {
-                        let re_max = Regex::new(r"max: ([0-9.]+)").unwrap();
-                        let re_min = Regex::new(r"min: ([0-9.]+)").unwrap();
+            let re_max = Regex::new(r"max: ([0-9.]+)").unwrap();
+            let re_min = Regex::new(r"min: ([0-9.]+)").unwrap();
 
-                        if let Some(caps) = re_max.captures(mdl) {
-                            if let Ok(v) = caps[1].parse::<f64>() {
-                                meta.insert("max_dml".to_string(), v);
-                            }
-                        }
-                        if let Some(caps) = re_min.captures(mdl) {
-                            if let Ok(v) = caps[1].parse::<f64>() {
-                                meta.insert("min_dml".to_string(), v);
-                            }
-                        }
-                    }
-
-                    // Parse MasteringDisplay_ColorPrimaries
-                    if let Some(mdcp) = track
-                        .get("MasteringDisplay_ColorPrimaries")
-                        .and_then(|s| s.as_str())
-                    {
-                        if let Some((gx, gy, bx, by, rx, ry, wpx, wpy)) =
-                            parse_mastering_display_color_primaries(mdcp)
-                        {
-                            meta.insert("md_gx".to_string(), gx as f64);
-                            meta.insert("md_gy".to_string(), gy as f64);
-                            meta.insert("md_bx".to_string(), bx as f64);
-                            meta.insert("md_by".to_string(), by as f64);
-                            meta.insert("md_rx".to_string(), rx as f64);
-                            meta.insert("md_ry".to_string(), ry as f64);
-                            meta.insert("md_wpx".to_string(), wpx as f64);
-                            meta.insert("md_wpy".to_string(), wpy as f64);
-                        }
-                    }
-                    for (field, key) in [("MaxCLL", "max_cll"), ("MaxFALL", "max_fall")] {
-                        if let Some(v) = track_light_level(track, field) {
-                            insert_light_level(&mut meta, key, v);
-                        }
-                    }
+            if let Some(caps) = re_max.captures(mdl) {
+                if let Ok(v) = caps[1].parse::<f64>() {
+                    meta.insert("max_dml".to_string(), v);
+                }
+            }
+            if let Some(caps) = re_min.captures(mdl) {
+                if let Ok(v) = caps[1].parse::<f64>() {
+                    meta.insert("min_dml".to_string(), v);
                 }
             }
         }
+
+        // Parse MasteringDisplay_ColorPrimaries
+        if let Some(mdcp) = track
+            .get("MasteringDisplay_ColorPrimaries")
+            .and_then(|s| s.as_str())
+        {
+            if let Some((gx, gy, bx, by, rx, ry, wpx, wpy)) =
+                parse_mastering_display_color_primaries(mdcp)
+            {
+                meta.insert("md_gx".to_string(), gx as f64);
+                meta.insert("md_gy".to_string(), gy as f64);
+                meta.insert("md_bx".to_string(), bx as f64);
+                meta.insert("md_by".to_string(), by as f64);
+                meta.insert("md_rx".to_string(), rx as f64);
+                meta.insert("md_ry".to_string(), ry as f64);
+                meta.insert("md_wpx".to_string(), wpx as f64);
+                meta.insert("md_wpy".to_string(), wpy as f64);
+            }
+        }
+        for (field, key) in [("MaxCLL", "max_cll"), ("MaxFALL", "max_fall")] {
+            if let Some(v) = track_light_level(track, field) {
+                insert_light_level(&mut meta, key, v);
+            }
+        }
     }
+    meta
+}
+
+/// Static HDR metadata the source states (MediaInfo, then a Details.txt override for
+/// MaxCLL/MaxFALL), without defaults for what is missing.
+pub fn read_static_metadata<'a>(film: impl Into<Film<'a>>) -> HashMap<String, f64> {
+    let film = film.into();
+    // Try MediaInfo
+    let mut meta = get_mediainfo_json(film)
+        .map(|json| mediainfo_static_metadata(&json))
+        .unwrap_or_default();
 
     // Details.txt override (MaxCLL/MaxFALL only; mastering display comes from container metadata)
-    if let Some(details_path) = find_details_file(Path::new(input_file)) {
+    if let Some(details_path) = find_details_file(Path::new(film.path())) {
         if let Ok(content) = fs::read_to_string(details_path) {
             let re_cll = Regex::new(r"(?i)MaxCLL\s*:\s*([0-9.,]+)").unwrap();
             let re_fall = Regex::new(r"(?i)MaxFALL\s*:\s*([0-9.,]+)").unwrap();
@@ -165,17 +166,17 @@ pub fn apply_static_defaults(meta: &mut HashMap<String, f64>, keys: &[&str], hlg
     for &(key, default, label) in fallbacks {
         if keys.contains(&key) && !meta.contains_key(key) {
             if hlg_source {
-                crate::progress::print_info(&format!(
+                progress::print_info(&format!(
                     "{label} not in source metadata (usual for HLG); using default {default:.4} nits for L6."
                 ));
                 meta.insert(key.to_string(), default);
                 continue;
             }
-            eprintln!(
+            progress::print_plain(&format!(
                 "WARNING: {} not found in source metadata; using default {:.4} nits for the Dolby Vision L6 block. \
                  Use mediainfo to verify the source has mastering display / light-level metadata.",
                 label, default
-            );
+            ));
             meta.insert(key.to_string(), default);
         }
     }
@@ -287,17 +288,17 @@ pub(super) fn parse_mastering_display_color_primaries(
 
 /// Detect source mastering-display primaries from MediaInfo.
 /// Warns and returns BT.2020 (index 2) when primaries cannot be determined.
-pub fn detect_source_primaries(input_file: &str) -> u8 {
-    match get_mediainfo_json(input_file)
+pub fn detect_source_primaries<'a>(film: impl Into<Film<'a>>) -> u8 {
+    match get_mediainfo_json(film)
         .ok()
         .and_then(|json| detect_source_primaries_from_mediainfo(&json))
     {
         Some(idx) => idx,
         None => {
-            eprintln!(
+            progress::print_plain(
                 "WARNING: Source color primaries not detected from MediaInfo; \
                  defaulting to BT.2020 (L9 index 2). \
-                 Use --source-primaries 0 to override if content was mastered on P3-D65."
+                 Use --source-primaries 0 to override if content was mastered on P3-D65.",
             );
             2
         }

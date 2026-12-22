@@ -9,10 +9,9 @@
 //! ([`Outcome::Final`], exit status 65): asking again gives the same answer. A refusal because a
 //! tool could not read the file stays [`Outcome::Refused`] (exit status 1).
 
-use std::path::Path;
-
 use super::Outcome;
 use crate::cli::{Args, CmVersion, LookChoice};
+use crate::film::Film;
 use crate::metadata::{self, HdrFormat, RpuSample};
 use crate::verify::dv_record::{self, Probe};
 
@@ -38,22 +37,22 @@ pub(super) enum Verdict {
 /// Vision formats go through the configuration record and the RPU sample; an unsupported format
 /// does when it has a record (Profile 5 arrives this way, through its RPU's profile), or when it
 /// has readable RPUs and no record, which is final like any Dolby Vision file without one.
-pub(super) fn admit(input_file: &str, detected: HdrFormat) -> Verdict {
+pub(super) fn admit(film: Film<'_>, detected: HdrFormat) -> Verdict {
     let unsupported = match detected {
         HdrFormat::DolbyVisionP8 | HdrFormat::DolbyVisionMel | HdrFormat::DolbyVisionFel => false,
         HdrFormat::Unsupported => true,
         _ => return Verdict::NotDolbyVision,
     };
-    let record = match dv_record::probe_input(Path::new(input_file)) {
+    let record = match dv_record::probe_input(film) {
         Probe::Record(record) => record,
         Probe::NoRecord if unsupported => {
-            if metadata::sample_rpus(input_file).is_none() {
+            if metadata::sample_rpus(film).is_none() {
                 return Verdict::NotDolbyVision;
             }
-            return no_record(metadata::mediainfo_reads_dolby_vision_record(input_file));
+            return no_record(metadata::mediainfo_reads_dolby_vision_record(film));
         }
         Probe::Unreadable if unsupported => return Verdict::NotDolbyVision,
-        Probe::NoRecord => return no_record(metadata::mediainfo_reads_dolby_vision_record(input_file)),
+        Probe::NoRecord => return no_record(metadata::mediainfo_reads_dolby_vision_record(film)),
         Probe::Unreadable => {
             return Verdict::Refused(
                 Outcome::Refused,
@@ -64,7 +63,7 @@ pub(super) fn admit(input_file: &str, detected: HdrFormat) -> Verdict {
     if let Some(refusal) = judge_record(record.profile(), record.compatibility_id()) {
         return refusal;
     }
-    judge_sample(record.profile(), metadata::sample_rpus(input_file))
+    judge_sample(record.profile(), metadata::sample_rpus(film))
 }
 
 /// ffprobe read the stream and no configuration record. Final only when MediaInfo reads none

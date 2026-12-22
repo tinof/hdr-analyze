@@ -6,7 +6,9 @@
 //! labelled Dolby Vision Profile 8.1 or Profile 7 file with CM v2.9 RPUs gets the manifest of its
 //! HDR10 base layer, look included (`dolby_vision`, WS4.9). It never creates a temp directory,
 //! muxes, converts or deletes: the only files it writes are the measurements, the analyzer log,
-//! the manifest and the look's record, none of which may be the input.
+//! the manifest and the look's record, none of which may be the input. With `--live-dir` it also
+//! writes the manifest in parts while the analysis runs, and the log they come from (`live`,
+//! P15.8). With `--read-url` the film may still be arriving (`crate::film`).
 
 mod admission;
 mod au_table;
@@ -14,6 +16,7 @@ mod build;
 mod dolby_vision;
 mod identity;
 mod import;
+mod live;
 #[cfg(test)]
 mod tests;
 
@@ -25,10 +28,11 @@ use anyhow::{Context, Result};
 use dovi84_composer::Composer;
 use dovi_rpu_builder::manifest::PlaybackManifest;
 
-use self::admission::{admit_input, missing_tool, Admitted};
+use self::admission::{admit_input, confirm, missing_tool, Refusal, Wanted};
 pub(super) use self::au_table::au_table_path;
 use self::au_table::Pair;
 use self::identity::{is_same_file, FileIdentity};
+use self::live::{Chunks, Live};
 use super::analyzer::{
     analysis_sampling, measurements_path_in, print_sidecar_advisories, report_reused_sidecar,
     resolve_auto_settings, run_hdr_analyzer_at,
@@ -38,6 +42,7 @@ use super::look::{self, LookSetting};
 use super::measure::{fresh_analysis_args, Hdr10PlusMode, Measured};
 use super::measure_policy;
 use crate::cli::{Args, HwAccel, ManifestArgs};
+use crate::film::{Address, Film, READ_URL_RULE};
 use crate::metadata::{self, HdrFormat, L1Sidecar};
 use crate::progress;
 
@@ -168,16 +173,6 @@ pub enum Outcome {
     Final,
 }
 
-impl From<bool> for Outcome {
-    fn from(written: bool) -> Self {
-        if written {
-            Self::Written
-        } else {
-            Self::Refused
-        }
-    }
-}
-
 /// The exit status of a final refusal: 65, `EX_DATAERR` of BSD's sysexits. The subtitles add-on's
 /// worker reads it as a final answer; its GPU guard takes 3 and 75.
 pub const FINAL_REFUSAL_EXIT: i32 = 65;
@@ -207,77 +202,53 @@ pub fn manifest_file(manifest_args: &ManifestArgs) -> Result<Outcome> {
         return Ok(Outcome::Refused);
     }
 
-    let input_file = manifest_args.input.as_str();
-    let input = Path::new(input_file);
-    let Admitted {
-        hdr_type,
-        hlg_composer,
-        dolby_vision,
-    } = match admit_input(input_file, &args, manifest_args.rpu.is_some())? {
-        Ok(admitted) => admitted,
-        Err(outcome) => return Ok(outcome),
+    let address = match manifest_args.read_url.as_deref() {
+        None => None,
+        Some(url) => match Address::parse(url) {
+            Some(address) => Some(address),
+            None => {
+                progress::print_error(&format!("{READ_URL_RULE}."));
+                return Ok(Outcome::Refused);
+            }
+        },
     };
-    let rpu_file = manifest_args.rpu.as_deref();
+    let film = Film::new(&manifest_args.input, address.as_ref());
+    let wanted = Wanted {
+        rpu_import: manifest_args.rpu.is_some(),
+        live: manifest_args.live_dir.is_some(),
+    };
+    if let Some(dir) = &manifest_args.live_dir {
+        if let Err(refusal) = live::check(dir, &args) {
+            return Ok(refused(refusal, None));
+        }
+    }
+    let admitted = match admit_input(film, &args, wanted)? {
+        Ok(admitted) => admitted,
+        Err(refusal) => return Ok(refused(refusal, None)),
+    };
     // The conversion's look phase, before any file is written: an explicit look this analyzer
     // cannot measure for is refused here. HLG gets no look, and an import has none (clap refuses
     // `--look` with `--rpu`).
-    let look = match rpu_file {
-        Some(_) => LookSetting::default(),
-        None => match look::settle(&args, hdr_type, look::analyzer_records_light) {
+    let look = if wanted.rpu_import {
+        LookSetting::default()
+    } else {
+        match look::settle(&args, admitted.hdr_type, look::analyzer_records_light) {
             Ok(look) => look,
             Err(refusal) => {
                 progress::print_error(&refusal);
                 return Ok(Outcome::Refused);
             }
-        },
+        }
     };
     // The player adds only the look to a Dolby Vision file's own RPUs (WS4.9).
-    if dolby_vision && look.look.is_none() {
-        progress::print_error(&dolby_vision::no_look_refusal(&args, rpu_file.is_some()));
+    if admitted.dolby_vision && look.look.is_none() {
+        progress::print_error(&dolby_vision::no_look_refusal(&args, wanted.rpu_import));
         return Ok(Outcome::Final);
     }
-    let paths = match rpu_file {
-        Some(_) => Paths::for_rpu_import(
-            input_file,
-            manifest_args.work_dir.as_deref(),
-            manifest_args.out.as_deref(),
-        ),
-        None => Paths::new(
-            input_file,
-            manifest_args.work_dir.as_deref(),
-            manifest_args.out.as_deref(),
-        ),
+    let paths = match settle_paths(manifest_args, &look) {
+        Ok(paths) => paths,
+        Err(refusal) => return Ok(refused(refusal, None)),
     };
-    let paths = if look.look.is_some() {
-        let record = look::record_paths(&paths.out);
-        paths.with_record(record)
-    } else {
-        paths
-    };
-    if let Some(alias) = paths.aliasing(input) {
-        progress::print_error(&format!(
-            "'{}' is the input file; choose another --out or --work-dir.",
-            alias.display()
-        ));
-        return Ok(Outcome::Refused);
-    }
-    if let Some(rpu_file) = rpu_file {
-        if !rpu_file.is_file() {
-            progress::print_error(&format!("RPU file not found: {}", rpu_file.display()));
-            return Ok(Outcome::Refused);
-        }
-        if is_same_file(rpu_file, input) {
-            progress::print_error("The --rpu file is the input file.");
-            return Ok(Outcome::Refused);
-        }
-        if let Some(alias) = paths.aliasing(rpu_file) {
-            progress::print_error(&format!(
-                "'{}' is the --rpu file, which this run would overwrite; choose another --out or --work-dir.",
-                alias.display()
-            ));
-            return Ok(Outcome::Refused);
-        }
-    }
     fs::create_dir_all(&paths.work_dir).with_context(|| {
         format!(
             "cannot create the work directory {}",
@@ -285,35 +256,115 @@ pub fn manifest_file(manifest_args: &ManifestArgs) -> Result<Outcome> {
         )
     })?;
 
+    let input = Path::new(film.path());
     let identity =
         FileIdentity::of(input).with_context(|| format!("cannot read {}", input.display()))?;
-    if let Some(rpu_file) = rpu_file {
-        return import::manifest_from_rpu(import::Request {
-            input_file,
+    if let Some(rpu_file) = &manifest_args.rpu {
+        let written = import::manifest_from_rpu(import::Request {
+            film,
             rpu_file,
             args: &args,
-            hlg_composer,
+            hlg_composer: admitted.hlg_composer,
             paths: &paths,
             identity,
-        })
-        .map(Outcome::from);
+        })?;
+        return Ok(written.unwrap_or_else(|refusal| refused(refusal, None)));
     }
-    measured_manifest(Measure {
-        input_file,
+    let request = Measure {
+        film,
         args: &args,
-        hdr_type,
-        hlg_composer,
+        wanted,
+        hdr_type: admitted.hdr_type,
+        hlg_composer: admitted.hlg_composer,
         look: &look,
         paths: &paths,
         identity,
+    };
+    let Some(dir) = &manifest_args.live_dir else {
+        return Ok(
+            measured_manifest(request, None)?.unwrap_or_else(|refusal| refused(refusal, None))
+        );
+    };
+    let mut live = match Live::start(dir, film.path(), &paths)? {
+        Ok(live) => live,
+        Err(refusal) => return Ok(refused(refusal, None)),
+    };
+    // What `main` would print as the last line is printed here, before the live part's.
+    let outcome = measured_manifest(request, Some(&mut live))
+        .unwrap_or_else(|error| Err(Refusal::new(format!("{error:#}"))));
+    Ok(match outcome {
+        Err(refusal) => refused(refusal, Some(&live)),
+        Ok(outcome) => {
+            live.report();
+            outcome
+        }
     })
-    .map(Outcome::from)
+}
+
+/// Prints the refusal and, once the live part has started, its report: the report is the last line
+/// but for a final refusal, whose reason is.
+fn refused(refusal: Refusal, live: Option<&Live>) -> Outcome {
+    let report = || live.into_iter().for_each(Live::report);
+    let is_final = refusal.outcome == Outcome::Final;
+    if is_final {
+        report();
+    }
+    if !refusal.reason.is_empty() {
+        progress::print_error(&refusal.reason);
+    }
+    if !is_final {
+        report();
+    }
+    refusal.outcome
+}
+
+/// The paths of this run, none of which may be the input or an imported `RPU.bin`.
+fn settle_paths(manifest_args: &ManifestArgs, look: &LookSetting) -> Result<Paths, Refusal> {
+    let input_file = manifest_args.input.as_str();
+    let input = Path::new(input_file);
+    let (work_dir, out) = (
+        manifest_args.work_dir.as_deref(),
+        manifest_args.out.as_deref(),
+    );
+    let mut paths = match &manifest_args.rpu {
+        Some(_) => Paths::for_rpu_import(input_file, work_dir, out),
+        None => Paths::new(input_file, work_dir, out),
+    };
+    if look.look.is_some() {
+        let record = look::record_paths(&paths.out);
+        paths = paths.with_record(record);
+    }
+    if let Some(alias) = paths.aliasing(input) {
+        return Err(Refusal::new(format!(
+            "'{}' is the input file; choose another --out or --work-dir.",
+            alias.display()
+        )));
+    }
+    if let Some(rpu_file) = &manifest_args.rpu {
+        if !rpu_file.is_file() {
+            return Err(Refusal::new(format!(
+                "RPU file not found: {}",
+                rpu_file.display()
+            )));
+        }
+        if is_same_file(rpu_file, input) {
+            return Err(Refusal::new("The --rpu file is the input file."));
+        }
+        if let Some(alias) = paths.aliasing(rpu_file) {
+            return Err(Refusal::new(format!(
+                "'{}' is the --rpu file, which this run would overwrite; choose another --out or --work-dir.",
+                alias.display()
+            )));
+        }
+    }
+    Ok(paths)
 }
 
 /// What [`measured_manifest`] works from: the admitted input and its settled look.
 struct Measure<'a> {
-    input_file: &'a str,
+    film: Film<'a>,
     args: &'a Args,
+    wanted: Wanted,
     hdr_type: HdrFormat,
     hlg_composer: Option<Composer>,
     look: &'a LookSetting,
@@ -322,63 +373,58 @@ struct Measure<'a> {
 }
 
 /// The manifest of measured shots: the measurement pair, the conversion's configuration and look
-/// phases on its shots, the manifest, and the look's record. `Ok(false)`: refused, printed.
-fn measured_manifest(request: Measure<'_>) -> Result<bool> {
+/// phases on its shots, the manifest, and the look's record. With `live`, the live manifest is
+/// written during the measurement, and its last chunk after the manifest.
+fn measured_manifest(
+    request: Measure<'_>,
+    mut live: Option<&mut Live>,
+) -> Result<Result<Outcome, Refusal>> {
     let Measure {
-        input_file,
+        film,
         args,
-        hdr_type,
         hlg_composer,
         look,
         paths,
-        identity,
+        ..
     } = request;
-    let Some((mut measured, pair)) = acquire_pair(
-        input_file,
-        args,
-        hdr_type,
-        hlg_composer,
-        look.needs_light(),
-        paths,
-        &identity,
-    )?
+    let Some(Acquired {
+        mut measured,
+        pair,
+        chunks,
+    }) = acquire_pair(&request, live.as_deref_mut())?
     else {
-        return Ok(false);
+        return Ok(Err(Refusal::printed()));
     };
-    let Some(settled) =
-        settle_configuration(input_file, args, hlg_composer, &mut measured, None, None)
+    // The analyzer has read the film to its end, so it is complete. (For a pair that was reused, the
+    // address holds MediaInfo back until it is.)
+    if let Some(refusal) = confirm(film, args, request.wanted)? {
+        return Ok(Err(refusal));
+    }
+    let Some(settled) = settle_configuration(film, args, hlg_composer, &mut measured, None, None)
     else {
-        return Ok(false);
+        return Ok(Err(Refusal::printed()));
     };
     let sidecar = measured
         .l1_sidecar
         .as_ref()
         .context("the configuration settled without the measured L1 sidecar")?;
     if let Err(reason) = pair.check_sidecar(sidecar) {
-        progress::print_error(&format!(
+        return Ok(Err(Refusal::new(format!(
             "The measurements and the AU table do not describe the same stream: {reason}."
-        ));
-        return Ok(false);
+        ))));
     }
     // As `prepare_configuration` does for `extra.json`: the look phase on the sidecar's shots, so
     // the manifest carries the conversion's trims and falls back as the conversion does.
     let mut shots = metadata::sidecar_shots(sidecar);
     let applied = match look::apply(look, &measured, Some(&mut shots)) {
         Ok(applied) => applied,
-        Err(refusal) => {
-            progress::print_error(&refusal);
-            return Ok(false);
-        }
+        Err(refusal) => return Ok(Err(Refusal::new(refusal))),
     };
 
     let trims = args.trim_targets_nits().unwrap_or_default();
     let manifest = build::manifest(&build::Inputs {
-        file_name: Path::new(input_file)
-            .file_name()
-            .unwrap_or_default()
-            .to_string_lossy()
-            .into_owned(),
-        identity,
+        file_name: build::file_name(film.path()),
+        identity: request.identity,
         pair: &pair,
         sidecar,
         settled: &settled,
@@ -390,6 +436,10 @@ fn measured_manifest(request: Measure<'_>) -> Result<bool> {
             .and(look.look.as_ref())
             .map(crate::look::Look::name),
     })?;
+    let last_chunk = match (&live, chunks) {
+        (Some(live), Some(chunks)) => live.last_chunk(chunks, &manifest),
+        _ => None,
+    };
     write_manifest(&manifest, paths)?;
     let class = manifest
         .coverage
@@ -403,11 +453,14 @@ fn measured_manifest(request: Measure<'_>) -> Result<bool> {
         manifest.look.as_ref().map_or("off", |look| look.name.as_str()),
         manifest.source.lookup_key
     ));
+    if let (Some(live), Some(chunk)) = (live, last_chunk) {
+        live.write_last(&chunk);
+    }
     if let Some(mut applied) = applied {
         applied.record = applied.record.for_manifest();
         look::write_record(&paths.out, &applied);
     }
-    Ok(true)
+    Ok(Ok(Outcome::Written))
 }
 
 fn quality_name(class: dovi_rpu_builder::manifest::QualityClass) -> &'static str {
@@ -417,54 +470,109 @@ fn quality_name(class: dovi_rpu_builder::manifest::QualityClass) -> &'static str
     }
 }
 
-/// A measurement pair for the input: the one in the work directory when it is valid for this
-/// input and these settings, else a fresh analysis with the AU table. `needs_light`: the look
-/// reads the light levels of sidecar v9, so an older pair is analyzed again. `None`: refused,
-/// printed.
-fn acquire_pair(
-    input_file: &str,
-    args: &Args,
+/// A film before its measurement. An HDR10+ film never gets this far, so its mode is unused.
+fn unmeasured(
+    film: Film<'_>,
     hdr_type: HdrFormat,
-    hlg_composer: Option<Composer>,
+    measurements_file: Option<PathBuf>,
     needs_light: bool,
-    paths: &Paths,
-    identity: &FileIdentity,
-) -> Result<Option<(Measured, Pair)>> {
-    let mut measured = Measured {
+) -> Measured {
+    Measured {
         hdr_type,
-        measurements_file: Some(paths.measurements.clone()),
+        measurements_file,
         hdr10plus_json: None,
-        bl_source_file: PathBuf::from(input_file),
+        bl_source_file: PathBuf::from(film.path()),
         l1_sidecar: None,
         hdr10plus_mode: Hdr10PlusMode::Metadata,
         needs_light,
-    };
-    if let Some((sidecar, pair)) =
-        reusable_pair(input_file, args, hlg_composer, needs_light, paths, identity)
-    {
-        // `settle_configuration` loads a sidecar only when none is set.
-        measured.l1_sidecar = Some(sidecar);
-        return Ok(Some((measured, pair)));
+    }
+}
+
+/// What [`acquire_pair`] returns.
+struct Acquired {
+    measured: Measured,
+    pair: Pair,
+    /// The live manifest up to its last chunk, when `--live-dir` got that far.
+    chunks: Option<Chunks>,
+}
+
+/// A measurement pair for the input: the one in the work directory when it is valid for this
+/// input and these settings, else a fresh analysis with the AU table. The look can read the light
+/// levels of sidecar v9, so an older pair is then analyzed again. With `live` the analysis is
+/// always a fresh one, and the live manifest is written during it. `None`: refused, printed.
+fn acquire_pair(request: &Measure<'_>, live: Option<&mut Live>) -> Result<Option<Acquired>> {
+    let Measure {
+        film,
+        args,
+        hdr_type,
+        hlg_composer,
+        look,
+        paths,
+        ref identity,
+        ..
+    } = *request;
+    let needs_light = look.needs_light();
+    let mut measured = unmeasured(
+        film,
+        hdr_type,
+        Some(paths.measurements.clone()),
+        needs_light,
+    );
+    if live.is_none() {
+        if let Some((sidecar, pair)) =
+            reusable_pair(film, args, hlg_composer, needs_light, paths, identity)
+        {
+            // `settle_configuration` loads a sidecar only when none is set.
+            measured.l1_sidecar = Some(sidecar);
+            return Ok(Some(Acquired {
+                measured,
+                pair,
+                chunks: None,
+            }));
+        }
     }
 
+    let input_file = film.path();
     let Some(mut extra_args) = fresh_analysis_args(args, hdr_type == HdrFormat::Hlg, hlg_composer)
     else {
         return Ok(None);
     };
     extra_args.push("--au-table".to_owned());
+    if let Some(address) = film.address() {
+        extra_args.extend(["--read-url".to_owned(), address.url().to_owned()]);
+    }
+    if let Some(live) = &live {
+        extra_args.extend(live.analyzer_args());
+    }
     progress::print_info(&format!(
         "Measuring {} with the AU table into {}...",
         input_file,
         paths.work_dir.display()
     ));
-    let analyzed = run_hdr_analyzer_at(
-        input_file,
-        &paths.measurements,
-        &paths.log,
-        &extra_args,
-        args,
-    )?;
-    if !analyzed || !paths.au_table.exists() {
+    let analyze = || {
+        run_hdr_analyzer_at(
+            input_file,
+            &paths.measurements,
+            &paths.log,
+            &extra_args,
+            args,
+        )
+    };
+    let (analyzed, chunks) = match live {
+        None => (analyze(), None),
+        Some(live) => {
+            let settings = live::Settings {
+                film,
+                args,
+                hdr_type,
+                hlg_composer,
+                look: look.look.as_ref(),
+                identity: *identity,
+            };
+            live.during(&settings, analyze)
+        }
+    };
+    if !analyzed? || !paths.au_table.exists() {
         progress::print_error(&format!(
             "The analysis wrote no AU table (log: {}). Its messages above say why.",
             paths.log.display()
@@ -483,7 +591,11 @@ fn acquire_pair(
             return Ok(None);
         }
     };
-    Ok(Some((measured, pair)))
+    Ok(Some(Acquired {
+        measured,
+        pair,
+        chunks,
+    }))
 }
 
 /// The work directory's pair, when every check passes: the sidecar is valid for this input and
@@ -491,7 +603,7 @@ fn acquire_pair(
 /// settings sample, and the AU table is bound to it and describes the input as it is now. Each
 /// failure says why and leads to a fresh analysis.
 fn reusable_pair(
-    input_file: &str,
+    film: Film<'_>,
     args: &Args,
     hlg_composer: Option<Composer>,
     needs_light: bool,
@@ -508,7 +620,7 @@ fn reusable_pair(
         }
         return None;
     }
-    match checked_pair(input_file, args, hlg_composer, needs_light, paths, identity) {
+    match checked_pair(film, args, hlg_composer, needs_light, paths, identity) {
         Ok((sidecar, pair, advisories)) => {
             report_reused_sidecar(&sidecar, &paths.measurements, args);
             print_sidecar_advisories(&advisories);
@@ -531,19 +643,18 @@ fn reusable_pair(
 /// The checks of [`reusable_pair`] on files that exist: the pair and the sidecar's advisories, or
 /// why the pair cannot be reused.
 fn checked_pair(
-    input_file: &str,
+    film: Film<'_>,
     args: &Args,
     hlg_composer: Option<Composer>,
     needs_light: bool,
     paths: &Paths,
     identity: &FileIdentity,
 ) -> Result<(L1Sidecar, Pair, Vec<String>), String> {
-    let input = Path::new(input_file);
-    let expect =
-        metadata::SidecarExpectation::for_input(input, metadata::get_frame_count(input_file))
-            .with_hlg_composer(hlg_composer)
-            .with_nvdec_route(args.hwaccel == HwAccel::Cuda)
-            .with_luminance(needs_light);
+    let input = Path::new(film.path());
+    let expect = metadata::SidecarExpectation::for_input(input, metadata::get_frame_count(film))
+        .with_hlg_composer(hlg_composer)
+        .with_nvdec_route(args.hwaccel == HwAccel::Cuda)
+        .with_luminance(needs_light);
     let (sidecar, advisories) = metadata::load_l1_sidecar(&paths.measurements, &expect)
         .map_err(|error| error.to_string())?;
     check_sampling(&sidecar, args)?;
@@ -573,8 +684,7 @@ fn check_sampling(sidecar: &L1Sidecar, args: &Args) -> Result<(), String> {
     Ok(())
 }
 
-/// Serializes, parses the text back with the player's parser, and replaces `paths.out` through a
-/// temp file created for this run only; an existing temp file is refused, never removed.
+/// Serializes, parses the text back with the player's parser, and replaces `paths.out`.
 fn write_manifest(manifest: &PlaybackManifest, paths: &Paths) -> Result<()> {
     let value = manifest
         .to_json()
@@ -582,28 +692,28 @@ fn write_manifest(manifest: &PlaybackManifest, paths: &Paths) -> Result<()> {
     let text = serde_json::to_string(&value)?;
     PlaybackManifest::parse(&text)
         .map_err(|error| anyhow::anyhow!("the written manifest does not parse back: {error}"))?;
-    // An existing temp file may belong to another run writing the same `--out`; removing it would
+    write_through_temp(&paths.out, &paths.out_tmp, &text)
+}
+
+/// Writes `text` to `temp`, created for this run only, and renames it to `path`, so `path` is never
+/// there half written. An existing temp file is refused, never removed.
+fn write_through_temp(path: &Path, temp: &Path, text: &str) -> Result<()> {
+    // An existing temp file may belong to another run writing the same file; removing it would
     // let that run rename this one's file, or its own unwritten one, into place.
-    let mut file = match OpenOptions::new()
-        .write(true)
-        .create_new(true)
-        .open(&paths.out_tmp)
-    {
+    let mut file = match OpenOptions::new().write(true).create_new(true).open(temp) {
         Ok(file) => file,
         Err(error) if error.kind() == std::io::ErrorKind::AlreadyExists => anyhow::bail!(
             "{} exists: another `mkvdovi manifest` is writing {}, or an earlier run stopped; \
              remove it when no run is writing",
-            paths.out_tmp.display(),
-            paths.out.display()
+            temp.display(),
+            path.display()
         ),
         Err(error) => {
-            return Err(error).with_context(|| format!("cannot create {}", paths.out_tmp.display()))
+            return Err(error).with_context(|| format!("cannot create {}", temp.display()))
         }
     };
     file.write_all(text.as_bytes())?;
     file.sync_all()?;
     drop(file);
-    fs::rename(&paths.out_tmp, &paths.out)
-        .with_context(|| format!("cannot write {}", paths.out.display()))?;
-    Ok(())
+    fs::rename(temp, path).with_context(|| format!("cannot write {}", path.display()))
 }

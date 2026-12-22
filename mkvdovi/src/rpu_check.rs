@@ -12,6 +12,7 @@ use dolby_vision::rpu::extension_metadata::blocks::{
 use dolby_vision::rpu::rpu_data_nlq::DoviELType;
 
 use crate::external::{self, run_command_live, run_command_with_spinner};
+use crate::film::{Address, Film};
 use crate::rpu_guard::{is_unparseable, parse_source_rpu_file};
 
 const CEILING_EPSILON_PQ: u16 = 6;
@@ -133,7 +134,79 @@ pub fn try_extract_rpu_quiet(input: &str, output: &Path, limit: Option<u32>) -> 
             .unwrap_or(false)
 }
 
-pub fn extract_rpu_sample(input: &str, temp_dir: &Path) -> Result<PathBuf> {
+/// The RPUs of the first `frames` frames, as [`try_extract_rpu_quiet`] extracts them. dovi_tool
+/// opens no address, so FFmpeg copies the frames of one into a file beside `output` first.
+pub fn try_extract_first_rpus(film: Film<'_>, output: &Path, frames: u32) -> bool {
+    let Some(address) = film.address() else {
+        return try_extract_rpu_quiet(film.path(), output, Some(frames));
+    };
+    let hevc = output.with_extension("hevc");
+    let window = ["-frames:v".to_owned(), frames.to_string()];
+    copy_hevc(film, address, &[], &window, &hevc).is_ok_and(|()| {
+        // No frame is no answer: every film has a first one.
+        if is_filled(&hevc) {
+            hevc.to_str()
+                .is_some_and(|hevc| try_extract_rpu_quiet(hevc, output, Some(frames)))
+        } else {
+            address.fail("ffmpeg");
+            false
+        }
+    })
+}
+
+fn is_filled(file: &Path) -> bool {
+    fs::metadata(file).is_ok_and(|meta| meta.len() > 0)
+}
+
+/// Copies the video of the film at `address` into the raw HEVC file `hevc`. `seek` goes before the
+/// input and `window` after it. What FFmpeg says is not printed, because it repeats the address.
+fn copy_hevc(
+    film: Film<'_>,
+    address: &Address,
+    seek: &[&str],
+    window: &[String],
+    hevc: &Path,
+) -> Result<()> {
+    let mut command = Command::new("ffmpeg");
+    command
+        .args(["-hide_banner", "-loglevel", "error"])
+        .args(seek);
+    film.add_to_ffmpeg(&mut command);
+    command
+        .args(["-map", "0:v:0", "-c:v", "copy"])
+        .args(window)
+        .args(["-bsf:v", "hevc_mp4toannexb", "-f", "hevc", "-y"])
+        .arg(hevc);
+    address.run(&mut command).map(drop)
+}
+
+/// [`extract_rpu_sample`] for a film with an address: the same 20 seconds, or the first 240 frames
+/// of a film that ends before them.
+fn extract_rpu_sample_through(
+    film: Film<'_>,
+    address: &Address,
+    temp_dir: &Path,
+) -> Result<PathBuf> {
+    let hevc = temp_dir.join("dv_probe.hevc");
+    let rpu = temp_dir.join("dv_probe_RPU.bin");
+    copy_hevc(film, address, &["-ss", "60", "-t", "20"], &[], &hevc)?;
+    if !is_filled(&hevc) {
+        let window = ["-frames:v".to_owned(), "240".to_owned()];
+        copy_hevc(film, address, &[], &window, &hevc)?;
+        if !is_filled(&hevc) {
+            anyhow::bail!(address.fail("ffmpeg"));
+        }
+    }
+    extract_rpu(hevc.to_str().unwrap(), &rpu, Some(240))?;
+    Ok(rpu)
+}
+
+pub fn extract_rpu_sample<'a>(film: impl Into<Film<'a>>, temp_dir: &Path) -> Result<PathBuf> {
+    let film = film.into();
+    if let Some(address) = film.address() {
+        return extract_rpu_sample_through(film, address, temp_dir);
+    }
+    let input = film.path();
     let sample_hevc = temp_dir.join("dv_probe.hevc");
     let sample_rpu = temp_dir.join("dv_probe_RPU.bin");
 

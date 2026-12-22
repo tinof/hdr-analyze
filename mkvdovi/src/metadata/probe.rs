@@ -1,60 +1,136 @@
-use anyhow::{Context, Result};
+use anyhow::{bail, Context, Result};
 use serde_json::Value;
 use std::process::Command;
 
 use crate::external;
+use crate::film::Film;
 
-pub fn get_mediainfo_json(input_file: &str) -> Result<Value> {
-    // Basic cache logic could be added using OnceLock or just re-run (fast enough)
-    let mut cmd = Command::new("mediainfo");
-    cmd.arg("--Output=JSON").arg(input_file);
-    let out = external::get_command_output(&mut cmd)?;
-    serde_json::from_str(&out).context("Failed to parse mediainfo JSON")
+/// MediaInfo's answer about `film`: the full one for a file. For an address it is the quick one,
+/// asked for once, until [`complete_mediainfo_json`] has replaced it.
+pub fn get_mediainfo_json<'a>(film: impl Into<Film<'a>>) -> Result<Value> {
+    let film = film.into();
+    let Some(address) = film.address() else {
+        return run_mediainfo(film, &[]);
+    };
+    if let Some(full) = address.full_mediainfo.get() {
+        return Ok(full.clone());
+    }
+    address
+        .quick_mediainfo
+        .get_or_init(|| quick_mediainfo_json(film).ok())
+        .clone()
+        .context("MediaInfo gave no answer")
 }
 
-pub fn get_ffprobe_json(input_file: &str) -> Result<Value> {
-    let mut cmd = Command::new("ffprobe");
-    cmd.args([
-        "-v",
-        "quiet",
-        "-print_format",
-        "json",
-        "-show_format",
-        "-show_streams",
-        "-show_frames",
-        "-read_intervals",
-        "%+#1",
-        input_file,
-    ]);
-    let out = external::get_command_output(&mut cmd)?;
-    serde_json::from_str(&out).context("Failed to parse ffprobe JSON")
+/// MediaInfo's quick answer (`--ParseSpeed=0`). It stops after the headers and the first frames,
+/// where the full one reads until every track has been seen, which can be gigabytes. HDR format,
+/// transfer, mastering display, light levels, duration and frame count were the same in both for
+/// the releases checked; the frame rate mode was not. So the answer has no frame rate fields, and
+/// nothing can rest on them.
+pub fn quick_mediainfo_json<'a>(film: impl Into<Film<'a>>) -> Result<Value> {
+    run_mediainfo(film.into(), &["--ParseSpeed=0"]).map(without_frame_rate)
+}
+
+pub(super) fn without_frame_rate(mut json: Value) -> Value {
+    let tracks = json
+        .pointer_mut("/media/track")
+        .and_then(Value::as_array_mut);
+    for track in tracks.into_iter().flatten() {
+        if let Some(fields) = track.as_object_mut() {
+            fields.retain(|name, _| !name.starts_with("FrameRate"));
+        }
+    }
+    json
+}
+
+/// Asks MediaInfo in full about a film that is complete by now, and lets its answer replace the
+/// quick one. `None` for a film without an address, whose answers were full all along; otherwise the
+/// quick answer and the full one.
+pub fn complete_mediainfo_json(film: Film<'_>) -> Result<Option<(Value, Value)>> {
+    let Some(address) = film.address() else {
+        return Ok(None);
+    };
+    let quick = get_mediainfo_json(film)?;
+    let full = run_mediainfo(film, &[])?;
+    let full = address.full_mediainfo.get_or_init(|| full).clone();
+    Ok(Some((quick, full)))
+}
+
+fn run_mediainfo(film: Film<'_>, options: &[&str]) -> Result<Value> {
+    let mut cmd = Command::new("mediainfo");
+    cmd.args(options).arg("--Output=JSON");
+    let out = match film.address() {
+        None => external::get_command_output(cmd.arg(film.path()))?,
+        Some(address) => address.run(cmd.arg(address.url()))?,
+    };
+    let json: Value = serde_json::from_str(&out).context("Failed to parse mediainfo JSON")?;
+    if let Some(address) = film.address() {
+        // The film is Matroska with a video track, so an answer without one is no answer.
+        if first_video_track(&json).is_none() {
+            bail!(address.fail("mediainfo"));
+        }
+    }
+    Ok(json)
+}
+
+/// The first video track of a MediaInfo answer.
+pub(super) fn first_video_track(json: &Value) -> Option<&Value> {
+    video_tracks(json).next()
+}
+
+/// The video tracks of a MediaInfo answer, in order.
+pub(super) fn video_tracks(json: &Value) -> impl Iterator<Item = &Value> {
+    json.pointer("/media/track")
+        .and_then(Value::as_array)
+        .into_iter()
+        .flatten()
+        .filter(|track| track.get("@type").and_then(Value::as_str) == Some("Video"))
+}
+
+pub fn get_ffprobe_json<'a>(film: impl Into<Film<'a>>) -> Result<Value> {
+    run_ffprobe(film.into(), &["-show_format", "-show_streams"])
 }
 
 /// ffprobe JSON for the first video stream only: its stream entry and its first decoded frame.
 /// Unlike [`get_ffprobe_json`], whose one-packet read can end on an audio packet, the frame is
 /// always a video frame when the stream decodes.
-pub fn get_ffprobe_video_json(input_file: &str) -> Result<Value> {
+pub fn get_ffprobe_video_json<'a>(film: impl Into<Film<'a>>) -> Result<Value> {
+    run_ffprobe(film.into(), &["-select_streams", "v:0", "-show_streams"])
+}
+
+/// ffprobe's JSON for what `show` asks for and the first decoded frame.
+fn run_ffprobe(film: Film<'_>, show: &[&str]) -> Result<Value> {
+    // Through an address ffprobe must say when a read fails; nothing else prints it.
+    let level = film.address().map_or("quiet", |_| "error");
     let mut cmd = Command::new("ffprobe");
-    cmd.args([
-        "-v",
-        "quiet",
-        "-print_format",
-        "json",
-        "-select_streams",
-        "v:0",
-        "-show_streams",
-        "-show_frames",
-        "-read_intervals",
-        "%+#1",
-        input_file,
-    ]);
-    let out = external::get_command_output(&mut cmd)?;
-    serde_json::from_str(&out).context("Failed to parse ffprobe JSON")
+    cmd.args(["-v", level, "-print_format", "json"]);
+    cmd.args(show);
+    cmd.args(["-show_frames", "-read_intervals", "%+#1"]);
+    let out = read_with_ffprobe(film, &mut cmd)?;
+    let json: Value = serde_json::from_str(&out).context("Failed to parse ffprobe JSON")?;
+    if let Some(address) = film.address() {
+        let streams = json.get("streams").and_then(Value::as_array);
+        let video =
+            |stream: &Value| stream.get("codec_type").and_then(Value::as_str) == Some("video");
+        if !streams.is_some_and(|streams| streams.iter().any(video)) {
+            bail!(address.fail("ffprobe"));
+        }
+    }
+    Ok(json)
+}
+
+/// Runs an ffprobe command on `film` and returns what it printed.
+pub(crate) fn read_with_ffprobe(film: Film<'_>, command: &mut Command) -> Result<String> {
+    film.add_to_ffprobe(command);
+    match film.address() {
+        None => external::get_command_output(command),
+        Some(address) => address.run(command),
+    }
 }
 
 /// Video-track frame count reported by MediaInfo (`FrameCount` on the first Video track).
-pub fn get_frame_count(input_file: &str) -> Option<u64> {
-    let json = get_mediainfo_json(input_file).ok()?;
+pub fn get_frame_count<'a>(film: impl Into<Film<'a>>) -> Option<u64> {
+    let json = get_mediainfo_json(film).ok()?;
     video_track_frame_count(&json)
 }
 

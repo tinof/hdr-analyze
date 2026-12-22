@@ -3,6 +3,7 @@
 //! Provides spinners and progress bars using indicatif, with automatic
 //! TTY detection and verbose mode support.
 
+use std::cell::RefCell;
 use std::io::IsTerminal;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
@@ -267,16 +268,40 @@ pub fn print_step(step: u8, total: u8, message: &str) {
     }
 }
 
+thread_local! {
+    /// The error messages of the phase that runs unseen on this thread ([`unseen`]).
+    static UNSEEN: RefCell<Option<Vec<String>>> = const { RefCell::new(None) };
+}
+
+/// Runs `phase` on this thread without printing its messages, and returns its error messages. For
+/// a phase that runs a second time, whose messages the other run prints.
+pub fn unseen<T>(phase: impl FnOnce() -> T) -> (T, Vec<String>) {
+    UNSEEN.set(Some(Vec::new()));
+    let result = phase();
+    (result, UNSEEN.take().unwrap_or_default())
+}
+
+fn is_unseen() -> bool {
+    UNSEEN.with_borrow(Option::is_some)
+}
+
+/// Print a message as it is, also in quiet mode.
+pub fn print_plain(message: &str) {
+    if !is_unseen() {
+        eprintln!("{message}");
+    }
+}
+
 /// Print an info message
 pub fn print_info(message: &str) {
-    if !is_quiet() {
+    if !is_quiet() && !is_unseen() {
         eprintln!("  {} {}", "i", message);
     }
 }
 
 /// Print a warning message
 pub fn print_warn(message: &str) {
-    if !is_quiet() || WARN_WHEN_QUIET.load(Ordering::SeqCst) {
+    if (!is_quiet() || WARN_WHEN_QUIET.load(Ordering::SeqCst)) && !is_unseen() {
         eprintln!("  {} {}", "!", message);
     }
 }
@@ -291,7 +316,16 @@ pub fn print_success(message: &str) {
 
 /// Print an error message
 pub fn print_error(message: &str) {
-    eprintln!("{} {}", "\u{2717}", message);
+    let seen = UNSEEN.with_borrow_mut(|unseen| match unseen {
+        Some(errors) => {
+            errors.push(message.to_owned());
+            false
+        }
+        None => true,
+    });
+    if seen {
+        eprintln!("{} {}", "\u{2717}", message);
+    }
 }
 
 // --- Helpers ---

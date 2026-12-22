@@ -761,16 +761,16 @@ fn a_pair_without_light_levels_is_analyzed_again_when_the_look_needs_them() {
     std::fs::write(&paths.au_table, serde_json::to_vec(&table).unwrap()).unwrap();
     let args = Args::try_parse_from(["mkvdovi", "--hwaccel", "none"]).unwrap();
 
-    let reason = checked_pair(input_file, &args, None, true, &paths, &identity)
+    let reason = checked_pair(input_file.into(), &args, None, true, &paths, &identity)
         .map(|_| ())
         .unwrap_err();
     assert!(
         reason.contains("L1 sidecar v7 records no mean light level"),
         "{reason}"
     );
-    assert!(reusable_pair(input_file, &args, None, true, &paths, &identity).is_none());
+    assert!(reusable_pair(input_file.into(), &args, None, true, &paths, &identity).is_none());
     // A run whose look reads no light levels (off, l3, HLG) reuses the same pair.
-    assert!(reusable_pair(input_file, &args, None, false, &paths, &identity).is_some());
+    assert!(reusable_pair(input_file.into(), &args, None, false, &paths, &identity).is_some());
 }
 
 #[test]
@@ -794,7 +794,15 @@ fn under_hwaccel_cuda_a_cpu_pair_before_sidecar_v7_is_re_analyzed() {
     let args = |hwaccel| Args::try_parse_from(["mkvdovi", "--hwaccel", hwaccel]).unwrap();
     let checked = |sidecar: &Value, hwaccel| {
         write_pair(sidecar);
-        checked_pair(input_file, &args(hwaccel), None, false, &paths, &identity).map(|_| ())
+        checked_pair(
+            input_file.into(),
+            &args(hwaccel),
+            None,
+            false,
+            &paths,
+            &identity,
+        )
+        .map(|_| ())
     };
 
     // CPU analysis at downscale 1, as `sidecar_json` records it, from an analyzer before v7.
@@ -813,6 +821,22 @@ fn under_hwaccel_cuda_a_cpu_pair_before_sidecar_v7_is_re_analyzed() {
     assert_eq!(checked(&sidecar_json(0, 24), "cuda"), Ok(()));
 
     write_pair(&v6);
-    assert!(reusable_pair(input_file, &args("cuda"), None, false, &paths, &identity).is_none());
-    assert!(reusable_pair(input_file, &args("none"), None, false, &paths, &identity).is_some());
+    assert!(reusable_pair(
+        input_file.into(),
+        &args("cuda"),
+        None,
+        false,
+        &paths,
+        &identity
+    )
+    .is_none());
+    assert!(reusable_pair(
+        input_file.into(),
+        &args("none"),
+        None,
+        false,
+        &paths,
+        &identity
+    )
+    .is_some());
 }

@@ -3,12 +3,14 @@ mod luminance;
 mod probe;
 mod rpu_config;
 mod sidecar;
+mod stated;
 mod static_metadata;
 
 pub use self::format::*;
 pub use self::probe::*;
 pub use self::rpu_config::*;
 pub use self::sidecar::*;
+pub use self::stated::*;
 pub use self::static_metadata::*;
 
 #[derive(Debug, PartialEq, Eq, Clone, Copy)]
@@ -39,5 +41,7 @@ impl HdrFormat {
     }
 }
 
+#[cfg(test)]
+mod address_tests;
 #[cfg(test)]
 mod tests;

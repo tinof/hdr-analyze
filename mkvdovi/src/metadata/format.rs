@@ -3,59 +3,91 @@ use std::fs;
 use std::path::Path;
 use std::process::Command;
 
+use super::probe::video_tracks;
 use super::{
-    find_measurements_file, get_ffprobe_json, get_ffprobe_video_json, get_mediainfo_json, HdrFormat,
+    find_measurements_file, get_ffprobe_json, get_ffprobe_video_json, get_mediainfo_json,
+    read_with_ffprobe, HdrFormat,
 };
+use crate::film::Film;
 use crate::rpu_check::{self, RpuFormatKind};
 use crate::rpu_guard;
 
-pub fn check_hdr_format(input_file: &str) -> HdrFormat {
+pub fn check_hdr_format<'a>(film: impl Into<Film<'a>>) -> HdrFormat {
+    let film = film.into();
     // 1. MediaInfo checks. Some HLG MKVs expose HLG only as
     // transfer_characteristics_Original while HDR_Format remains empty.
-    let mut mi_hints = match Command::new("mediainfo")
-        .args([
-            "--Inform=Video;%HDR_Format%/%HDR_Format_Compatibility%",
-            input_file,
-        ])
-        .output()
-    {
-        Ok(o) => String::from_utf8_lossy(&o.stdout).to_string(),
-        Err(_) => String::new(),
-    };
+    let mut mi_hints = mediainfo_video_text(film, "%HDR_Format%/%HDR_Format_Compatibility%");
 
-    if let Ok(json) = get_mediainfo_json(input_file) {
+    if let Ok(json) = get_mediainfo_json(film) {
         append_mediainfo_video_hints(&json, &mut mi_hints);
     }
 
     // Check for Dolby Vision Profile 7 FEL (dual layer)
     // MediaInfo shows "dvhe.07" or "Dolby Vision, Version 1.0, Profile 7"
-    let mi_dv_text = mediainfo_dolby_vision_fields(input_file);
+    let mi_dv_text = mediainfo_dolby_vision_fields(film);
 
     // Detect Dolby Vision before generic HDR10/PQ fallback.
-    let mi_codec = match Command::new("mediainfo")
-        .args(["--Inform=Video;%CodecID%", input_file])
+    let mi_codec = mediainfo_video_text(film, "%CodecID%");
+    let dv_probe = format!("{} / {} / {}", mi_hints, mi_dv_text, mi_codec).to_lowercase();
+
+    hdr_format_from_probes(film, &mi_hints, &dv_probe)
+}
+
+/// What MediaInfo prints for `--Inform=Video;<template>`: the template once per video track, with
+/// each `%Field%` filled in; empty when MediaInfo does not run. For an address it is filled from
+/// the answer already there, so MediaInfo reads the film once.
+fn mediainfo_video_text(film: Film<'_>, template: &str) -> String {
+    if film.address().is_some() {
+        return get_mediainfo_json(film).map_or_else(
+            |_| String::new(),
+            |json| {
+                video_tracks(&json)
+                    .map(|track| fill_template(template, track))
+                    .collect()
+            },
+        );
+    }
+    match Command::new("mediainfo")
+        .args([&format!("--Inform=Video;{template}"), film.path()])
         .output()
     {
         Ok(o) => String::from_utf8_lossy(&o.stdout).to_string(),
         Err(_) => String::new(),
-    };
-    let dv_probe = format!("{} / {} / {}", mi_hints, mi_dv_text, mi_codec).to_lowercase();
+    }
+}
 
-    hdr_format_from_probes(input_file, &mi_hints, &dv_probe)
+/// Whether FFmpeg is asked for the film's RPUs. Only HEVC has them here, and a copy of another codec
+/// fails as a read through the address would.
+fn may_have_rpus(film: Film<'_>) -> bool {
+    film.address().is_none() || mediainfo_video_text(film, "%Format%").contains("HEVC")
+}
+
+/// `template` for one track of MediaInfo's JSON, as `--Inform` fills it: `%Field%` is the field's
+/// text or nothing, and `\n` a line break.
+pub(super) fn fill_template(template: &str, track: &Value) -> String {
+    let parts = template.split('%').enumerate();
+    let filled: String = parts
+        .map(|(index, part)| match index % 2 {
+            0 => part,
+            _ => track.get(part).and_then(Value::as_str).unwrap_or_default(),
+        })
+        .collect();
+    filled.replace("\\n", "\n")
 }
 
 /// The rest of [`check_hdr_format`], from what MediaInfo said: `mi_hints` (format and transfer) and
 /// `dv_probe` (those hints with the Dolby Vision fields and the codec, lowercased). MediaInfo
 /// versions differ in what they say about one file (26.12 names Dolby Vision in a raw stream, 26.01
 /// does not), so tests pass both texts themselves.
-pub(super) fn hdr_format_from_probes(
-    input_file: &str,
+pub(super) fn hdr_format_from_probes<'a>(
+    film: impl Into<Film<'a>>,
     mi_hints: &str,
     dv_probe: &str,
 ) -> HdrFormat {
+    let film = film.into();
     if dv_probe.contains("dvhe") || dv_probe.contains("dolby vision") {
         if dv_probe.contains("dvhe.08") || dv_probe.contains("profile 8") {
-            let rpu = probe_rpu_kind(input_file, "the configuration record's Profile 8 is kept");
+            let rpu = probe_rpu_kind(film, "the configuration record's Profile 8 is kept");
             let (format, warning) = route_profile8_record(rpu);
             if let Some(warning) = warning {
                 crate::progress::print_warn(&warning);
@@ -64,52 +96,39 @@ pub(super) fn hdr_format_from_probes(
         }
 
         if dv_probe.contains("dvhe.07") || dv_probe.contains("profile 7") {
-            return probe_rpu_kind(input_file, "it is refused")
-                .unwrap_or(HdrFormat::DolbyVisionFel);
+            return probe_rpu_kind(film, "it is refused").unwrap_or(HdrFormat::DolbyVisionFel);
         }
     }
 
-    if let Some(dv_format) = sniff_dolby_vision_rpu(input_file) {
+    if let Some(dv_format) = sniff_dolby_vision_rpu(film) {
         return dv_format;
     }
 
-    let measurements = find_measurements_file(Path::new(input_file)).is_some();
+    let measurements = find_measurements_file(Path::new(film.path())).is_some();
 
     if let Some(format) = classify_hdr_hints(mi_hints, measurements) {
         return format;
     }
 
     // 2. Fallback to ffprobe when MediaInfo is missing or names no HDR format.
-    ffprobe_hdr_format(input_file, measurements).unwrap_or(HdrFormat::Unsupported)
+    ffprobe_hdr_format(film, measurements).unwrap_or(HdrFormat::Unsupported)
 }
 
 /// MediaInfo's HDR format, profile and level of the video track (`dvhe.08`, "Dolby Vision, Version
 /// 1.0, Profile 7"); empty when MediaInfo does not run. MediaInfo takes them from the track's
 /// configuration record and, since 26.12, from the RPUs of a stream without one.
-fn mediainfo_dolby_vision_fields(input_file: &str) -> String {
-    match Command::new("mediainfo")
-        .args([
-            "--Inform=Video;%HDR_Format%/%HDR_Format_Profile%/%HDR_Format_Level%",
-            input_file,
-        ])
-        .output()
-    {
-        Ok(o) => String::from_utf8_lossy(&o.stdout).to_string(),
-        Err(_) => String::new(),
-    }
+fn mediainfo_dolby_vision_fields(film: Film<'_>) -> String {
+    mediainfo_video_text(film, "%HDR_Format%/%HDR_Format_Profile%/%HDR_Format_Level%")
 }
 
 /// True when MediaInfo reads a Dolby Vision configuration record for the first video track. `mkvdovi
 /// manifest` asks when ffprobe reads none (ROADMAP WS4.9): an older ffprobe does not read it from
 /// Matroska, while MediaInfo does.
-pub fn mediainfo_reads_dolby_vision_record(input_file: &str) -> bool {
-    Command::new("mediainfo")
-        .args([
-            "--Inform=Video;%HDR_Format%|%HDR_Format_Version%\\n",
-            input_file,
-        ])
-        .output()
-        .is_ok_and(|output| states_dolby_vision_version(&String::from_utf8_lossy(&output.stdout)))
+pub fn mediainfo_reads_dolby_vision_record<'a>(film: impl Into<Film<'a>>) -> bool {
+    states_dolby_vision_version(&mediainfo_video_text(
+        film.into(),
+        "%HDR_Format%|%HDR_Format_Version%\\n",
+    ))
 }
 
 /// Whether the first line of `formats|versions` (one line per video track) gives Dolby Vision a
@@ -143,11 +162,15 @@ pub struct RpuSample {
 
 /// The RPU sample [`probe_rpu_kind`] reads (`rpu_check::extract_rpu_sample`), parsed through the
 /// E15.1 guard. `None` when no RPU could be read or parsed.
-pub fn sample_rpus(input_file: &str) -> Option<RpuSample> {
+pub fn sample_rpus<'a>(film: impl Into<Film<'a>>) -> Option<RpuSample> {
+    let film = film.into();
+    if !may_have_rpus(film) {
+        return None;
+    }
     let mut temp_dir = std::env::temp_dir();
     temp_dir.push(format!("mkvdovi_rpu_sample_{}", std::process::id()));
     fs::create_dir_all(&temp_dir).ok()?;
-    let rpus = rpu_check::extract_rpu_sample(input_file, &temp_dir)
+    let rpus = rpu_check::extract_rpu_sample(film, &temp_dir)
         .ok()
         .and_then(|rpu| rpu_guard::parse_source_rpu_file(&rpu).ok());
     let _ = fs::remove_dir_all(&temp_dir);
@@ -165,9 +188,13 @@ pub fn sample_rpus(input_file: &str) -> Option<RpuSample> {
 /// HDR format of the first video stream from ffprobe's transfer tags: HLG when
 /// [`ffprobe_indicates_hlg`], else what [`classify_hdr_hints`] makes of its stream-level
 /// `color_transfer`. Only that stream counts: the conversion extracts `0:v:0`.
-pub(super) fn ffprobe_hdr_format(input_file: &str, measurements: bool) -> Option<HdrFormat> {
-    let json = get_ffprobe_json(input_file).ok();
-    if ffprobe_indicates_hlg(input_file, json.as_ref()) {
+pub(super) fn ffprobe_hdr_format<'a>(
+    film: impl Into<Film<'a>>,
+    measurements: bool,
+) -> Option<HdrFormat> {
+    let film = film.into();
+    let json = get_ffprobe_json(film).ok();
+    if ffprobe_indicates_hlg(film, json.as_ref()) {
         return Some(HdrFormat::Hlg);
     }
     classify_hdr_hints(first_video_transfer(json.as_ref()?)?, measurements)
@@ -179,11 +206,10 @@ pub(super) fn ffprobe_hdr_format(input_file: &str, measurements: bool) -> Option
 /// misses HLG signalled only through the alternative transfer characteristics SEI, which FFmpeg
 /// applies to decoded frames. Whether ffprobe also shows the SEI value at stream level depends on
 /// the file and container.
-pub(super) fn ffprobe_indicates_hlg(input_file: &str, json: Option<&Value>) -> bool {
+pub(super) fn ffprobe_indicates_hlg<'a>(film: impl Into<Film<'a>>, json: Option<&Value>) -> bool {
     json.and_then(first_video_transfer)
         .is_some_and(hints_indicate_hlg)
-        || first_frame_color_transfer(input_file)
-            .is_some_and(|transfer| hints_indicate_hlg(&transfer))
+        || first_frame_color_transfer(film).is_some_and(|transfer| hints_indicate_hlg(&transfer))
 }
 
 /// Stream-level `color_transfer` of the first video stream (ffmpeg's `v:0`) in ffprobe
@@ -197,7 +223,7 @@ pub(super) fn first_video_transfer(json: &Value) -> Option<&str> {
         .as_str()
 }
 
-fn append_mediainfo_video_hints(json: &Value, hints: &mut String) {
+pub(super) fn append_mediainfo_video_hints(json: &Value, hints: &mut String) {
     let Some(tracks) = json
         .get("media")
         .and_then(|m| m.get("track"))
@@ -239,27 +265,21 @@ pub(super) fn hints_indicate_hlg(hints: &str) -> bool {
 /// e.g. the base layer of a Dolby Vision Profile 8.4 file. MediaInfo first, ffprobe fallback.
 /// Transfer tag of the first decoded video frame as ffprobe reports it. It reflects the HEVC
 /// VUI plus the alternative transfer characteristics SEI, not the MKV colour element.
-pub fn first_frame_color_transfer(input_file: &str) -> Option<String> {
-    let output = Command::new("ffprobe")
-        .args([
-            "-v",
-            "error",
-            "-select_streams",
-            "v:0",
-            "-read_intervals",
-            "%+#1",
-            "-show_entries",
-            "frame=color_transfer",
-            "-of",
-            "default=nw=1:nk=1",
-            input_file,
-        ])
-        .output()
-        .ok()?;
-    if !output.status.success() {
-        return None;
-    }
-    String::from_utf8(output.stdout)
+pub fn first_frame_color_transfer<'a>(film: impl Into<Film<'a>>) -> Option<String> {
+    let mut command = Command::new("ffprobe");
+    command.args([
+        "-v",
+        "error",
+        "-select_streams",
+        "v:0",
+        "-read_intervals",
+        "%+#1",
+        "-show_entries",
+        "frame=color_transfer",
+        "-of",
+        "default=nw=1:nk=1",
+    ]);
+    read_with_ffprobe(film.into(), &mut command)
         .ok()?
         .lines()
         .map(str::trim)
@@ -478,9 +498,10 @@ pub(super) fn hlg_colour_contract(
 /// Check an HLG input against the Profile 8.4 input contract before any extraction (see
 /// [`hlg_colour_contract`]). One MediaInfo and one ffprobe call; a tool that fails contributes
 /// nothing, and fields no source tags are accepted with a warning.
-pub fn check_hlg_colour_contract(input_file: &str) -> Result<Vec<String>, String> {
-    let mediainfo = get_mediainfo_json(input_file).ok();
-    let ffprobe = get_ffprobe_json(input_file).ok();
+pub fn check_hlg_colour_contract<'a>(film: impl Into<Film<'a>>) -> Result<Vec<String>, String> {
+    let film = film.into();
+    let mediainfo = get_mediainfo_json(film).ok();
+    let ffprobe = get_ffprobe_json(film).ok();
     hlg_colour_contract(mediainfo.as_ref(), ffprobe.as_ref())
 }
 
@@ -517,9 +538,10 @@ pub(super) fn pq_range_contract(
 /// Check a PQ input against the Profile 8.1 range contract before any extraction (see
 /// [`pq_range_contract`]). One MediaInfo and one video-only ffprobe call, so the decoded frame is
 /// a video frame whatever track comes first; a tool that fails contributes nothing.
-pub fn check_pq_range_contract(input_file: &str) -> Result<(), String> {
-    let mediainfo = get_mediainfo_json(input_file).ok();
-    let ffprobe = get_ffprobe_video_json(input_file).ok();
+pub fn check_pq_range_contract<'a>(film: impl Into<Film<'a>>) -> Result<(), String> {
+    let film = film.into();
+    let mediainfo = get_mediainfo_json(film).ok();
+    let ffprobe = get_ffprobe_video_json(film).ok();
     pq_range_contract(mediainfo.as_ref(), ffprobe.as_ref())
 }
 
@@ -547,16 +569,16 @@ pub(super) fn classify_hdr_hints(hints: &str, measurements: bool) -> Option<HdrF
     None
 }
 
-/// The format a sample of `input_file`'s RPU names; `None` when none could be read. An RPU the
+/// The format a sample of `film`'s RPU names; `None` when none could be read. An RPU the
 /// E15.1 guard refuses is `None` too, after a warning that says what follows (`consequence`).
-fn probe_rpu_kind(input_file: &str, consequence: &str) -> Option<HdrFormat> {
+fn probe_rpu_kind(film: Film<'_>, consequence: &str) -> Option<HdrFormat> {
     let mut temp_dir = std::env::temp_dir();
     temp_dir.push(format!("mkvdovi_dv_probe_{}", std::process::id()));
     fs::create_dir_all(&temp_dir).ok()?;
 
     // An RPU the guard refuses falls back to the FEL refusal like any other failure, but the
     // user is told the real cause.
-    let result = rpu_check::extract_rpu_sample(input_file, &temp_dir)
+    let result = rpu_check::extract_rpu_sample(film, &temp_dir)
         .ok()
         .and_then(|rpu| classify_or_warn(&rpu, consequence).ok().flatten())
         .map(hdr_format_from_rpu);
@@ -565,13 +587,16 @@ fn probe_rpu_kind(input_file: &str, consequence: &str) -> Option<HdrFormat> {
     result
 }
 
-fn sniff_dolby_vision_rpu(input_file: &str) -> Option<HdrFormat> {
+fn sniff_dolby_vision_rpu(film: Film<'_>) -> Option<HdrFormat> {
+    if !may_have_rpus(film) {
+        return None;
+    }
     let mut temp_dir = std::env::temp_dir();
     temp_dir.push(format!("mkvdovi_dv_sniff_{}", std::process::id()));
     fs::create_dir_all(&temp_dir).ok()?;
     let rpu_path = temp_dir.join("sniff_RPU.bin");
 
-    let result = if rpu_check::try_extract_rpu_quiet(input_file, &rpu_path, Some(60)) {
+    let result = if rpu_check::try_extract_first_rpus(film, &rpu_path, 60) {
         match classify_or_warn(&rpu_path, "it is refused") {
             Ok(kind) => kind.map(hdr_format_from_rpu),
             // The file carries Dolby Vision RPUs that mkvdovi cannot read: refuse it rather

@@ -6,8 +6,8 @@ in `dovi_rpu_builder::manifest` (P15.2), `mkvdovi manifest` (P15.3) and its `RPU
 a CM v2.9 Dolby Vision file (WS4.9). Steps: ROADMAP P15 and WS4.
 
 [`LIVE_MANIFEST.md`](LIVE_MANIFEST.md) is the same content in numbered chunks (P15.6), for a player
-that starts while the analysis still runs. It uses the shapes and rules below, and this format does
-not change with it.
+that starts while the analysis still runs. `mkvdovi manifest --live-dir` writes both. The chunks use
+the shapes and rules below, and this format does not change with them.
 
 ## Purpose
 
@@ -258,7 +258,8 @@ the AU table pass of `--rpu`. Code: `mkvdovi/src/pipeline/manifest/`.
   `<stem>_measurements.bin` with its `.l1.json` and `.au.json`, `<stem>.manifest-analyzer.log`,
   the manifest (through `<out>.tmp`, created for the run, and a rename; an existing
   `<out>.tmp` may be another run's, so it is refused, never removed), and with a look the look's
-  record after the manifest (through `<record>.part`). The analyzer writes the `.l1.json` and
+  record after the manifest (through `<record>.part`). `--live-dir` adds its own directory and
+  `<stem>.live-<n>.jsonl`. The analyzer writes the `.l1.json` and
   `.au.json` through `.tmp` files too. Any of these paths, temp files included, that names the
   input, also through a symlink or a hard link, is refused.
 - Refused before any analysis: input that is not Matroska (EBML DocType `matroska`), HDR10+,
@@ -297,6 +298,40 @@ the AU table pass of `--rpu`. Code: `mkvdovi/src/pipeline/manifest/`.
 - Exit status: 0 when the manifest is written; 65 (`EX_DATAERR`) for a final refusal of a Dolby
   Vision file (below), where asking again gives the same answer; 1 for every other refusal or
   error.
+- `--live-dir <dir>` (P15.8) also writes the manifest in parts while the analysis runs
+  ([`LIVE_MANIFEST.md`](LIVE_MANIFEST.md#mkvdovi-manifest---live-dir)). The manifest itself does not
+  change with it.
+
+### A film that is still arriving (`--read-url`, P15.8)
+
+`mkvdovi manifest <input> --read-url http://127.0.0.1:PORT/...` can start before the download ends.
+A program on this machine writes the film into a file of its full size and serves the same bytes at
+the address. It holds each read back until the bytes are there. The manifest is byte for byte the
+one of a run on the finished file. Code: `mkvdovi/src/film.rs`.
+
+- Everything that reads the film's content gets the address: MediaInfo, ffprobe, FFmpeg and the
+  analyzer. The path gives the name, the size, the Matroska check, and the first and last MiB. Those
+  two MiB must be in the file before mkvdovi starts.
+- The server answers a request with `Range` with status 206 and one without it with 200, and states
+  the `Content-Length`. MediaInfo's first request has no range.
+- The address is a loopback one, by the
+  [analyzer's rule](CLI_REFERENCE.md#reading-a-file-that-is-still-arriving). Messages and the
+  analyzer log show only its host and port.
+- MediaInfo is asked in its fast mode (`--ParseSpeed=0`), once, and every check uses that answer. In
+  full it reads until it has seen every track, which took 2.2 GB of one 24 GB film. The frame rate
+  fields of the fast answer are dropped, because they differed on some films.
+- When the analyzer is done, the film is complete, and MediaInfo is asked in full. Both answers must
+  agree on HDR format, Dolby Vision, transfer, mastering display, light levels and colour. If they
+  do not, the run ends without a manifest. A film that turns out to be HDR10+ or Dolby Vision gets
+  the refusal of a run on the finished file.
+- dovi_tool opens no address. For the Dolby Vision check FFmpeg copies the first 60 frames into a
+  temporary file, and dovi_tool reads that.
+- A read that fails ends the run with exit status 1, whichever tool made it. MediaInfo and FFmpeg
+  can go on after one and exit with status 0, so mkvdovi also reads their error lines. A failed read
+  never gives the final status 65.
+- The film comes from outside. FFmpeg and ffprobe may use only the Matroska demuxer and the
+  address's own connection, so a playlist under the film's name opens nothing. MediaInfo has no such
+  option and gets the address only after the Matroska check. No tool uses a proxy setting.
 
 ### Dolby Vision input (WS4.9)
 
