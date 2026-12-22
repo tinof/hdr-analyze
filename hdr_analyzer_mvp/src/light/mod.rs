@@ -104,8 +104,6 @@ fn measure(
     media: &MediaSource,
     mut input: format::context::Input,
 ) -> Result<()> {
-    check_transfer(video_info.transfer_function)?;
-    warn_about_signal(video_info);
     let input_path = cli
         .input_positional
         .as_deref()
@@ -123,9 +121,12 @@ fn measure(
             output.display()
         );
     }
-    // Both, the sidecar first: one that a refused run left without its table would look finished.
+    // Before the film can be refused, so that no result of an earlier run stands for it. The
+    // sidecar first: without its table it would look finished.
     remove_stale_sidecar(&sidecar_path(output))?;
     remove_stale_au_table(&au_table_path(output))?;
+    check_transfer(video_info.transfer_function)?;
+    warn_about_signal(video_info);
     let recorder = AuRecorder::new(Path::new(input_path), &input).map_err(refusal)?;
     let stream = measured_video_stream(&input)?;
     let (stream, parameters) = (stream.index(), stream.parameters());

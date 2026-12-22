@@ -658,7 +658,7 @@ fn files_of_another_run_are_replaced_and_a_bin_stops_it() {
     require_tools!();
     let directory = tempfile::tempdir().unwrap();
     let directory = directory.path();
-    let builder = Builder::new(directory, vec![plain_shot(24)]);
+    let mut builder = Builder::new(directory, vec![plain_shot(24)]);
     let clip = builder.build();
     let (_, full) = succeeded(analyze(directory, &clip, "m", &["--au-table"]));
     let before = [".l1.json", ".au.json"].map(|suffix| std::fs::read(beside(&full, suffix)));
@@ -683,9 +683,24 @@ fn files_of_another_run_are_replaced_and_a_bin_stops_it() {
     );
     assert_eq!(left_over(directory), ["m.bin.au.json", "m.bin.l1.json"]);
 
-    // Another film under the same output name, and it is refused.
-    let bare = builder.mux(&builder.video());
-    let (output, _) = analyze(directory, &bare, "m", &["--light"]);
-    assert_eq!(output.status.code(), Some(1));
-    assert_eq!(left_over(directory), Vec::<String>::new());
+    // Another film under the same output name, and it is refused: by its metadata, which the pass
+    // reads, or by its transfer function, before the pass.
+    // The builder gives every clip the same name.
+    let keep = |clip: PathBuf, name: &str| {
+        let kept = directory.join(name);
+        std::fs::rename(clip, &kept).unwrap();
+        kept
+    };
+    let film = keep(clip, "film.mkv");
+    let bare = keep(builder.mux(&builder.video()), "bare.mkv");
+    builder.transfer = "arib-std-b67";
+    let hlg = builder.build();
+    for (refused, reason) in [(bare, "has no Dolby Vision RPU"), (hlg, "HLG")] {
+        succeeded(analyze(directory, &film, "m", &["--light"]));
+        let (output, _) = analyze(directory, &refused, "m", &["--light"]);
+        let stderr = String::from_utf8_lossy(&output.stderr);
+        assert_eq!(output.status.code(), Some(1), "{stderr}");
+        assert!(stderr.contains(reason), "{stderr}");
+        assert_eq!(left_over(directory), Vec::<String>::new(), "{reason}");
+    }
 }
