@@ -1,6 +1,7 @@
 use std::process::Command;
 
 use super::{command_line, Address, Film};
+use super::{DIRECT, PROXIES};
 
 const URL: &str = "http://127.0.0.1:8099/s3cret/film.mkv?key=s3cret";
 
@@ -113,16 +114,19 @@ fn a_tool_that_cannot_be_started_is_a_failure_too() {
 
 #[cfg(unix)]
 #[test]
-fn no_proxy_setting_reaches_a_tool() {
+fn no_proxy_setting_of_the_user_reaches_a_tool() {
     let address = Address::parse(URL).unwrap();
     let mut command = Command::new("sh");
     command.args(["-c", "env"]).env("KEPT", "yes");
-    for proxy in ["http_proxy", "HTTP_PROXY", "all_proxy", "ALL_PROXY"] {
+    for proxy in PROXIES {
         command.env(proxy, "http://192.0.2.1:3128");
     }
+    command.env("no_proxy", "").env("NO_PROXY", "192.0.2.2");
     let environment = address.run(&mut command).unwrap();
     assert!(environment.contains("KEPT=yes"));
-    assert!(!environment.contains("192.0.2.1"), "{environment}");
+    assert!(!environment.contains("192.0.2."), "{environment}");
+    let direct = environment.lines().filter(|line| line.ends_with(DIRECT));
+    assert_eq!(direct.count(), 2, "{environment}");
 }
 
 #[test]

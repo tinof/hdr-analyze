@@ -27,8 +27,20 @@ pub const READ_URL_RULE: &str = "--read-url takes only http://127.0.0.1:PORT/...
 /// but the address's own connection.
 const RESTRICTIONS: [&str; 4] = ["-f", "matroska", "-protocol_whitelist", "http,tcp"];
 
-/// Proxy settings that would send the reads of an address away from this machine.
-const PROXIES: [&str; 4] = ["http_proxy", "HTTP_PROXY", "all_proxy", "ALL_PROXY"];
+/// Proxy settings. The user's would send the reads of an address away from this machine, and FFmpeg
+/// and MediaInfo follow a redirect to any host. So each gets [`NO_PROXY_THERE`], and only the
+/// loopback names of [`Address::parse`] go without a proxy.
+const PROXIES: [&str; 6] = [
+    "http_proxy",
+    "HTTP_PROXY",
+    "https_proxy",
+    "HTTPS_PROXY",
+    "all_proxy",
+    "ALL_PROXY",
+];
+/// Nothing can listen on port 0, so a connection through this proxy fails at once.
+const NO_PROXY_THERE: &str = "http://127.0.0.1:0";
+const DIRECT: &str = "127.0.0.1,localhost,::1,[::1]";
 
 /// How the lines begin in which MediaInfo and FFmpeg report a read that failed.
 const FAILED_READ: [&str; 3] = ["E: ", "[http @", "[tcp @"];
@@ -133,7 +145,10 @@ impl Address {
     pub fn run(&self, command: &mut Command) -> Result<String> {
         let tool = command.get_program().to_string_lossy().into_owned();
         for proxy in PROXIES {
-            command.env_remove(proxy);
+            command.env(proxy, NO_PROXY_THERE);
+        }
+        for direct in ["no_proxy", "NO_PROXY"] {
+            command.env(direct, DIRECT);
         }
         let output = match command.stdin(Stdio::null()).output() {
             Ok(output) => output,

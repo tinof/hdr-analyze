@@ -11,7 +11,9 @@ mod playback;
 #[path = "support/conversion.rs"]
 mod conversion;
 
-use self::conversion::{mkvdovi_with_stand_in_analyzer, pq_source, profile8_source};
+#[cfg(unix)]
+use self::conversion::mkvdovi_with_stand_in_analyzer;
+use self::conversion::{pq_source, profile8_source};
 use self::playback::*;
 use std::path::{Path, PathBuf};
 

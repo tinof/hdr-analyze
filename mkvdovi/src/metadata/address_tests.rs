@@ -214,3 +214,47 @@ fn ffmpeg_and_ffprobe_open_nothing_that_the_film_names() {
         assert!(server.requests().len() >= 5, "{name}");
     }
 }
+
+/// The address is on this machine, and a redirect must not lead a tool to another host. 127.0.0.2
+/// stands for one: it is none of the names an address may have.
+#[cfg(target_os = "linux")]
+#[test]
+fn no_tool_follows_a_redirect_to_another_host() {
+    for tool in ["ffmpeg", "ffprobe", "mediainfo"] {
+        if Command::new(tool).arg("--version").output().is_err() {
+            eprintln!("Skipping address test: {tool} not found in PATH");
+            return;
+        }
+    }
+    let (port, connections) = film_server::counted_listener_on("127.0.0.2");
+    let dir = tempfile::tempdir().unwrap();
+    let probes: [(&str, fn(Film<'_>, &std::path::Path) -> bool); 3] = [
+        ("mediainfo", |film, _| quick_mediainfo_json(film).is_ok()),
+        ("ffprobe", |film, _| get_ffprobe_video_json(film).is_ok()),
+        ("ffmpeg", |film, dir| {
+            rpu_check::try_extract_first_rpus(film, &dir.join("a.bin"), 60)
+        }),
+    ];
+    for (tool, probe) in probes {
+        let moved_to = Some(format!("http://127.0.0.2:{port}/film.mkv"));
+        let server = FilmServer::start(
+            Vec::new(),
+            Behaviour {
+                moved_to,
+                ..Behaviour::default()
+            },
+        );
+        let address = Address::parse(&server.url()).unwrap();
+        assert!(
+            !probe(Film::new("film.mkv", Some(&address)), dir.path()),
+            "{tool}"
+        );
+        assert!(address.failure().is_some(), "{tool}");
+        assert!(!server.requests().is_empty(), "{tool} asked nothing");
+        assert_eq!(
+            *connections.lock().unwrap(),
+            0,
+            "{tool} went to another host"
+        );
+    }
+}

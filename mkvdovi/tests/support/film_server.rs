@@ -30,6 +30,8 @@ pub struct Behaviour {
     pub dropped: Option<usize>,
     /// The request, counted from 1, that gets the answer 503.
     pub refused: Option<usize>,
+    /// Every request is sent on to this address.
+    pub moved_to: Option<String>,
 }
 
 struct Shared {
@@ -116,6 +118,12 @@ impl Shared {
         if self.behaviour.dropped == Some(number) {
             return Ok(());
         }
+        if let Some(target) = &self.behaviour.moved_to {
+            return stream.write_all(
+                format!("HTTP/1.1 302 Found\r\nLocation: {target}\r\nContent-Length: 0\r\n\r\n")
+                    .as_bytes(),
+            );
+        }
         if self.behaviour.refused == Some(number) {
             return stream
                 .write_all(b"HTTP/1.1 503 Service Unavailable\r\nContent-Length: 0\r\n\r\n");
@@ -188,7 +196,11 @@ impl Shared {
 
 /// Counts the connections to a port that a playlist names.
 pub fn counted_listener() -> (u16, Arc<Mutex<usize>>) {
-    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    counted_listener_on("127.0.0.1")
+}
+
+pub fn counted_listener_on(host: &str) -> (u16, Arc<Mutex<usize>>) {
+    let listener = TcpListener::bind((host, 0)).unwrap();
     let port = listener.local_addr().unwrap().port();
     let count = Arc::new(Mutex::new(0));
     let counted = Arc::clone(&count);

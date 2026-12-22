@@ -331,7 +331,9 @@ one of a run on the finished file. Code: `mkvdovi/src/film.rs`.
   never gives the final status 65.
 - The film comes from outside. FFmpeg and ffprobe may use only the Matroska demuxer and the
   address's own connection, so a playlist under the film's name opens nothing. MediaInfo has no such
-  option and gets the address only after the Matroska check. No tool uses a proxy setting.
+  option and gets the address only after the Matroska check. No tool uses your
+  proxy settings. Each gets a proxy that cannot exist for every host but this machine, so a redirect
+  leads nowhere.
 
 ### Dolby Vision input (WS4.9)
 
