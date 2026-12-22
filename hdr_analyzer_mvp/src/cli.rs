@@ -241,6 +241,28 @@ pub struct Cli {
     /// nothing, write no .bin and no sidecar.
     #[arg(long, conflicts_with = "au_table")]
     pub au_table_only: bool,
+
+    /// Read the input's bytes from this loopback address instead of its path, for a file that is
+    /// still arriving: http://127.0.0.1:PORT/... (or localhost, [::1]), a server that answers range
+    /// requests with 206 and holds a read back until its bytes are there. INPUT still names the
+    /// file: its name, its size and the hashes of its first and last MiB come from the path. A read
+    /// that fails ends the run with an error. Messages show only the address's host and port.
+    #[arg(long, value_name = "URL")]
+    pub read_url: Option<String>,
+
+    /// Write each shot to PATH as soon as it is final: JSON lines with the sidecar's scene entries
+    /// and the AU table's rows (docs/FORMAT_COMPATIBILITY.md). The other outputs do not change.
+    /// Needs --au-table. Refused with the two options that change shots after the last frame:
+    /// --sample-rate above 1, and a histogram peak source (--peak-source histogram99 or
+    /// histogram999, the default of --peak-domain luma) while the histogram smoothing pass runs.
+    // The conflict is not redundant: clap waives `requires` when --au-table-only rules it out.
+    #[arg(
+        long,
+        value_name = "PATH",
+        requires = "au_table",
+        conflicts_with = "au_table_only"
+    )]
+    pub live_log: Option<PathBuf>,
 }
 
 #[cfg(test)]

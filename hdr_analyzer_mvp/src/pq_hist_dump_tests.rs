@@ -155,22 +155,24 @@ fn a_dump_path_naming_another_file_of_the_run_is_refused() {
         ("measurement file", output.as_path()),
     ];
 
-    let error = check_dump_path(&root.join("./out.bin"), &others)
+    let error = check_dump_path("--dump-pq-hist", &root.join("./out.bin"), &others)
         .unwrap_err()
         .to_string();
     assert!(error.contains("is the measurement file"), "{error}");
-    let error = check_dump_path(&input, &others).unwrap_err().to_string();
+    let error = check_dump_path("--dump-pq-hist", &input, &others)
+        .unwrap_err()
+        .to_string();
     assert!(error.contains("is the input"), "{error}");
-    check_dump_path(&root.join("out.pqhist"), &others).unwrap();
+    check_dump_path("--dump-pq-hist", &root.join("out.pqhist"), &others).unwrap();
     #[cfg(unix)]
     {
         std::os::unix::fs::symlink(&input, root.join("alias.mkv")).unwrap();
-        let error = check_dump_path(&root.join("alias.mkv"), &others)
+        let error = check_dump_path("--dump-pq-hist", &root.join("alias.mkv"), &others)
             .unwrap_err()
             .to_string();
         assert!(error.contains("is the input"), "{error}");
         std::fs::hard_link(&input, root.join("hard.mkv")).unwrap();
-        let error = check_dump_path(&root.join("hard.mkv"), &others)
+        let error = check_dump_path("--dump-pq-hist", &root.join("hard.mkv"), &others)
             .unwrap_err()
             .to_string();
         assert!(error.contains("is the input"), "{error}");

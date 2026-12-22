@@ -121,6 +121,11 @@ impl LeadingPictureScan {
         self.starts_with_irap
     }
 
+    /// Whether [`Self::skipped`] is final: a picture that is not a leading picture has followed.
+    pub fn is_settled(&self) -> bool {
+        self.phase == Phase::Done
+    }
+
     /// RASL pictures of the first IRAP picture: present in the stream, never output.
     pub fn skipped(&self) -> u64 {
         self.skipped
@@ -182,6 +187,20 @@ mod tests {
         assert_eq!(hevc_framing(&hvcc), NalFraming::LengthPrefixed(2));
         assert_eq!(hevc_framing(&[]), NalFraming::AnnexB);
         assert_eq!(hevc_framing(&[0, 0, 0, 1, 0x40, 1]), NalFraming::AnnexB);
+    }
+
+    #[test]
+    fn the_count_settles_at_the_first_trailing_picture() {
+        for (kinds, settled) in [
+            (&[][..], false),
+            (&[CRA], false),
+            (&[CRA, RASL_R, RADL_N, RASL_N], false),
+            (&[CRA, RASL_R, TRAIL_R], true),
+            (&[IDR_W_RADL, TRAIL_R], true),
+            (&[TRAIL_R], true),
+        ] {
+            assert_eq!(scan(kinds).is_settled(), settled, "{kinds:?}");
+        }
     }
 
     #[test]

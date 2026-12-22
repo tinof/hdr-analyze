@@ -6,12 +6,18 @@ This document provides a historical record of completed milestones, feature impl
 
 ## [Unreleased]
 
+### Added
+
+- **The analyzer can measure a file while it is still downloading (`hdr_analyzer_mvp --read-url`).** A local server supplies the bytes and holds each read back until they are there. The input path still names the file, and the measurements are byte-identical to those of the finished file. Only loopback addresses are accepted, and a read that fails ends the run. See [`docs/CLI_REFERENCE.md`](docs/CLI_REFERENCE.md#reading-a-file-that-is-still-arriving).
+- **Shots can be used before the analysis ends (`hdr_analyzer_mvp --live-log`).** The analyzer writes each shot to a log as soon as no later frame can change it, with the packet table a playback manifest needs. The shots are exactly those of the finished sidecar. mkvdovi does not read the log yet. See [`docs/FORMAT_COMPATIBILITY.md`](docs/FORMAT_COMPATIBILITY.md#live-log).
+
 ### Changed
 
 - **A look file that cannot be used now stops the run before any work.** `mkvdovi --look FILE` and `mkvdovi manifest --look FILE` exit with status 1 when the file is missing, unreadable or invalid. Earlier versions warned and used `auto`, and a conversion then deleted the source. The message names the reason and the ways on: fix the file, run the look advisor again, or pass `--look auto`. The source stays.
 
 ### Fixed
 
+- **A read error in the middle of a film now stops the analyzer.** It took the error for the end of the file, and wrote measurements and an AU table for the part before it. A failing disk or network drive could cause this. A file that itself ends early is still measured up to its end, as before.
 - **`mkvdovi manifest` no longer blames FFmpeg for an unlabelled Dolby Vision file when MediaInfo 26.12 is installed.** A file with Dolby Vision metadata (RPUs) but no configuration record, the label players look for, again gets the final refusal with exit status 65. With MediaInfo 26.12 it got exit status 1 and the advice to update FFmpeg. A file whose record only an older ffprobe misses still gets that advice and exit status 1.
 
 ### Developer and internal

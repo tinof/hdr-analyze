@@ -9,6 +9,8 @@ mod cli;
 mod ffmpeg_io;
 mod l1_sidecar;
 mod leading_pictures;
+mod live_log;
+mod media_source;
 mod optimizer;
 mod pipeline;
 mod pq_hist_dump;
@@ -18,6 +20,7 @@ use clap::Parser;
 use cli::Cli;
 
 use ffmpeg_io::get_native_video_info;
+use media_source::MediaSource;
 use pipeline::run;
 
 fn main() -> Result<()> {
@@ -65,7 +68,8 @@ fn main() -> Result<()> {
         input_path
     );
 
-    let (mut video_info, input_context) = get_native_video_info(&input_path)?;
+    let source = MediaSource::new(&input_path, cli.read_url.as_deref())?;
+    let (mut video_info, input_context) = get_native_video_info(&source)?;
     let forced = match cli.transfer {
         cli::TransferOverride::Auto => None,
         cli::TransferOverride::Pq => Some(ffmpeg_io::TransferFunction::Pq),
@@ -88,7 +92,7 @@ fn main() -> Result<()> {
         println!("Total frames: {}", frames);
     }
 
-    run(&cli, &video_info, input_context)?;
+    run(&cli, &video_info, &source, input_context)?;
 
     println!("Native analysis complete!");
     Ok(())

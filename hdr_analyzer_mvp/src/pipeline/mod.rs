@@ -4,15 +4,13 @@ use anyhow::{Context, Result};
 use ffmpeg_next::{format, util::color};
 
 use crate::analysis::frame::{check_reduced_set_options, FrameAnalysisOptions};
-use crate::analysis::hlg::PQ_MAPPING;
 use crate::au_table::{
     au_table_path, file_sha256, remove_stale_au_table, write_au_table, AuRecorder,
 };
 use crate::cli::{Cli, PeakDomain, PeakEstimator};
 use crate::ffmpeg_io::{probe_crop, TransferFunction, VideoInfo};
-use crate::l1_sidecar::{
-    sidecar_path, write_l1_sidecar, AnalysisMetadata, SidecarProvenance, SourceMetadata,
-};
+use crate::l1_sidecar::{sidecar_path, write_l1_sidecar};
+use crate::media_source::MediaSource;
 use crate::optimizer::{run_optimizer_pass, OptimizerProfile};
 use crate::pq_hist_dump::{check_dump_path, DumpHeader, PqHistWriter};
 use crate::writer::write_measurement_file;
@@ -20,11 +18,16 @@ use crate::writer::write_measurement_file;
 mod analyze;
 mod au_pass;
 mod crop_space;
+mod live;
+mod live_order;
+mod provenance;
 mod scenes;
 
 use self::analyze::*;
 use self::au_pass::{run_au_table_only, scene_settings};
 use self::crop_space::*;
+use self::live::{check_live_options, LiveShots};
+use self::provenance::RunSettings;
 use self::scenes::*;
 
 fn peak_estimator_name(estimator: PeakEstimator) -> &'static str {
@@ -54,6 +57,7 @@ fn effective_downscale(requested: u32) -> u32 {
 pub fn run(
     cli: &Cli,
     video_info: &VideoInfo,
+    source: &MediaSource,
     mut input_context: format::context::Input,
 ) -> Result<()> {
     if cli.require_gpu && cli.hwaccel.as_deref() != Some("cuda") {
@@ -174,7 +178,10 @@ pub fn run(
     };
     let au_path = au_table_path(Path::new(&output_path));
     // Before anything is removed or written.
-    check_pq_hist_path(
+    if cli.live_log.is_some() {
+        check_live_options(cli, peak_domain)?;
+    }
+    check_extra_paths(
         cli,
         Path::new(input_path),
         Path::new(&output_path),
@@ -182,7 +189,13 @@ pub fn run(
     )?;
     remove_stale_au_table(&au_path)?;
     if cli.au_table_only {
-        return run_au_table_only(cli, Path::new(input_path), &mut input_context, &au_path);
+        return run_au_table_only(
+            cli,
+            Path::new(input_path),
+            source,
+            &mut input_context,
+            &au_path,
+        );
     }
     // Refuses an input the table cannot describe before the long analysis starts.
     let mut au_recorder = if cli.au_table {
@@ -202,6 +215,17 @@ pub fn run(
         )?),
         None => None,
     };
+    let settings = RunSettings {
+        cli,
+        video_info,
+        input_path: Path::new(input_path),
+        downscale,
+        peak_domain,
+    };
+    let mut live = match &cli.live_log {
+        Some(path) => Some(LiveShots::create(path, settings)?),
+        None => None,
+    };
 
     let initial_crop = if cli.no_crop || cli.crop_probes == 0 {
         None
@@ -210,7 +234,10 @@ pub fn run(
             "Probing active video area at {} positions...",
             cli.crop_probes
         );
-        match probe_crop(input_path, cli.crop_probes, downscale) {
+        let probed = probe_crop(source, cli.crop_probes, downscale);
+        // A failed read must not turn into another crop.
+        source.check()?;
+        match probed {
             Ok(vote) => {
                 println!(
                     "Crop probe accepted {}/{} frames across {} crop mode(s); modal support {}/{}.",
@@ -251,12 +278,14 @@ pub fn run(
     ) = run_native_analysis_pipeline(
         cli,
         video_info,
+        source,
         &mut input_context,
         downscale,
         initial_crop,
         &analysis_options,
         &mut au_recorder,
         &mut pq_hist_dump,
+        &mut live,
     )?;
 
     if let Some(path) = &cli.dump_frame_stats {
@@ -332,33 +361,7 @@ pub fn run(
         applied_peak_source_for(cli, peak_domain),
         cli.peak_percentile,
         crop,
-        &SidecarProvenance {
-            source: SourceMetadata {
-                file_name: Path::new(input_path)
-                    .file_name()
-                    .map(|name| name.to_string_lossy().into_owned())
-                    .unwrap_or_default(),
-                size_bytes: std::fs::metadata(input_path)
-                    .map(|meta| meta.len())
-                    .unwrap_or(0),
-                width: video_info.width,
-                height: video_info.height,
-                transfer_function: video_info.transfer_function.to_string(),
-                stream_frames: stream_frames.stream,
-                leading_skipped_frames: stream_frames.leading_skipped,
-            },
-            analysis: AnalysisMetadata {
-                downscale,
-                sample_rate: cli.sample_rate.max(1),
-                gpu: gpu_active,
-                no_crop: cli.no_crop,
-                luminance_mapping: match video_info.transfer_function {
-                    TransferFunction::Hlg => cli.hlg_composer.luminance_mapping(),
-                    _ => PQ_MAPPING,
-                }
-                .to_owned(),
-            },
-        },
+        &settings.provenance(stream_frames, gpu_active),
     )?;
     println!("Wrote L1 measurement sidecar: {}", sidecar_path.display());
     if let (Some(writer), Some(path)) = (pq_hist_dump, &cli.dump_pq_hist) {
@@ -395,6 +398,9 @@ pub fn run(
             au_path.display(),
             table.aus.count
         );
+        if let Some(live) = &mut live {
+            live.end(&table, stream_frames);
+        }
     }
 
     Ok(())
@@ -409,12 +415,9 @@ mod crop_space_tests;
 #[cfg(test)]
 mod p010_tests;
 
-/// `--dump-pq-hist` must not name the input or another file of the run: the dump would
-/// overwrite it, or the run would overwrite the dump.
-fn check_pq_hist_path(cli: &Cli, input: &Path, output: &Path, au_path: &Path) -> Result<()> {
-    let Some(dump) = &cli.dump_pq_hist else {
-        return Ok(());
-    };
+/// `--dump-pq-hist` and `--live-log` must not name the input or another file of the run: they
+/// would overwrite it, or the run would overwrite them.
+fn check_extra_paths(cli: &Cli, input: &Path, output: &Path, au_path: &Path) -> Result<()> {
     let sidecar = sidecar_path(output);
     let mut others = vec![
         ("input", input),
@@ -425,7 +428,14 @@ fn check_pq_hist_path(cli: &Cli, input: &Path, output: &Path, au_path: &Path) ->
     if let Some(stats) = &cli.dump_frame_stats {
         others.push(("--dump-frame-stats CSV", stats.as_path()));
     }
-    check_dump_path(dump, &others)
+    if let Some(dump) = &cli.dump_pq_hist {
+        check_dump_path("--dump-pq-hist", dump, &others)?;
+        others.push(("--dump-pq-hist file", dump.as_path()));
+    }
+    if let Some(log) = &cli.live_log {
+        check_dump_path("--live-log", log, &others)?;
+    }
+    Ok(())
 }
 
 /// `HDR_ANALYZER_DUMP_MAX_RGB=<dir>`: write every analyzed frame's per-pixel max-RGB values
