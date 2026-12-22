@@ -22,7 +22,7 @@ pub use self::document::{
     LiveChunk, LiveHeader, LiveProducer, ProvisionalField, LIVE_CHUNK_FORMAT, LIVE_MANIFEST_FORMAT,
     LIVE_VERSION,
 };
-use super::json::fail;
+use super::json::{check_rising, fail};
 use super::look::check_trims;
 use super::parts::{check_composer, check_leading_skipped};
 use super::table::{AuTable, Part};
@@ -163,6 +163,10 @@ impl LiveManifest {
                 table.size.len()
             ));
         }
+        // The rows are found by binary search, which an unsorted list answers wrongly.
+        let irap: Vec<u64> = table.irap_crc32.iter().map(|entry| entry.0).collect();
+        check_rising(&table.non_picture, 0..count as u64, "aus.non_picture")?;
+        check_rising(&irap, 0..count as u64, "aus.irap_crc32")?;
         let end = if last {
             count
         } else {
@@ -272,13 +276,13 @@ impl LiveManifest {
     }
 }
 
-/// The rows of `table` at these decode indices, which lie within its pts and sizes.
+/// The rows of `table` at these decode indices, which lie within its pts and sizes. Its two index
+/// lists rise.
 fn rows(table: &Aus, decode: Range<usize>) -> Aus {
     fn within<T: Clone>(sorted: &[T], range: &Range<usize>, index: fn(&T) -> u64) -> Vec<T> {
         let start = sorted.partition_point(|entry| index(entry) < range.start as u64);
         let end = sorted.partition_point(|entry| index(entry) < range.end as u64);
-        // A caller's list may be unsorted, and `start` above `end`: the chunk's rules refuse it.
-        sorted.get(start..end).unwrap_or_default().to_vec()
+        sorted[start..end].to_vec()
     }
     Aus {
         pts: table.pts[decode.clone()].to_vec(),

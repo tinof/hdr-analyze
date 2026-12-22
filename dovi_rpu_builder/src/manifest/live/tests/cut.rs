@@ -105,10 +105,13 @@ fn a_table_that_is_too_short_or_broken_is_refused() {
     let mut broken = title.aus.clone();
     broken.size.pop();
     refused(&broken, 11, "has 33 pts and 32 sizes");
-    // A list that is not sorted gives a chunk or a refusal, never a panic.
+    // Without the check AU 8 would be left out of the chunk's list, and pass as a picture.
     let mut broken = title.aus.clone();
-    broken.non_picture = vec![21, 7, 30, 6, 1, 0];
-    let _ = cut(&broken, 11, trims());
+    broken.non_picture = vec![7, 30, 8];
+    refused(&broken, 11, "aus.non_picture is not strictly rising");
+    let mut broken = title.aus.clone();
+    broken.irap_crc32.reverse();
+    refused(&broken, 11, "aus.irap_crc32 is not strictly rising");
     // The shots and trims are the chunk's own rules.
     refused(&title.aus, 5, "a shot starts at 5, not below 5 pictures");
     let error = cut(&title.aus, 11, Some(Vec::new())).unwrap_err();

@@ -197,7 +197,8 @@ A player has two ways to handle `Pending`:
 ## Limits
 
 - Chunk borders depend on content, never on time. A producer closes a chunk after a number of
-  pictures or shots, so a rerun on the same file gives identical chunks. A receiver can then accept
-  a repeat and refuse a different chunk with the same index.
+  pictures or shots, so a rerun on the same file gives identical chunks. A server that stores
+  them can then accept an identical repeat and refuse a different one. `append` does not compare
+  them: it refuses every index it already holds.
 - A shot is final only after it ends. A long shot therefore holds back everything after its start.
 - `l1_policy` `rpu-bin` has no live form: an import reads a finished `RPU.bin`.
