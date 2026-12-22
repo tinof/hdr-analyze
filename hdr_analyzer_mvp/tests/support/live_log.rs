@@ -3,6 +3,24 @@
 
 use serde_json::{json, Value};
 
+/// For each picture in presentation order: how many rows of the table hold it and all before it.
+fn rows_up_to_each_picture(aus: &Value) -> Vec<u64> {
+    let mut pts = aus["pts_first"].as_i64().unwrap();
+    let mut pictures = vec![(pts, 0)];
+    for (delta, row) in aus["pts_delta"].as_array().unwrap().iter().zip(1u64..) {
+        pts += delta.as_i64().unwrap();
+        pictures.push((pts, row));
+    }
+    let packets = aus["non_picture"].as_array().unwrap();
+    pictures.retain(|(_, row)| !packets.contains(&json!(row)));
+    pictures.sort_unstable();
+    let rows = pictures.iter().scan(0, |most, (_, row)| {
+        *most = (row + 1).max(*most);
+        Some(*most)
+    });
+    rows.collect()
+}
+
 /// Everything the log says, against the sidecar and the table of the run. Returns the first frame
 /// of every shot.
 pub fn assert_log_matches(log: &[Value], sidecar: &Value, table: &Value) -> Vec<u64> {
@@ -79,13 +97,17 @@ pub fn assert_log_matches(log: &[Value], sidecar: &Value, table: &Value) -> Vec<
         None => assert!(light.is_empty()),
     }
 
-    // Every picture up to a shot's end is there before the shot.
+    // Every picture up to a shot's end is there before the shot: its row, wherever it decodes.
     let leading = table["leading_skipped"].as_u64().unwrap();
+    let needed = rows_up_to_each_picture(&table["aus"]);
     let mut known = 0;
     for record in log {
         match record["record"].as_str().unwrap() {
             "aus" => known += record["count"].as_u64().unwrap(),
-            "shot" => assert!(known > record["scene"]["end"].as_u64().unwrap() + leading),
+            "shot" => {
+                let last = record["scene"]["end"].as_u64().unwrap() + leading;
+                assert!(known >= needed[last as usize], "{known} rows: {record}");
+            }
             _ => {}
         }
     }

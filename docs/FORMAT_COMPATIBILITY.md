@@ -295,7 +295,8 @@ empty lines, and treats a line it cannot parse as the end of the log. `record` n
 - `luminance_nits` holds the sidecar's `frames.luminance_nits` for the shot's frames (PQ only). The
   look `auto` reads the value of the middle frame, `(start + end) / 2`.
 - `end` follows the sidecar and the AU table, and names that sidecar by its SHA-256. A log with
-  neither `end` nor `stopped` was cut off.
+  neither `end` nor `stopped` is still being written, or its run was killed. The log alone does
+  not tell which: a reader must know whether the run is still alive.
 - The log stops when the GPU analysis falls back to the CPU, when the pictures break the AU table's
   presentation order, when the table is refused, when a write fails, and when the run fails. The
   shots before that line keep their values. Only a broken presentation order can still move their

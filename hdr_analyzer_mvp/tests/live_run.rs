@@ -5,7 +5,7 @@
 //! Skipped (with a message) when ffmpeg with libx265 or mkvmerge is missing; CI installs both.
 
 use std::path::{Path, PathBuf};
-use std::process::{Command, Output, Stdio};
+use std::process::{Child, Command, Output, Stdio};
 use std::time::{Duration, Instant};
 
 use assert_cmd::prelude::*;
@@ -536,21 +536,17 @@ fn a_playlist_behind_the_address_opens_nothing() {
         for proxy in PROXIES {
             command.env_remove(proxy);
         }
-        let mut child = command
-            .stdout(Stdio::piped())
-            .stderr(Stdio::piped())
-            .spawn()
-            .unwrap();
+        let mut child = Analyzer::spawn(&mut command);
         let started = Instant::now();
-        while child.try_wait().unwrap().is_none() {
-            if started.elapsed() > Duration::from_secs(60) {
-                child.kill().unwrap();
-                panic!("{name}: the run waits for something the body names");
-            }
+        while child.is_running() {
+            assert!(
+                started.elapsed() < Duration::from_secs(60),
+                "{name}: the run waits for something the body names"
+            );
             std::thread::sleep(Duration::from_millis(10));
         }
         let run = Run {
-            output: child.wait_with_output().unwrap(),
+            output: child.finish(),
             dir: run_dir,
         };
         let opened = connections.load(std::sync::atomic::Ordering::SeqCst);
@@ -561,6 +557,33 @@ fn a_playlist_behind_the_address_opens_nothing() {
             text.contains("--read-url reads only Matroska files"),
             "{name}: {text}"
         );
+    }
+}
+
+/// A running analyzer. A test that fails meanwhile leaves none behind.
+struct Analyzer(Option<Child>);
+
+impl Analyzer {
+    fn spawn(command: &mut Command) -> Self {
+        let command = command.stdout(Stdio::piped()).stderr(Stdio::piped());
+        Self(Some(command.spawn().unwrap()))
+    }
+
+    fn is_running(&mut self) -> bool {
+        self.0.as_mut().unwrap().try_wait().unwrap().is_none()
+    }
+
+    fn finish(mut self) -> Output {
+        self.0.take().unwrap().wait_with_output().unwrap()
+    }
+}
+
+impl Drop for Analyzer {
+    fn drop(&mut self) {
+        if let Some(mut child) = self.0.take() {
+            let _ = child.kill();
+            let _ = child.wait();
+        }
     }
 }
 
@@ -584,25 +607,21 @@ fn final_shots_come_out_while_the_file_is_still_arriving() {
     let flags = ["--no-crop", "--au-table", "--read-url", &url, "--live-log"];
     let flags = [&flags[..], &[log.to_str().unwrap()]].concat();
     let (run_dir, mut command) = command(&input, "held", &flags);
-    let mut child = command
-        .stdout(Stdio::piped())
-        .stderr(Stdio::piped())
-        .spawn()
-        .unwrap();
+    let mut child = Analyzer::spawn(&mut command);
     let shots = || {
         let shots = read_log(&log).into_iter();
         shots.filter(|line| line["record"] == "shot").count()
     };
     let started = Instant::now();
     while shots() < 3 {
-        assert!(child.try_wait().unwrap().is_none(), "the run ended early");
+        assert!(child.is_running(), "the run ended early");
         assert!(started.elapsed() < Duration::from_secs(300), "no shots yet");
         std::thread::sleep(Duration::from_millis(20));
     }
     assert!(!run_dir.join("m.bin").exists());
     server.release();
     let run = Run {
-        output: child.wait_with_output().unwrap(),
+        output: child.finish(),
         dir: run_dir,
     };
     run.assert_same_outputs(&plain);
