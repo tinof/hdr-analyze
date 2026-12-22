@@ -52,6 +52,36 @@ fn effective_downscale(requested: u32) -> u32 {
     }
 }
 
+/// Warns about a tagged range or matrix the measurement does not follow.
+pub(crate) fn warn_about_signal(video_info: &VideoInfo) {
+    if video_info.color_range == color::Range::JPEG {
+        eprintln!(
+            "Warning: stream is tagged full range; samples are interpreted as limited range (64..940), so measured levels will be biased."
+        );
+    }
+    // BT.2020 constant luminance is not BT.2020 NCL either: the PQ max-RGB and the DV 8.4
+    // decode both assume NCL, so it warns too.
+    if !matches!(
+        video_info.color_space,
+        color::Space::Unspecified | color::Space::BT2020NCL
+    ) {
+        eprintln!(
+            "Warning: stream matrix is tagged {:?}; max-RGB peaks use BT.2020 non-constant-luminance coefficients.",
+            video_info.color_space
+        );
+    }
+}
+
+/// The measurement file of a run without `--output`.
+pub(crate) fn default_output_path(input_path: &str) -> Result<String> {
+    let stem = Path::new(input_path)
+        .file_stem()
+        .context("Input file has no filename")?
+        .to_str()
+        .context("Invalid UTF-8 in filename")?;
+    Ok(format!("{stem}_measurements.bin"))
+}
+
 /// This function orchestrates the complete HDR analysis pipeline using native FFmpeg
 #[expect(clippy::too_many_lines, reason = "E13.9: split by phase")]
 pub fn run(
@@ -102,22 +132,7 @@ pub fn run(
         TransferFunction::Pq | TransferFunction::Unsupported(_) => {}
     }
 
-    if video_info.color_range == color::Range::JPEG {
-        eprintln!(
-            "Warning: stream is tagged full range; samples are interpreted as limited range (64..940), so measured levels will be biased."
-        );
-    }
-    // BT.2020 constant luminance is not BT.2020 NCL either: the PQ max-RGB and the DV 8.4
-    // decode both assume NCL, so it warns too.
-    if !matches!(
-        video_info.color_space,
-        color::Space::Unspecified | color::Space::BT2020NCL
-    ) {
-        eprintln!(
-            "Warning: stream matrix is tagged {:?}; max-RGB peaks use BT.2020 non-constant-luminance coefficients.",
-            video_info.color_space
-        );
-    }
+    warn_about_signal(video_info);
 
     println!(
         "Direct peak domain: {}",
@@ -167,14 +182,7 @@ pub fn run(
         .context("input path is required")?;
     let output_path = match &cli.output {
         Some(path) => path.clone(),
-        None => {
-            let stem = Path::new(input_path)
-                .file_stem()
-                .context("Input file has no filename")?
-                .to_str()
-                .context("Invalid UTF-8 in filename")?;
-            format!("{}_measurements.bin", stem)
-        }
+        None => default_output_path(input_path)?,
     };
     let au_path = au_table_path(Path::new(&output_path));
     // Before anything is removed or written.
