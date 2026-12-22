@@ -91,8 +91,8 @@ hooks run only where pre-commit is installed
   The hook runs under macOS `/bin/bash` 3.2: no `mapfile`, no associative arrays, guarded
   empty-array expansions, regexes in variables. Clippy runs under `timeout` 540 s, else
   `gtimeout`, else unbounded (the 600 s hook timeout in `settings.json` still stops it).
-  While a builder agent works in a checkout (`/ship:roadmap-next` step 9.4: `opus-professor`,
-  `fable-builder`), the Stop hook skips that checkout: the skill writes
+  While a builder agent works in a checkout (`/ship:roadmap-next` step 9.4: `opus-professor`),
+  the Stop hook skips that checkout: the skill writes
   `<git dir>/claude-builder.<run>.hold` before the builder starts and deletes it afterwards. The
   hold is per checkout and per run, an edit in the checkout renews it, and one older than 3 hours
   no longer counts (an edit does not revive it). The touched files stay recorded, so the first Stop after the builder returns
@@ -103,8 +103,8 @@ hooks run only where pre-commit is installed
   syntax in the hook and checks clippy reporting and the timeout fallbacks.
   `RUST_CHECK_TEST_BASH=/bin/bash` runs the hook under another shell. The local gate
   `panel-trigger` (`.claude/workflows/tests/pre-pr-panel-trigger-test.sh`) runs
-  `.claude/workflows/pre-pr-panel.js` in `gatesOnly` mode under node and checks the Fable decision
-  and the gate list; it is not in CI.
+  `.claude/workflows/pre-pr-panel.js` under node with stub agents and checks the high-risk rule,
+  the gate list and which reviewers start; it is not in CI.
 - **Size note:** the global ship plugin hook (`~/.claude/skills/ship/scripts/size-check.sh`,
   wired in `~/.claude/settings.json`) reads `.claude/workflow.md` "## Size limits" and notes a
   touched `.rs` file over 800 code lines, or `CLAUDE.md`, `AGENTS.md` or `ROADMAP.md` over its byte

@@ -21,7 +21,7 @@
 #
 # Builder hold: while a builder agent owns a checkout, `stop` does not format or lint it.
 # /ship:roadmap-next writes <git dir>/claude-builder.<run>.hold before it starts a builder
-# (opus-professor, fable-builder) and deletes that one file when the builder returns. The main
+# (opus-professor) and deletes that one file when the builder returns. The main
 # session ends its turn while it waits, and without the hold this hook would rustfmt files the
 # builder is still editing and take the cargo lock. The git dir is the checkout's own (a linked
 # worktree has its own), and every run has its own file, so two runs never clear each other's
