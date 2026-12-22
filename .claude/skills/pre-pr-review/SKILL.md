@@ -179,8 +179,8 @@ run the full panel.
   The proof does not check `mod` lines, so a dropped `mod tests;` would otherwise lose tests
   silently.
 
-The mode replaces only the reviewers: one move-integrity lens instead of the three lenses, the
-spec lens. The gates and the item's acceptance checks (`rpu-baseline compare
+The mode replaces only the reviewers: one move-integrity lens instead of the three lenses and
+the spec lens. The gates and the item's acceptance checks (`rpu-baseline compare
 --require-identical-l1`, the L1 gate without `--update`) still apply.
 
 ## 4. Verify and fix
