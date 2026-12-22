@@ -81,6 +81,27 @@ and a brighter HLG title in the development corpus for WS4.13.
   justifies builder, manifest, player and preview changes. No HDR10-trained residual model
   without held-out HLG references. Keep P14 reshaping and P16.6 separate.
 
+### 2026-12-22: E1.3 CI proves that a broken kernel fails its check (PR #226)
+
+Step text:
+
+- [E1.3][desk][batch] Prove that CI's NVRTC check of `kernels.cu` goes red on a broken kernel: a new
+  test script under `scripts/ci/tests/`, run by the lint job of `.github/workflows/ci.yml`, gives
+  `scripts/gen-kernels-ptx.sh --check` a broken copy. Gate: the test passes in CI and shows exit 1
+  for the broken copy and 0 for the committed kernel (the item's gate (3)).
+
+Checked bullet, moved from the item:
+
+- **Checked 2026-12-04 @688c99a:** CI's lint job already compiles `kernels.cu` without a GPU
+  (`scripts/gen-kernels-ptx.sh --check`); E1.3 has only the broken-kernel proof left.
+
+- **Evidence:** `scripts/ci/tests/gen-kernels-ptx-test.sh`, a step of the lint job (PR #226), runs
+  `gen-kernels-ptx.sh --check` on temporary copies. The committed kernel exits 0. A copy with a
+  syntax error exits 1 with "compile failed", and a copy that compiles to other PTX exits 1 with
+  "is stale". The same three results on the Oracle host with the ARM64 wheel. With a missing
+  NVRTC library all three cases fail (exit 2 from the check), so the test cannot pass by skipping.
+- **Resolution:** the item's gate (3) is met. E1.4 (the parity job on Modal) is the only open step.
+
 ### 2026-12-22: E20.3 dropped; steering decisions (no PR closed a step)
 
 - **Decided 2026-12-22 (owner):** E20.3 is dropped. Its gate runs commands on the WSL host, which is

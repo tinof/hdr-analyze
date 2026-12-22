@@ -612,19 +612,13 @@ The detailed gap table and validation method live in
 ### E1: regression gates
 
 - **Status:** Core complete. CI runs the L1 regression gate, the `--features cuda` clippy and
-  synthetic accuracy; E1.2 answered ([log](docs/ROADMAP_LOG.md)). Open: E1.3, E1.4.
+  synthetic accuracy; E1.2 answered; gate (3) is met by E1.3 ([log](docs/ROADMAP_LOG.md)). Open: E1.4.
 - **Gate:** (owner, 2026-10-17; (2) on Modal since 2026-12-19) (1) the WS0 gate (step 1 merged
   into WS0.1). (2) A CI job runs `scripts/gpu-parity.sh` on Modal for PRs from this repository's
   branches whose diff touches a `cuda-parity` path (`.claude/workflow.md` "## Gates"; owner,
   2026-12-21), never for fork PRs (outside code with the token), and blocks on failure. (3) A CI job compiles `kernels.cu` with NVRTC from the pip wheel, without a GPU, and is
   red on a deliberately broken kernel.
-- **Checked 2026-12-04 @688c99a:** CI's lint job already compiles `kernels.cu` without a GPU
-  (`scripts/gen-kernels-ptx.sh --check`); E1.3 has only the broken-kernel proof left.
 - [E1.4][desk] The CI job of gate (2). Gate: gate (2). Needs: E1.2 (yes).
-- [E1.3][desk][batch] Prove that CI's NVRTC check of `kernels.cu` goes red on a broken kernel: a new
-  test script under `scripts/ci/tests/`, run by the lint job of `.github/workflows/ci.yml`, gives
-  `scripts/gen-kernels-ptx.sh --check` a broken copy. Gate: the test passes in CI and shows exit 1
-  for the broken copy and 0 for the committed kernel (the item's gate (3)).
 
 ### E2: crop detection
 
