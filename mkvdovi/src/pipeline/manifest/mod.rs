@@ -8,6 +8,7 @@
 //! muxes, converts or deletes: the only files it writes are the measurements, the analyzer log,
 //! the manifest and the look's record, none of which may be the input.
 
+mod admission;
 mod au_table;
 mod build;
 mod dolby_vision;
@@ -24,19 +25,19 @@ use anyhow::{Context, Result};
 use dovi84_composer::Composer;
 use dovi_rpu_builder::manifest::PlaybackManifest;
 
+use self::admission::{admit_input, missing_tool, Admitted};
 pub(super) use self::au_table::au_table_path;
-use self::au_table::{Pair, AU_TABLE_CAPABILITY};
-use self::identity::{is_matroska, is_same_file, FileIdentity};
+use self::au_table::Pair;
+use self::identity::{is_same_file, FileIdentity};
 use super::analyzer::{
-    analysis_sampling, analyzer_executable, measurements_path_in, print_sidecar_advisories,
-    report_reused_sidecar, resolve_auto_settings, run_hdr_analyzer_at,
+    analysis_sampling, measurements_path_in, print_sidecar_advisories, report_reused_sidecar,
+    resolve_auto_settings, run_hdr_analyzer_at,
 };
 use super::config::settle_configuration;
 use super::look::{self, LookSetting};
 use super::measure::{fresh_analysis_args, Hdr10PlusMode, Measured};
 use super::measure_policy;
 use crate::cli::{Args, HwAccel, ManifestArgs};
-use crate::external;
 use crate::metadata::{self, HdrFormat, L1Sidecar};
 use crate::progress;
 
@@ -413,113 +414,6 @@ fn quality_name(class: dovi_rpu_builder::manifest::QualityClass) -> &'static str
     match class {
         dovi_rpu_builder::manifest::QualityClass::Full => "full",
         dovi_rpu_builder::manifest::QualityClass::Approximate => "approximate",
-    }
-}
-
-/// Why the tools a manifest needs are not all there. MediaInfo and `dovi_tool` take part in the
-/// format detection: without them a Dolby Vision or HDR10+ input could pass as plain HDR10, and a
-/// manifest for it would describe the wrong stream. `dovi_tool` also reads a Dolby Vision file's
-/// RPUs for their CM version.
-fn missing_tool() -> Option<String> {
-    for tool in ["mediainfo", "dovi_tool"] {
-        if external::find_tool(tool).is_none() {
-            return Some(format!(
-                "mkvdovi manifest needs '{tool}' in PATH to tell Dolby Vision and HDR10+ inputs from HDR10 and HLG."
-            ));
-        }
-    }
-    None
-}
-
-/// What [`admit_input`] admitted.
-struct Admitted {
-    /// The format the manifest measures: a Dolby Vision file's is its HDR10 base layer's.
-    hdr_type: HdrFormat,
-    /// The HLG composer, `None` for PQ.
-    hlg_composer: Option<Composer>,
-    /// A Dolby Vision file (`dolby_vision`, WS4.9), whose manifest must carry a look.
-    dolby_vision: bool,
-}
-
-/// The checks before any analysis or file write: Matroska, a format the manifest covers, the
-/// colour contracts the conversion applies, and an analyzer that writes the AU table. `Err`: the
-/// refusal, printed.
-fn admit_input(
-    input_file: &str,
-    args: &Args,
-    rpu_import: bool,
-) -> Result<Result<Admitted, Outcome>> {
-    let input = Path::new(input_file);
-    if !input.is_file() {
-        progress::print_error(&format!("Input file not found: {input_file}"));
-        return Ok(Err(Outcome::Refused));
-    }
-    if !is_matroska(input).with_context(|| format!("cannot read {input_file}"))? {
-        progress::print_error(
-            "The playback manifest covers Matroska input only (version 1); this file is not Matroska.",
-        );
-        return Ok(Err(Outcome::Refused));
-    }
-    let detected = metadata::check_hdr_format(input_file);
-    let (hdr_type, dolby_vision) = match detected {
-        HdrFormat::Hlg | HdrFormat::Hdr10Unsupported | HdrFormat::Hdr10WithMeasurements => {
-            (detected, false)
-        }
-        other => match dolby_vision::admit(input_file, other) {
-            // The base layer is HDR10, measured on the container as `--mdfix` measures it.
-            dolby_vision::Verdict::Admitted => (HdrFormat::Hdr10WithMeasurements, true),
-            dolby_vision::Verdict::Refused(outcome, reason) => {
-                progress::print_error(&reason);
-                return Ok(Err(outcome));
-            }
-            dolby_vision::Verdict::NotDolbyVision => {
-                progress::print_error(&format!(
-                    "The playback manifest covers HDR10, HLG and Dolby Vision Profile 8.1 and 7 input; this file is {}.{}",
-                    other.name(),
-                    refusal_hint(other)
-                ));
-                return Ok(Err(Outcome::Refused));
-            }
-        },
-    };
-    // Flags that leave a Dolby Vision file's manifest without a look are final whatever the
-    // analyzer can do, so they are refused before its capabilities are asked.
-    if dolby_vision && dolby_vision::flags_leave_no_look(args, rpu_import) {
-        progress::print_error(&dolby_vision::no_look_refusal(args, rpu_import));
-        return Ok(Err(Outcome::Final));
-    }
-    let hlg_composer = (hdr_type == HdrFormat::Hlg).then_some(args.hlg_composer);
-    if hlg_composer.is_some() {
-        match metadata::check_hlg_colour_contract(input_file) {
-            Ok(warnings) => warnings
-                .iter()
-                .for_each(|warning| progress::print_warn(warning)),
-            Err(refusal) => {
-                progress::print_error(&refusal);
-                return Ok(Err(Outcome::Refused));
-            }
-        }
-    } else if let Err(refusal) = metadata::check_pq_range_contract(input_file) {
-        progress::print_error(&refusal);
-        return Ok(Err(Outcome::Refused));
-    }
-    if !external::analyzer_lists_option(&analyzer_executable(), AU_TABLE_CAPABILITY) {
-        progress::print_error(&format!(
-            "mkvdovi manifest needs an hdr_analyzer_mvp that writes the AU table ({AU_TABLE_CAPABILITY}), and this analyzer's --help does not name it; rebuild or update hdr_analyzer_mvp."
-        ));
-        return Ok(Err(Outcome::Refused));
-    }
-    Ok(Ok(Admitted {
-        hdr_type,
-        hlg_composer,
-        dolby_vision,
-    }))
-}
-
-fn refusal_hint(format: HdrFormat) -> &'static str {
-    match format {
-        HdrFormat::Hdr10Plus => " The player has its own HDR10+ path.",
-        _ => "",
     }
 }
 
