@@ -33,7 +33,7 @@ use std::time::{Duration, Instant};
 use serde_json::{json, Value};
 
 use self::advisor::*;
-use self::conversion::with_audio;
+use self::conversion::{profile8_source, with_audio};
 use self::playback::*;
 
 const CONVERSION_RECORD: &str = "clip.DV.look.json";
@@ -501,6 +501,10 @@ fn the_answer_becomes_a_look_file_and_a_note_and_claude_sees_only_the_sheets() {
         assert!(stdin.contains(part), "no {part} in\n{stdin}");
     }
     assert!(!stdin.contains("{{") && !stdin.contains("clip") && !stdin.contains(folder));
+    // This title has no Dolby Vision record, so nothing speaks of a studio's grade.
+    assert!(stdin.starts_with("You are the colourist of one HDR10 title."));
+    assert!(!stdin.contains("studio"), "{stdin}");
+    assert_eq!(note["studio_grade"], json!(false));
 
     // Overrides reach the call; --overwrite replaces both files.
     let args = [
@@ -535,6 +539,40 @@ fn the_answer_becomes_a_look_file_and_a_note_and_claude_sees_only_the_sheets() {
     let output = advise(dir, &path, &[SOURCE, "--out", LOOK, "--overwrite"]);
     assert_eq!(status_of(&output), 0, "{}", log_of(&output));
     assert_eq!(read_json(&dir.join(LOOK)), expected);
+}
+
+/// WS4.25: a Dolby Vision title's look goes on top of the studio's trims, which the sheets do not
+/// show, so the prompt says so and the note records it.
+#[test]
+fn a_dolby_vision_title_s_prompt_says_the_studio_s_grade_stays() {
+    require_tools!();
+    let temp = tempfile::tempdir().unwrap();
+    let dir = temp.path();
+    profile8_source(dir, "V29");
+    write_sidecar(dir, &sidecar(dir, &[(0, 23, 1.0), (24, 47, 100.0)], 0));
+    reply(dir, &envelope(&answer()).to_string(), 0);
+    let path = sandbox(dir, "bin", true, None);
+    let output = advise(dir, &path, &[SOURCE, "--out", LOOK]);
+    assert_eq!(status_of(&output), 0, "{}", log_of(&output));
+
+    let stdin = std::fs::read_to_string(dir.join("claude.stdin")).unwrap();
+    assert!(stdin.starts_with(
+        "You are the colourist of one Dolby Vision title that a studio has already graded."
+    ));
+    for part in [
+        "Choose this title's\nown look",
+        "The studio's grade stays:",
+        "adds your 100-nit values to the 100-nit trims it",
+        "The 600-nit trims are yours alone.",
+        "You do not see the studio's trims",
+        // Both shots' light levels are averaged with their neighbour's, so both are mid shots.
+        "mid-1.png",
+        "target_100.gamma.dark: -0.15 to 0.4 (auto 0.18)",
+    ] {
+        assert!(stdin.contains(part), "no {part} in\n{stdin}");
+    }
+    assert!(!stdin.contains("{{") && !stdin.contains("one HDR10 title"));
+    assert_eq!(read_json(&dir.join(NOTE))["studio_grade"], json!(true));
 }
 
 #[test]
