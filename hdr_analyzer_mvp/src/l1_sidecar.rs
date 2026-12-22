@@ -181,6 +181,13 @@ pub struct FrameL1Metadata {
     pub luminance_nits: Vec<f64>,
 }
 
+/// Where a file is written before it is renamed to `path`.
+pub fn temp_path(path: &Path) -> PathBuf {
+    let mut temp: OsString = path.as_os_str().to_owned();
+    temp.push(".tmp");
+    PathBuf::from(temp)
+}
+
 pub fn sidecar_path(output_path: &Path) -> PathBuf {
     let mut path: OsString = output_path.as_os_str().to_owned();
     path.push(".l1.json");
@@ -209,11 +216,51 @@ pub fn write_l1_sidecar(
         );
     }
 
+    let sidecar = build_l1_sidecar(
+        scenes,
+        frames,
+        measurements,
+        min_percentile,
+        denoise_mode,
+        peak_domain,
+        peak_estimator,
+        peak_source,
+        peak_percentile,
+        crop,
+        provenance,
+    );
+    let path = sidecar_path(output_path);
+    // Through a temp file and a rename: an interrupted run leaves no partial sidecar, and the
+    // AU table's digest always refers to complete bytes.
+    let temp = temp_path(&path);
+    let file = File::create(&temp)
+        .with_context(|| format!("Failed to create L1 sidecar {}", temp.display()))?;
+    serde_json::to_writer_pretty(file, &sidecar)
+        .with_context(|| format!("Failed to serialize L1 sidecar {}", temp.display()))?;
+    std::fs::rename(&temp, &path)
+        .with_context(|| format!("Failed to move L1 sidecar into place at {}", path.display()))?;
+    Ok(path)
+}
+
+/// The sidecar of these measurements. Without any, its settings still are those of the run.
+pub fn build_l1_sidecar(
+    scenes: &[MadVRScene],
+    frames: &[MadVRFrame],
+    measurements: &[FrameL1Measurement],
+    min_percentile: f64,
+    denoise_mode: &str,
+    peak_domain: PeakDomain,
+    peak_estimator: PeakEstimator,
+    peak_source: &str,
+    peak_percentile: f64,
+    crop: CropRect,
+    provenance: &SidecarProvenance,
+) -> L1Sidecar {
     let scene_metadata = scenes
         .iter()
         .filter_map(|scene| build_scene_metadata(scene, frames, measurements))
         .collect();
-    let sidecar = L1Sidecar {
+    L1Sidecar {
         version: L1_SIDECAR_VERSION,
         analyzer_version: crate::cli::VERSION.to_owned(),
         source: provenance.source.clone(),
@@ -264,25 +311,16 @@ pub fn write_l1_sidecar(
                 .iter()
                 .map(|frame| pq_to_12bit(frame.peak_pq_2020))
                 .collect(),
-            luminance_nits: luminance_series(measurements)
-                .map(|series| series.into_iter().map(round_millinits).collect())
-                .unwrap_or_default(),
+            luminance_nits: rounded_luminance(measurements),
         },
-    };
+    }
+}
 
-    let path = sidecar_path(output_path);
-    // Through a temp file and a rename: an interrupted run leaves no partial sidecar, and the
-    // AU table's digest always refers to complete bytes.
-    let mut temp: OsString = path.as_os_str().to_owned();
-    temp.push(".tmp");
-    let temp = PathBuf::from(temp);
-    let file = File::create(&temp)
-        .with_context(|| format!("Failed to create L1 sidecar {}", temp.display()))?;
-    serde_json::to_writer_pretty(file, &sidecar)
-        .with_context(|| format!("Failed to serialize L1 sidecar {}", temp.display()))?;
-    std::fs::rename(&temp, &path)
-        .with_context(|| format!("Failed to move L1 sidecar into place at {}", path.display()))?;
-    Ok(path)
+/// `frames.luminance_nits` of these frames; empty for HLG.
+pub fn rounded_luminance(measurements: &[FrameL1Measurement]) -> Vec<f64> {
+    luminance_series(measurements)
+        .map(|series| series.into_iter().map(round_millinits).collect())
+        .unwrap_or_default()
 }
 
 /// MaxCLL / MaxFALL over all frames, at least 1 nit (0 means "unknown" in CTA-861.3).
@@ -307,7 +345,8 @@ fn light_level(measurements: &[FrameL1Measurement]) -> Option<LightLevelMetadata
     })
 }
 
-fn build_scene_metadata(
+/// The sidecar's entry of one scene.
+pub fn build_scene_metadata(
     scene: &MadVRScene,
     frames: &[MadVRFrame],
     measurements: &[FrameL1Measurement],

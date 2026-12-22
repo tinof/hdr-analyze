@@ -53,6 +53,9 @@ the front page concise.
   4. **Selection.** Candidates are accepted strongest first; an accepted cut blocks candidates
      closer than `--min-scene-length` (default 12). A weak candidate just before a real cut
      therefore cannot suppress it.
+- With `--live-log` the same choice is also made during the frame loop (`analysis/live_cuts.rs`):
+  a cut is given out once no later frame can change it. The rule is in
+  [FORMAT_COMPATIBILITY.md](FORMAT_COMPATIBILITY.md#live-log).
 - With `--sample-rate N` only analyzed frames take part; a cut is reported at the first analyzed
   frame of the new shot, and the look-around and window sizes count analyzed frames.
 - Known limit: when the whole picture changes on every frame (a spinning camera, a lightning
@@ -89,6 +92,14 @@ per-pixel luminance operations that text-based analysis cannot express.
   `pipeline::run`. Core analysis lives in `analysis/` (frame, histogram, scene, hlg, gpu) plus
   `crop.rs`, `optimizer.rs`, `ffmpeg_io.rs`, `l1_sidecar.rs` and `writer.rs`. The CUDA backend is in
   [CUDA_PIPELINE.md](CUDA_PIPELINE.md).
+- **Reading the input.** `media_source.rs` opens the path, or the `--read-url` address, for every
+  pass. The measuring pass and the `--au-table-only` pass read with its `next_packet`. ffmpeg-next's
+  `packets()` ends at a read error as if the file had ended. The address is read by a small HTTP
+  range reader and not by FFmpeg's HTTP client: FFmpeg can hide a request that failed during a seek,
+  and it follows redirects and proxy settings.
+  With the address, FFmpeg may use only its Matroska demuxer and open nothing else (`RESTRICTIONS`).
+- **Live log.** `pipeline/live.rs` follows the frame loop and decides what is final. `live_log.rs`
+  only writes finished records, so another measurement mode can write the same log.
 - **Transfer detection.** The first frame is always decoded, and a PQ/HLG tag on it overrides the
   stream tag; otherwise the stream tag is used (`ffmpeg_io::resolve_transfer`). That picks up HLG
   signalled through the alternative-transfer SEI (VUI says BT.2020) or only in the MKV Colour

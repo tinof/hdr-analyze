@@ -162,15 +162,15 @@ impl PqHistWriter {
     }
 }
 
-/// Refuses a dump path that names another file of the run (`others`: a label and a path), so
-/// the dump never overwrites the input or an output. Paths compare after
+/// Refuses a path of `flag` that names another file of the run (`others`: a label and a path), so
+/// it never overwrites the input or an output. Paths compare after
 /// [`normalized_path`]; on Unix two existing paths of one file (a hard link) also match.
-pub fn check_dump_path(dump: &Path, others: &[(&str, &Path)]) -> Result<()> {
+pub fn check_dump_path(flag: &str, dump: &Path, others: &[(&str, &Path)]) -> Result<()> {
     let dump_normalized = normalized_path(dump)?;
     for (label, other) in others {
         if normalized_path(other)? == dump_normalized || same_existing_file(dump, other) {
             bail!(
-                "--dump-pq-hist {} is the {label} ({}); choose another path",
+                "{flag} {} is the {label} ({}); choose another path",
                 dump.display(),
                 other.display()
             );

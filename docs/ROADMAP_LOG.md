@@ -81,6 +81,25 @@ and a brighter HLG title in the development corpus for WS4.13.
   justifies builder, manifest, player and preview changes. No HDR10-trained residual model
   without held-out HLG references. Keep P14 reshaping and P16.6 separate.
 
+### 2026-12-22: P15.7 Final shots while the analysis runs (PR #232)
+
+- [P15.7][desk] The analyzer reads a loopback URL (`--read-url`) and logs each shot once it is final. Gate: live
+  shots equal the offline ones, also with `--min-scene-length 24`; other outputs byte-identical; a stream cut
+  short fails the run; `scripts/gpu-parity.sh` passes.
+
+Evidence:
+
+- `hdr_analyzer_mvp/tests/live_run.rs`: the log's shots and rows are the sidecar's scenes and the AU table, a run
+  through a loopback address gives the same files as one from disk, and shots of a file come out while its last fifth
+  has not arrived.
+- `scripts/gpu-parity.sh` on Modal: the live shots are the final ones on the CPU and on CUDA.
+- Workspace gate, `clippy-cuda` and `l1-regression` pass.
+- Review: Codex and CodeRabbit found a log path that could damage the finished files, an error text that could repeat
+  the address, a log check that counted rows and two test defects. All are fixed. Gemini 4 Neon found nothing.
+
+Resolution: `--live-log PATH` writes JSON lines (`docs/FORMAT_COMPATIBILITY.md`). `--read-url` takes a loopback
+address, opens only Matroska files and reads through its own range reader, so nothing in a file can open another address.
+
 ### 2026-12-22: P15.6 The live manifest format and its matcher (PR #231)
 
 - [P15.6][desk] The live format (header, numbered chunks of final shots) and an `AuMatcher` that answers "not

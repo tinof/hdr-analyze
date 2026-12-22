@@ -256,6 +256,59 @@ output is the pictures in pts order (after the skipped leading pictures), so a p
 presentation index is its pts rank. Every analyzer run removes an AU table left by an earlier run.
 Schema and rules: [`PLAYBACK_MANIFEST.md`](PLAYBACK_MANIFEST.md).
 
+### Live log
+
+`hdr_analyzer_mvp --live-log <PATH>` writes version 1 of `hdr-analyze.live-log`. It holds the shots
+and the AU table's rows while the film is still being measured. A reader can use the first shots
+long before the run ends. The writer is `hdr_analyzer_mvp/src/live_log.rs`; a change of the format
+bumps the version.
+
+The file has one JSON object per line, and each line is written at once. A run empties the file when
+its analysis starts. A run that is refused, or that cannot open its input, leaves an older log as it
+is, so give every run a new path. A reader takes a line only once its line break is there. It skips
+empty lines, and treats a line it cannot parse as the end of the log. `record` names the kind:
+
+| `record` | When | Fields |
+|----------|------|--------|
+| `start` | the first line, unless the log stops before it | `format`, `version`, `analyzer_version`, `au_table_version`; the AU table's `source`, `track`, `leading_skipped` and `scene`; `sidecar` |
+| `aus` | before the shots that need the rows | `start`, `count`, `pts_first`, `pts_delta`, `size`, `non_picture`, `irap_crc32` |
+| `shot` | once the shot is final | `index`, `scene`, `luminance_nits` |
+| `end` | the last line of a complete log | `aus`, `stream_frames`, `shots`, `sidecar_sha256` |
+| `stopped` | the last line of a log that ended early | `reason` |
+
+```json
+{"record":"aus","start":0,"count":3,"pts_first":0,"pts_delta":[167,-84],"size":[2087,641,214],"non_picture":[],"irap_crc32":[[0,2774613083]]}
+{"record":"shot","index":0,"scene":{"start":0,"end":2,"min_pq_12bit":0,"avg_luma_pq_12bit":1249,"avg_max_rgb_pq_12bit":1249,
+ "max_pq_12bit":2183,"mean_luminance_nits":16.735},"luminance_nits":[16.27,16.186,16.334]}
+{"record":"end","aus":3,"stream_frames":3,"shots":1,"sidecar_sha256":"ed06318b…"}
+```
+
+(The shot is broken into two lines here; in the file it is one.)
+
+- `start` waits until the crop is known and the leading pictures are counted. Its `sidecar` is the
+  L1 sidecar without `scenes`, `frames`, `light_level` and `source.stream_frames`.
+- `aus` rows are in decode order, and their indices are those of the whole AU table. All rows
+  joined are the table's `aus`. How the rows are split depends on the decoder and is not stable.
+- `shot` entries come in order and without gaps. `scene` is the sidecar's entry for that scene. Its
+  `start` and `end` count measured frames, as in the sidecar: stream picture
+  `start + leading_skipped`.
+- `luminance_nits` holds the sidecar's `frames.luminance_nits` for the shot's frames (PQ only). The
+  look `auto` reads the value of the middle frame, `(start + end) / 2`.
+- `end` follows the sidecar and the AU table, and names that sidecar by its SHA-256. A log with
+  neither `end` nor `stopped` is still being written, or its run was killed. The log alone does
+  not tell which: a reader must know whether the run is still alive.
+- The log stops when the GPU analysis falls back to the CPU, when the pictures break the AU table's
+  presentation order, when the table is refused, when a write fails, and when the run fails. The
+  shots before that line keep their values. Only a broken presentation order can still move their
+  pictures: a late picture then sorts before them. Such a run fails and writes no AU table.
+
+**Final shots.** The last frame of a shot is final when no later frame can move the cut behind it.
+The cuts are the ones the whole-film detector chooses. That detector accepts candidates strongest
+first, and an accepted cut blocks others closer than `--min-scene-length`. So candidates that close
+together form a chain, and separate chains cannot affect each other. A chain is decided once none
+of the next `--min-scene-length - 1` frames is a candidate. Whether a frame is one is known 12
+frames later. With the default settings a lone cut is therefore final at the 23rd frame after it.
+
 ### PQ histogram dump
 
 `hdr_analyzer_mvp --dump-pq-hist <PATH>` writes format `pqhist` version 1, read by

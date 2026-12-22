@@ -12,6 +12,7 @@ use crate::cli::Cli;
 use crate::ffmpeg_io::{
     decoder_name, open_software_decoder, refuse_software_frame, setup_hardware_decoder,
 };
+use crate::media_source::MediaSource;
 
 /// The scene detector settings of this run; the sidecar does not record them.
 pub(super) fn scene_settings(cli: &Cli) -> SceneSettings {
@@ -26,6 +27,7 @@ pub(super) fn scene_settings(cli: &Cli) -> SceneSettings {
 pub(super) fn run_au_table_only(
     cli: &Cli,
     input_path: &Path,
+    source: &MediaSource,
     input_context: &mut format::context::Input,
     au_path: &Path,
 ) -> Result<()> {
@@ -49,8 +51,8 @@ pub(super) fn run_au_table_only(
         Ok(())
     };
     let mut decoded = frame::Video::empty();
-    for (stream, packet) in input_context.packets() {
-        if stream.index() != video_stream_index {
+    while let Some(packet) = source.next_packet(input_context)? {
+        if packet.stream() != video_stream_index {
             continue;
         }
         recorder.observe_packet(

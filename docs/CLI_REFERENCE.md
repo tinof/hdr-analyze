@@ -40,6 +40,37 @@ hdr_analyzer_mvp "video.mkv"
 | `--no-crop` | off | Disable crop probing/detection and analyze the full frame |
 | `--au-table` | off | Also write `<output>.au.json`: every video packet in decode order (pts, size, CRC-32 of IRAP pictures), the source and track identity and the sidecar's SHA-256, for the playback manifest ([`PLAYBACK_MANIFEST.md`](PLAYBACK_MANIFEST.md)). Matroska with one HEVC video track. Laced video, a packet without a pts and two video packets with one pts are refused after the `.bin` and the sidecar are written (exit status 1) |
 | `--au-table-only` | off | Write only the AU table: decode every frame for the presentation-order check, measure nothing, write no `.bin` and no sidecar (`sidecar_sha256` is null) |
+| `--read-url <URL>` | none | Read the bytes from a loopback address (see [below](#reading-a-file-that-is-still-arriving)) |
+| `--live-log <PATH>` | none | Write each shot as soon as it is final, as JSON lines ([format](FORMAT_COMPATIBILITY.md#live-log)). Needs `--au-table` |
+
+#### Reading a file that is still arriving
+
+```bash
+hdr_analyzer_mvp film.mkv -o film.bin --au-table \
+  --read-url http://127.0.0.1:8099/film.mkv --live-log film.live.jsonl
+```
+
+With `--read-url` a local server supplies the bytes, so the analysis can start before the download
+ends. The input path still names the file. Its name, its size and the hashes of its first and last
+MiB come from the path, so the file must already have its full size, and those two MiB must be
+there. The `.bin`, the sidecar and the AU table are the same as without the flag.
+
+- The address is `http://127.0.0.1:PORT/...`, `http://localhost:PORT/...` or `http://[::1]:PORT/...`.
+  Any other address is refused. Messages show only its host and port.
+- The server answers `Range: bytes=N-` with status 206 and the rest of the file. Its `Content-Range`
+  must name exactly that range and the file's full size. A chunked response is refused. The server
+  holds a read back until the bytes are there. The analyzer sets no time limit.
+- The file must be Matroska. Anything else is refused, because a playlist under the film's name
+  could make FFmpeg open other addresses.
+- The first-frame check, the crop probes and the main pass each have connections of their own.
+- Any read that fails ends the run with exit status 1. No measurements are written.
+
+`--live-log` is refused with two options that change shots after the last frame. One is
+`--sample-rate` above 1. The other is a histogram peak while the histogram smoothing pass runs:
+`--peak-source histogram99` or `histogram999`. `--peak-domain luma` uses `histogram99` by default,
+except with the conservative profile. A log path that names the input or another file of the run is
+refused too. If the log cannot be created, the run ends before the analysis. After that the log never
+changes or fails the run. If it has to stop early, its last line says why.
 
 ### Scene detection
 

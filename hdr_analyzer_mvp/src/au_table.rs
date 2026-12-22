@@ -115,6 +115,17 @@ pub struct AuRecorder {
     refusal: Option<String>,
 }
 
+/// What an [`AuRecorder`] holds so far; one `pts` and `size` per packet, in decode order.
+pub struct RecordedAus<'a> {
+    pub source: &'a AuSource,
+    pub track: &'a AuTrack,
+    pub leading: &'a LeadingPictureScan,
+    pub pts: &'a [i64],
+    pub size: &'a [u32],
+    pub non_picture: &'a [u64],
+    pub irap_crc32: &'a [(u64, u32)],
+}
+
 /// The stream the analyzer measures: FFmpeg's best video stream.
 pub fn measured_video_stream(input: &format::context::Input) -> Result<format::stream::Stream<'_>> {
     input
@@ -247,6 +258,22 @@ impl AuRecorder {
         self.size = Vec::new();
         self.non_picture = Vec::new();
         self.irap_crc32 = Vec::new();
+    }
+
+    /// The packets so far, for the live log; `Err` with the reason once the table is refused.
+    pub fn recorded(&self) -> std::result::Result<RecordedAus<'_>, &str> {
+        match &self.refusal {
+            Some(reason) => Err(reason),
+            None => Ok(RecordedAus {
+                source: &self.source,
+                track: &self.track,
+                leading: &self.leading,
+                pts: &self.pts,
+                size: &self.size,
+                non_picture: &self.non_picture,
+                irap_crc32: &self.irap_crc32,
+            }),
+        }
     }
 
     /// The pts of the frames the decoder output, in output order.
@@ -387,9 +414,7 @@ pub fn file_sha256(path: &Path) -> Result<String> {
 
 /// Writes through a temp file and a rename, so a reader never sees a partial table.
 pub fn write_au_table(path: &Path, table: &AuTable) -> Result<()> {
-    let mut temp = path.as_os_str().to_owned();
-    temp.push(".tmp");
-    let temp = PathBuf::from(temp);
+    let temp = crate::l1_sidecar::temp_path(path);
     let mut file = File::create(&temp)
         .with_context(|| format!("Failed to create AU table {}", temp.display()))?;
     serde_json::to_writer(&mut file, table)

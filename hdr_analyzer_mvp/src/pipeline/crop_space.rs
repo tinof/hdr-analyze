@@ -152,6 +152,24 @@ pub(super) fn crop_to_full_resolution(
     }
 }
 
+/// The crop the sidecar records. The GPU path keeps its crop in full-resolution coordinates; the CPU
+/// path (including a mid-run fallback, which shrinks the rect) keeps analysis coordinates. Without a
+/// committed crop it is the full frame.
+pub(super) fn recorded_crop(
+    crop: Option<CropRect>,
+    gpu_active: bool,
+    downscale: u32,
+    analysis_size: (u32, u32),
+    full_size: (u32, u32),
+) -> CropRect {
+    let or_full = |(width, height)| crop.unwrap_or_else(|| CropRect::full(width, height));
+    if gpu_active {
+        or_full(full_size)
+    } else {
+        crop_to_full_resolution(or_full(analysis_size), downscale, analysis_size, full_size)
+    }
+}
+
 pub(super) fn shrink_rect(rect: CropRect, factor: u32) -> CropRect {
     CropRect {
         x: rect.x / factor,

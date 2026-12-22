@@ -254,6 +254,8 @@ composer). For each clip and composer, with crop detection and with `--no-crop`,
   bytes plus 16 KiB per frame (CPU = CUDA holds at `--downscale 1` only); a failure names the first
   differing frame and bin;
 - equal `crop`, `scenes` and `frames` in the two `.l1.json` sidecars;
+- for an MKV clip, a `--live-log` in each run whose shots and rows are those of that run's sidecar
+  and AU table;
 - `analysis.gpu` false for the CPU run and true for the CUDA run, so a CPU fallback fails the test;
 - `analysis.luminance_mapping` `pq` for the PQ clip, and for the HLG clip the composer's name:
   `dovi84-v3` (preset) or `dovi84-bt2100-v1-spec420` (bt2100).

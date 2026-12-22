@@ -6,9 +6,10 @@ use ffmpeg_next::{codec, format, frame, software};
 use indicatif::{ProgressBar, ProgressDrawTarget, ProgressStyle};
 use madvr_parse::{MadVRFrame, MadVRScene};
 
+use super::live::{LiveFrame, LiveShots};
 use super::{
-    crop_to_full_resolution, detect_scene_cuts, max_rgb_dump_dir, resolve_crop_rect,
-    sample_scene_cut_crop, scale_rect, shrink_rect, CropStabilityMonitor,
+    detect_scene_cuts, max_rgb_dump_dir, recorded_crop, resolve_crop_rect, sample_scene_cut_crop,
+    scale_rect, shrink_rect, CropStabilityMonitor,
 };
 use crate::analysis::frame::{analyze_native_frame_cropped, FrameAnalysisOptions, FramePeakStats};
 use crate::analysis::gpu::GpuAnalyzer;
@@ -24,6 +25,7 @@ use crate::ffmpeg_io::{
 };
 use crate::l1_sidecar::FrameL1Measurement;
 use crate::leading_pictures::{hevc_framing, LeadingPictureScan};
+use crate::media_source::MediaSource;
 use crate::pq_hist_dump::PqHistWriter;
 
 /// Create a copy of a MadVRFrame (MadVRFrame doesn't implement Clone)
@@ -221,12 +223,14 @@ fn write_max_rgb_dump(
 pub(super) fn run_native_analysis_pipeline(
     cli: &Cli,
     video_info: &VideoInfo,
+    source: &MediaSource,
     input_context: &mut format::context::Input,
     downscale: u32,
     initial_crop: Option<CropRect>,
     analysis_options: &FrameAnalysisOptions<'_>,
     au_recorder: &mut Option<AuRecorder>,
     pq_hist_dump: &mut Option<PqHistWriter>,
+    live: &mut Option<LiveShots<'_>>,
 ) -> Result<(
     Vec<MadVRScene>,
     Vec<MadVRFrame>,
@@ -397,7 +401,19 @@ pub(super) fn run_native_analysis_pipeline(
     let record_output_pts = au_recorder.is_some();
     let mut output_pts: Vec<Option<i64>> = Vec::new();
 
-    let mut process_decoded = |decoded_frame: &frame::Video| -> Result<()> {
+    let sidecar_crop = |crop: Option<CropRect>, gpu_active: bool| {
+        recorded_crop(
+            crop,
+            gpu_active,
+            downscale,
+            (target_w, target_h),
+            (full_w, full_h),
+        )
+    };
+    let mut process_decoded = |decoded_frame: &frame::Video,
+                               recorder: Option<&AuRecorder>,
+                               live: &mut Option<LiveShots<'_>>|
+     -> Result<()> {
         if record_output_pts {
             output_pts.push(decoded_frame.pts());
         }
@@ -593,14 +609,23 @@ pub(super) fn run_native_analysis_pipeline(
         l1_measurements.push(l1_measurement);
         frame_peak_stats.push(peak_stats);
         frame_count += 1;
+        if let (Some(live), Some(recorder)) = (live, recorder) {
+            let gpu = gpu_analyzer.is_some();
+            let frame = LiveFrame {
+                pts: decoded_frame.pts(),
+                gpu,
+                crop: crop_rect_opt.map(|rect| sidecar_crop(Some(rect), gpu)),
+            };
+            live.observe_frame(recorder, &frames, &l1_measurements, frame);
+        }
 
         // Update progress display
         pb.set_position(frame_count as u64);
         Ok(())
     };
 
-    for (stream, packet) in input_context.packets() {
-        if stream.index() == video_stream_index {
+    while let Some(packet) = source.next_packet(input_context)? {
+        if packet.stream() == video_stream_index {
             let data = packet.data().unwrap_or_default();
             if let Some(recorder) = au_recorder.as_mut() {
                 recorder.observe_packet(packet.pts(), packet.position() as i64, data);
@@ -617,7 +642,7 @@ pub(super) fn run_native_analysis_pipeline(
 
             let mut decoded_frame = frame::Video::empty();
             while decoder.receive_frame(&mut decoded_frame).is_ok() {
-                process_decoded(&decoded_frame)?;
+                process_decoded(&decoded_frame, au_recorder.as_ref(), live)?;
             }
         }
     }
@@ -627,7 +652,7 @@ pub(super) fn run_native_analysis_pipeline(
         .context("Failed to send EOF to decoder")?;
     let mut decoded_frame = frame::Video::empty();
     while decoder.receive_frame(&mut decoded_frame).is_ok() {
-        process_decoded(&decoded_frame)?;
+        process_decoded(&decoded_frame, au_recorder.as_ref(), live)?;
     }
     drop(process_decoded);
     if let Some(recorder) = au_recorder.as_mut() {
@@ -697,19 +722,11 @@ pub(super) fn run_native_analysis_pipeline(
         );
     }
 
-    // The GPU path keeps its crop in full-resolution coordinates; the CPU path (including a
-    // mid-run fallback, which shrinks the rect) keeps downscaled analysis coordinates.
     let gpu_active = gpu_analyzer.is_some();
-    let crop = if gpu_active {
-        crop_rect_opt.unwrap_or_else(|| CropRect::full(full_w, full_h))
-    } else {
-        crop_to_full_resolution(
-            crop_rect_opt.unwrap_or_else(|| CropRect::full(target_w, target_h)),
-            downscale,
-            (target_w, target_h),
-            (full_w, full_h),
-        )
-    };
+    let crop = sidecar_crop(crop_rect_opt, gpu_active);
+    if let (Some(live), Some(recorder)) = (live, au_recorder.as_ref()) {
+        live.finish_stream(recorder, &frames, &l1_measurements, crop);
+    }
     Ok((
         scenes,
         frames,

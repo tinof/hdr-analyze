@@ -13,6 +13,7 @@ use crate::analysis::hlg::ChromaSiting;
 use crate::crop::{
     detect_crop, is_frame_usable_for_crop, vote_crop_candidates, CropVote, CROP_EDGE_TOLERANCE,
 };
+use crate::media_source::MediaSource;
 
 const MAX_DECODED_FRAMES_PER_PROBE: usize = 120;
 
@@ -87,10 +88,12 @@ fn spread_probe_timestamps(start: i64, duration: i64, count: u32) -> Vec<i64> {
 /// Probe crop candidates in a separate seekable input context.
 ///
 /// The returned rectangle uses the same YUV420P10LE/downscaled geometry as the main analysis pass,
-/// so it can be committed before that pass contributes any measurements.
-pub fn probe_crop(input_path: &str, probe_count: u32, downscale: u32) -> Result<CropVote> {
-    let mut input_context =
-        format::input(input_path).context("failed to open an independent crop probe input")?;
+/// so it can be committed before that pass contributes any measurements. The caller checks
+/// `source` afterwards: a failed read only shows here as fewer candidates.
+pub fn probe_crop(source: &MediaSource, probe_count: u32, downscale: u32) -> Result<CropVote> {
+    let mut input_context = source
+        .open()
+        .context("failed to open an independent crop probe input")?;
     let video_stream = input_context
         .streams()
         .best(media::Type::Video)
@@ -250,11 +253,11 @@ pub fn probe_crop(input_path: &str, probe_count: u32, downscale: u32) -> Result<
 /// to extract essential video metadata needed for analysis.
 ///
 /// # Arguments
-/// * `input_path` - Path to the input video file
+/// * `source` - The input video file
 ///
 /// # Returns
 /// `Result<(VideoInfo, format::context::Input)>` - (video metadata, input_context)
-pub fn get_native_video_info(input_path: &str) -> Result<(VideoInfo, format::context::Input)> {
+pub fn get_native_video_info(source: &MediaSource) -> Result<(VideoInfo, format::context::Input)> {
     // Initialize FFmpeg
     ffmpeg::init().context("Failed to initialize FFmpeg")?;
     // Silence per-NAL decoder chatter (e.g. "Skipping NAL unit 63" for every DV RPU NAL,
@@ -262,7 +265,7 @@ pub fn get_native_video_info(input_path: &str) -> Result<(VideoInfo, format::con
     ffmpeg::util::log::set_level(ffmpeg::util::log::Level::Warning);
 
     // Open input file
-    let input_context = format::input(input_path).context("Failed to open input video file")?;
+    let input_context = source.open().context("Failed to open input video file")?;
 
     // Find the best video stream
     let video_stream = input_context
@@ -278,7 +281,8 @@ pub fn get_native_video_info(input_path: &str) -> Result<(VideoInfo, format::con
     // AVCodecContext is valid for the lifetime of the Context object.
     let stream_transfer =
         unsafe { color::TransferCharacteristic::from((*decoder_context.as_ptr()).color_trc) };
-    let frame_tags = first_frame_tags(input_path);
+    let frame_tags = first_frame_tags(source);
+    source.check()?;
     let transfer_characteristic =
         resolve_transfer(stream_transfer, frame_tags.map(|(transfer, _)| transfer));
     if transfer_characteristic != stream_transfer {
@@ -377,8 +381,10 @@ pub fn get_native_video_info(input_path: &str) -> Result<(VideoInfo, format::con
 /// FFmpeg's HEVC decoder applies the alternative transfer characteristics SEI (broadcast HLG
 /// often signals BT.2020 in the VUI and HLG in that SEI) and keeps a container colour tag when
 /// the VUI carries none. The stream-level tag misses both, so the frame-level value is preferred.
-fn first_frame_tags(input_path: &str) -> Option<(color::TransferCharacteristic, chroma::Location)> {
-    let mut input = format::input(input_path).ok()?;
+fn first_frame_tags(
+    source: &MediaSource,
+) -> Option<(color::TransferCharacteristic, chroma::Location)> {
+    let mut input = source.open().ok()?;
     let stream = input.streams().best(media::Type::Video)?;
     let index = stream.index();
     let mut decoder = codec::context::Context::from_parameters(stream.parameters())

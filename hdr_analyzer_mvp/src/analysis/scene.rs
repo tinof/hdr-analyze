@@ -43,48 +43,78 @@ pub struct SceneSeries {
     pub baseline: Vec<f64>,
 }
 
+/// The last analyzed frame a frame's score and baseline read, counted from the frame itself.
+/// Before the end of the film both are final once the frame this far ahead is known.
+pub(super) const LOOKAHEAD_FRAMES: usize = if LOOKAROUND_FRAMES > BASELINE_HALF_WINDOW {
+    LOOKAROUND_FRAMES
+} else {
+    BASELINE_HALF_WINDOW
+};
+
+/// `SceneSeries::diff` of frame `index`.
+pub(super) fn frame_diff<'h>(index: usize, histogram: &impl Fn(usize) -> &'h [f64]) -> f64 {
+    match index {
+        0 => 0.0,
+        _ => calculate_histogram_difference(histogram(index), histogram(index - 1)),
+    }
+}
+
+/// `SceneSeries::score` of frame `index` of a film whose last frame is `last`; `diff` is the
+/// frame's own distance.
+pub(super) fn frame_score<'h>(
+    index: usize,
+    last: usize,
+    diff: f64,
+    histogram: &impl Fn(usize) -> &'h [f64],
+) -> f64 {
+    let mut lowest = diff;
+    for before in 1..=LOOKAROUND_FRAMES {
+        let earlier = histogram(index.saturating_sub(before));
+        for after in 0..=LOOKAROUND_FRAMES {
+            let later = histogram((index + after).min(last));
+            lowest = lowest.min(calculate_histogram_difference(earlier, later));
+        }
+    }
+    lowest
+}
+
+/// `SceneSeries::baseline` of frame `index` of a film whose last frame is `last`. `neighbours` is
+/// scratch space.
+pub(super) fn frame_baseline(
+    index: usize,
+    last: usize,
+    diff: &[f64],
+    neighbours: &mut Vec<f64>,
+) -> f64 {
+    neighbours.clear();
+    // `diff[0]` has no previous frame and is left out.
+    let first = index.saturating_sub(BASELINE_HALF_WINDOW).max(1);
+    let end = (index + BASELINE_HALF_WINDOW).min(last);
+    neighbours.extend(
+        (first..=end)
+            .filter(|other| other.abs_diff(index) > 1)
+            .map(|other| diff[other]),
+    );
+    median(neighbours).unwrap_or(0.0)
+}
+
 /// Compute the scene-detection series from the luminance histograms of the analyzed frames.
 pub fn scene_series(histograms: &[&[f64]]) -> SceneSeries {
     let count = histograms.len();
     let Some(last) = count.checked_sub(1) else {
         return SceneSeries::default();
     };
+    let histogram = |index: usize| histograms[index];
 
     let diff: Vec<f64> = (0..count)
-        .map(|index| match index {
-            0 => 0.0,
-            _ => calculate_histogram_difference(histograms[index], histograms[index - 1]),
-        })
+        .map(|index| frame_diff(index, &histogram))
         .collect();
-
     let score: Vec<f64> = (0..count)
-        .map(|index| {
-            let mut lowest = diff[index];
-            for before in 1..=LOOKAROUND_FRAMES {
-                let earlier = histograms[index.saturating_sub(before)];
-                for after in 0..=LOOKAROUND_FRAMES {
-                    let later = histograms[(index + after).min(last)];
-                    lowest = lowest.min(calculate_histogram_difference(earlier, later));
-                }
-            }
-            lowest
-        })
+        .map(|index| frame_score(index, last, diff[index], &histogram))
         .collect();
-
-    // `diff[0]` has no previous frame and is left out.
     let mut neighbours = Vec::with_capacity(2 * BASELINE_HALF_WINDOW);
     let baseline: Vec<f64> = (0..count)
-        .map(|index| {
-            neighbours.clear();
-            let first = index.saturating_sub(BASELINE_HALF_WINDOW).max(1);
-            let end = (index + BASELINE_HALF_WINDOW).min(last);
-            neighbours.extend(
-                (first..=end)
-                    .filter(|other| other.abs_diff(index) > 1)
-                    .map(|other| diff[other]),
-            );
-            median(&mut neighbours).unwrap_or(0.0)
-        })
+        .map(|index| frame_baseline(index, last, &diff, &mut neighbours))
         .collect();
 
     SceneSeries {
@@ -122,16 +152,27 @@ pub fn select_scene_cuts(
     threshold: f64,
     min_scene_length: u32,
 ) -> Vec<u32> {
-    let mut candidates: Vec<(f64, u32)> = (1..series.score.len().min(frame_indices.len()))
-        .filter(|&index| {
-            let score = series.score[index];
-            score > threshold && score > CONTRAST_RATIO * series.baseline[index]
-        })
-        .map(|index| {
-            let strength = series.score[index] / (series.baseline[index] + threshold);
-            (strength, frame_indices[index])
+    let candidates = (1..series.score.len().min(frame_indices.len()))
+        .filter_map(|index| {
+            let strength =
+                candidate_strength(series.score[index], series.baseline[index], threshold)?;
+            Some((strength, frame_indices[index]))
         })
         .collect();
+    accept_strongest_first(candidates, min_scene_length)
+}
+
+/// The strength of a frame as a cut, or `None` when it is no candidate.
+pub(super) fn candidate_strength(score: f64, baseline: f64, threshold: f64) -> Option<f64> {
+    (score > threshold && score > CONTRAST_RATIO * baseline).then(|| score / (baseline + threshold))
+}
+
+/// The cuts, in order, among `(strength, frame)` candidates: strongest first (the earlier frame of
+/// two equal ones), each blocking the candidates closer than `min_scene_length`.
+pub(super) fn accept_strongest_first(
+    mut candidates: Vec<(f64, u32)>,
+    min_scene_length: u32,
+) -> Vec<u32> {
     candidates.sort_by(|a, b| b.0.total_cmp(&a.0).then(a.1.cmp(&b.1)));
 
     let mut cuts: Vec<u32> = Vec::new();
