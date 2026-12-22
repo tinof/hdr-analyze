@@ -332,12 +332,9 @@ the corpus most steps wait for, and the partial-output defect.
 
 ### P15: playback manifest for the NuvioTV fork
 
-- **Status:** Partial. P15.1 to P15.5 are done ([log](docs/ROADMAP_LOG.md)); open: the live manifest
-  (P15.6 to P15.8), so playback starts while the analysis runs (owner, 2026-12-22). Design: the add-on
+- **Status:** Partial. P15.1 to P15.6 are done ([log](docs/ROADMAP_LOG.md)); open: the rest of the live
+  manifest (P15.7, P15.8), so playback starts while the analysis runs (owner, 2026-12-22). Design: the add-on
   repository's `docs/plans/2026-12-22-live-dv-manifest.md`. HLG and HDR10 only.
-- [P15.6][desk] The live format (header, numbered chunks of final shots) and an `AuMatcher` that answers "not
-  there yet" in `dovi_rpu_builder`. Gate: version 1 tests unchanged; a B-frame fixture split at every valid
-  border gives version 1's verdicts; a gap, a repeat or another file's chunk is refused.
 - [P15.7][desk] The analyzer reads a loopback URL (`--read-url`) and logs each shot once it is final. Gate: live
   shots equal the offline ones, also with `--min-scene-length 24`; other outputs byte-identical; a stream cut
   short fails the run; `scripts/gpu-parity.sh` passes.

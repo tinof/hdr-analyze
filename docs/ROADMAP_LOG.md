@@ -81,6 +81,25 @@ and a brighter HLG title in the development corpus for WS4.13.
   justifies builder, manifest, player and preview changes. No HDR10-trained residual model
   without held-out HLG references. Keep P14 reshaping and P16.6 separate.
 
+### 2026-12-22: P15.6 The live manifest format and its matcher (PR #231)
+
+- [P15.6][desk] The live format (header, numbered chunks of final shots) and an `AuMatcher` that answers "not
+  there yet" in `dovi_rpu_builder`. Gate: version 1 tests unchanged; a B-frame fixture split at every valid
+  border gives version 1's verdicts; a gap, a repeat or another file's chunk is refused.
+
+Evidence:
+
+- `dovi_rpu_builder/src/manifest/live/tests/`: `every_split_gives_the_verdicts_of_the_finished_manifest` cuts
+  B-frame fixtures at every valid border, with and without a look, and feeds every AU. Repeats, gaps, chunks of
+  another file and chunks that break the chunk rule are refused and change nothing. The version 1 tests are unchanged.
+- The 21 manifests stored on the owner's host, replayed in chunks of about 240 pictures, gave version 1's verdicts.
+- Workspace gate, `rpu_builder_check` and `display_sim` pass.
+- Review: Codex found two defects in the matcher and CodeRabbit one in `cut_chunk` and one in the docs, all fixed with
+  a test that failed before. Gemini 4 Neon found nothing.
+
+Resolution: the format is in `docs/LIVE_MANIFEST.md`. The last chunk carries `last`, so there is no separate end
+message. `cut_chunk` gives a chunk the shortest run of AU rows, so a rerun on another GPU gives the same chunks.
+
 ### 2026-12-22: WS4.25 The advisor's prompt names a studio's grade (PR #229)
 
 - [WS4.25][desk] Tell the look advisor when a title carries a studio's Dolby Vision grade (owner,
