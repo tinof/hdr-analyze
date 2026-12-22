@@ -756,7 +756,8 @@ The detailed gap table and validation method live in
   it is not planned. The mkvdovi gate (E13.12-E13.17, E13.22, E17.1): fmt, clippy, tests, and
   `scripts/rpu-baseline.sh compare --require-identical-l1`, both sides with `-- --look off`.
 - **Decided 2026-12-22 (owner):** the old baseline sets were lost with the Windows PC. A PR captures
-  its own from its parent commit on `corpus/dev` cuts (E19.9), on Modal or the Oracle host: HDR10,
+  its own from its parent commit on `corpus/dev` cuts (E19.9), on Modal or the Oracle host, both
+  sides on the same host with the same flags (`docs/VALIDATION.md` "Final-RPU baseline"): HDR10,
   HDR10+ (`--hdr10plus-l1 hdr10plus`), HLG (also `--hlg-composer preset`), two MEL cuts with one
   open-GOP start, and `--mdfix` on MEL and Profile 8.
 - [E13.6][gpu][corpus] Split `run_native_analysis_pipeline` (455 lines, `pipeline/analyze.rs`) by
