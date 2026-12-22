@@ -93,9 +93,10 @@ per-pixel luminance operations that text-based analysis cannot express.
   `crop.rs`, `optimizer.rs`, `ffmpeg_io.rs`, `l1_sidecar.rs` and `writer.rs`. The CUDA backend is in
   [CUDA_PIPELINE.md](CUDA_PIPELINE.md).
 - **Reading the input.** `media_source.rs` opens the path, or the `--read-url` address, for every
-  pass. Its `next_packet` replaces ffmpeg-next's `packets()`, which ends at a read error as if the
-  file had ended. The address is read by a small HTTP range reader and not by FFmpeg's HTTP client:
-  FFmpeg can hide a request that failed during a seek, and it follows redirects and proxy settings.
+  pass. The measuring pass and the `--au-table-only` pass read with its `next_packet`. ffmpeg-next's
+  `packets()` ends at a read error as if the file had ended. The address is read by a small HTTP
+  range reader and not by FFmpeg's HTTP client: FFmpeg can hide a request that failed during a seek,
+  and it follows redirects and proxy settings.
   With the address, FFmpeg may use only its Matroska demuxer and open nothing else (`RESTRICTIONS`).
 - **Live log.** `pipeline/live.rs` follows the frame loop and decides what is final. `live_log.rs`
   only writes finished records, so another measurement mode can write the same log.

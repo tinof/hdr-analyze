@@ -270,7 +270,7 @@ empty lines, and treats a line it cannot parse as the end of the log. `record` n
 
 | `record` | When | Fields |
 |----------|------|--------|
-| `start` | the first line | `format`, `version`, `analyzer_version`, `au_table_version`; the AU table's `source`, `track`, `leading_skipped` and `scene`; `sidecar` |
+| `start` | the first line, unless the log stops before it | `format`, `version`, `analyzer_version`, `au_table_version`; the AU table's `source`, `track`, `leading_skipped` and `scene`; `sidecar` |
 | `aus` | before the shots that need the rows | `start`, `count`, `pts_first`, `pts_delta`, `size`, `non_picture`, `irap_crc32` |
 | `shot` | once the shot is final | `index`, `scene`, `luminance_nits` |
 | `end` | the last line of a complete log | `aus`, `stream_frames`, `shots`, `sidecar_sha256` |

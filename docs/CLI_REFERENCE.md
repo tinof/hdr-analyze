@@ -57,8 +57,9 @@ there. The `.bin`, the sidecar and the AU table are the same as without the flag
 
 - The address is `http://127.0.0.1:PORT/...`, `http://localhost:PORT/...` or `http://[::1]:PORT/...`.
   Any other address is refused. Messages show only its host and port.
-- The server answers `Range: bytes=N-` with status 206 and the rest of the file. It holds a read
-  back until the bytes are there. The analyzer sets no time limit.
+- The server answers `Range: bytes=N-` with status 206 and the rest of the file. Its `Content-Range`
+  must name exactly that range and the file's full size. A chunked response is refused. The server
+  holds a read back until the bytes are there. The analyzer sets no time limit.
 - The file must be Matroska. Anything else is refused, because a playlist under the film's name
   could make FFmpeg open other addresses.
 - The first-frame check, the crop probes and the main pass each have connections of their own.
@@ -66,8 +67,10 @@ there. The `.bin`, the sidecar and the AU table are the same as without the flag
 
 `--live-log` is refused with two options that change shots after the last frame. One is
 `--sample-rate` above 1. The other is a histogram peak while the histogram smoothing pass runs:
-`--peak-source histogram99` or `histogram999`, which `--peak-domain luma` uses by default. The log
-never changes or fails the run. If it has to stop early, its last line says why.
+`--peak-source histogram99` or `histogram999`. `--peak-domain luma` uses `histogram99` by default,
+except with the conservative profile. A log path that names the input or another file of the run is
+refused too. If the log cannot be created, the run ends before the analysis. After that the log never
+changes or fails the run. If it has to stop early, its last line says why.
 
 ### Scene detection
 
