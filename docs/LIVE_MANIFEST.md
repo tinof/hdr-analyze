@@ -1,0 +1,201 @@
+# Live manifest (P15.6)
+
+Status, 2026-12-22: the format, its parser and writer, and the matcher are implemented in
+`dovi_rpu_builder::manifest`. No program writes or reads live manifests yet. `mkvdovi manifest
+--live-dir` (ROADMAP P15.8) and the NuvioTV fork (its step DV4.20) are the first planned users.
+
+## Purpose
+
+The [playback manifest](PLAYBACK_MANIFEST.md) carries measured per-shot Dolby Vision L1 to a
+player. It exists only when the analysis of the whole file has ended. A live manifest carries the
+same content in parts, so a player can start while the analysis still runs.
+
+A producer writes one header, then numbered chunks. A reader appends the chunks to one growing
+table and checks each access unit (AU) of the stream against it.
+
+Version 1 of the playback manifest does not change. A producer still writes it at the end, and
+later playbacks use it. A complete live manifest equals it, except for the light levels that the
+header calls provisional.
+
+## Header
+
+One JSON object. "As v1" means the shape and the rules of the playback manifest.
+
+| Key | Value |
+|---|---|
+| `format`, `version` | `"hdr-analyze.live-manifest"`, 1 |
+| `producer` | `mkvdovi_version`, `analyzer_version`, `au_table_version`, `rpu_builder_version` |
+| `source`, `track`, `analysis`, `rpu` | as v1 |
+| `leading_skipped` | as v1; checked against the picture count when the last chunk arrives |
+| `l1_policy` | `"measured"`, the only value |
+| `class` | `"full"` or `"approximate"`: the quality class of every covered picture |
+| `look` | `{"name": ...}`, or no key when there is no look |
+| `provisional` | sorted array, possibly empty, of `rpu.level6` field names |
+
+- `producer` has no digests. The measurement files they would name are not finished yet. Its
+  version strings are free text. A program other than mkvdovi writes its own name and version into
+  `mkvdovi_version`, here and in its finished manifest.
+- With a `look` every chunk carries trims, and without one no chunk does. A look needs a CM v4.0
+  `rpu`, as v1. It goes with both classes.
+- `provisional` names the light levels that the finished manifest may change:
+  `max_content_light_level` and `max_frame_average_light_level`. A producer lists them when the
+  source states no MaxCLL or MaxFALL, because the measured values exist only at the end.
+
+A header, with whitespace added and the digests shortened:
+
+```json
+{"format": "hdr-analyze.live-manifest", "version": 1,
+ "producer": {"mkvdovi_version": "0.10.1", "analyzer_version": "0.10.1+cuda",
+              "au_table_version": 1, "rpu_builder_version": "0.10.1"},
+ "source": {"file_name": "title.mkv", "size_bytes": 3758096384, "head_sha256": "a1a1…",
+            "tail_sha256": "b2b2…", "lookup_key": "c3c3…"},
+ "track": {"container": "matroska", "codec": "hevc", "width": 3840, "height": 2160,
+           "codec_private_sha256": "d4d4…", "time_base": [1, 1000]},
+ "leading_skipped": 0,
+ "analysis": {"luminance_mapping": "pq", "downscale": 1, "sample_rate": 1},
+ "rpu": {"profile": "8.1", "composer": null, "source_range": [7, 3079],
+         "cm": {"version": "V40", "source_primary_index": 2, "content_type": 1,
+                "reference_mode": false, "trim_targets_nits": [100, 600, 1000]},
+         "level6": {"max_display_mastering_luminance": 1000, "min_display_mastering_luminance": 50,
+                    "max_content_light_level": 1000, "max_frame_average_light_level": 400},
+         "level5": null, "l1_avg_pq_cm_version": "V29"},
+ "l1_policy": "measured", "class": "full", "look": {"name": "auto"},
+ "provisional": ["max_content_light_level", "max_frame_average_light_level"]}
+```
+
+## Chunk
+
+One JSON object per chunk. Decode and presentation indices are absolute, so they count from the
+start of the title.
+
+| Key | Value |
+|---|---|
+| `format`, `version` | `"hdr-analyze.live-chunk"`, 1 |
+| `lookup_key` | the header's `source.lookup_key` |
+| `index` | 0, 1, 2, ... |
+| `aus` | `start`, then `count`, `pts_first`, `pts_delta`, `size`, `non_picture`, `irap_crc32` as v1 |
+| `shots` | the columns `start`, `min`, `avg`, `max` as v1, at least one shot |
+| `covered_to` | the picture index one past the last shot of this chunk |
+| `look` | the columns `l3`, `l8`, `l2` of v1's `look.shots`, one entry per shot of this chunk |
+| `last` | `true` only on the last chunk |
+
+- `aus.start` is the decode index of the chunk's first row: the number of AUs in the chunks before
+  it. `count` may be 0. Then `pts_first` is null and the columns are empty. This happens when all
+  pictures of the last shots were in an earlier chunk.
+- The first shot starts at the `covered_to` of the chunk before, and at 0 in chunk 0. Shots and
+  covered pictures therefore have no gap and no overlap.
+- Every chunk of a look has the same blocks: the L3, L8 targets and L2 targets of chunk 0.
+- On the last chunk `covered_to` is the picture count. Nothing follows it, and with it the reader
+  is complete. There is no separate end message.
+
+The first of two chunks of a nine-picture title. AU 1 is a picture that is not covered yet:
+
+```json
+{"format": "hdr-analyze.live-chunk", "version": 1, "lookup_key": "c3c3…", "index": 0,
+ "aus": {"start": 0, "count": 5, "pts_first": 0, "pts_delta": [167, -84, -41, 83],
+         "size": [184213, 60122, 21874, 9120, 8844], "non_picture": [],
+         "irap_crc32": [[0, 2774811493]]},
+ "shots": {"start": [0, 2], "min": [0, 0], "avg": [709, 912], "max": [2851, 2851]},
+ "covered_to": 4,
+ "look": {"l3": {"min": [0, 0], "avg": [138, 138], "max": [-1300, -1300]},
+          "l8": [{"target_display_index": 1, "slope": [2048, 2048], "offset": [2048, 2048],
+                  "power": [1853, 1901], "chroma_weight": [2048, 2048],
+                  "saturation_gain": [2048, 2048], "ms_weight": [2048, 2048]}],
+          "l2": []},
+ "last": false}
+```
+
+Both documents refuse unknown keys at every depth. Only `analysis` takes any key, because it is
+free-form provenance. Version 1 of the playback manifest ignores unknown keys for the sake of old
+readers, and this format has none.
+
+## Chunk rule
+
+A picture's presentation index is the rank of its pts among the pictures. With B-frames a picture
+can decode after pictures that come later on screen. If such a picture arrived in a later chunk, it
+would move the index of pictures that are already in use. So:
+
+> Once a chunk is applied, the table holds every picture whose presentation index is below
+> `covered_to`.
+
+`append` checks it in two ways. The table must have at least `covered_to` pictures. No picture of a
+later chunk may have a pts at or below the pts of picture `covered_to - 1`. Rows of pictures above
+`covered_to` are allowed. Their indices are not final, so they get no shot yet. Two AUs never share
+a pts, across all chunks.
+
+## Which rows a chunk holds
+
+How many packets a decoder has taken in when a shot becomes final depends on the decoder and the
+GPU. A producer must not write "the rows seen so far", or a rerun on another machine would give
+other chunks. The rule for every producer:
+
+- A chunk holds the shortest run of the remaining rows after which the chunk rule holds. That is up
+  to the highest decode index among the pictures below its `covered_to`.
+- The last chunk holds all remaining rows.
+
+`LiveManifest::cut_chunk` applies this rule, and every producer uses it. `append` demands only the
+chunk rule. It accepts a chunk with more rows.
+
+## Reader
+
+`LiveManifest` holds the header and the chunks so far. `append` takes the next chunk or refuses it
+and changes nothing. The cost of one call follows the chunk, not the table.
+
+| Refusal | Error | Code |
+|---|---|---:|
+| a chunk that is already held | `Error::LiveChunkHeld` | 9 |
+| a chunk after a missing one | `Error::LiveChunkGap` | 10 |
+| everything else | `Error::Manifest` | 8 |
+
+A caller that can get a chunk twice skips code 9. The reader keeps the first one and does not
+compare the two. A chunk of another file is always code 8.
+
+`matches_playback(&PlaybackManifest)` compares a complete live manifest with the finished one and
+names the first difference. It leaves out the sidecar's version and digest and the `rpu.level6`
+fields in `provisional`. A producer runs it on its own reader before it writes the last chunk.
+
+## Matching
+
+`AuMatcher::from_live(manifest)` takes the live manifest, and `AuMatcher::append` adds chunks to it
+during playback. The matcher owns the manifest, so its table and the chunks cannot drift apart. The
+checks are those of the [matching rule](PLAYBACK_MANIFEST.md#matching-rule-dovi_rpu_buildermanifest)
+in the same code. One verdict is new: `AuVerdict::Pending`.
+
+`Pending` means that no chunk answers for this AU yet. It leaves the matcher as it was. When the
+player asks again for the same AU after a chunk, it gets the verdict of the finished manifest. A
+playback manifest and a complete live manifest never give it.
+
+| State of the matcher | AU | Verdict |
+|---|---|---|
+| any | laced | rejected |
+| continuous read | the next row is not there | `Pending`; past the end when complete |
+| continuous read | the next row has another pts | rejected: order or unknown pts |
+| waiting for an IRAP | unknown pts, at or below picture `covered_to - 1`, or complete | rejected: unknown pts |
+| waiting for an IRAP | unknown pts otherwise | `Pending` |
+| any | known row with another size or IRAP CRC | rejected, also above `covered_to` |
+| waiting for an IRAP | known, not an IRAP | `Fallback` |
+| continuous read | known packet without a picture | `Fallback` |
+| any | known picture at or above `covered_to` | `Pending` |
+| any | known picture below `covered_to` | the L1 of its shot, as v1 |
+
+The size and the CRC are checked before the last four rows apply. A rejection stays for the rest of
+the playback, also after `append`.
+
+A player has two ways to handle `Pending`:
+
+- It waits for the next chunk, appends it and asks again for the same AU.
+- It writes its own fallback RPU for this AU, calls `skip_pending()` and goes on with the next AU.
+  The matcher then waits for an IRAP, as after a seek. It joins again at the next IRAP that lies in
+  finished shots.
+
+## Limits
+
+- Chunk borders depend on content, never on time. A producer closes a chunk after a number of
+  pictures or shots, so a rerun on the same file gives identical chunks. A receiver can then accept
+  a repeat and refuse a different chunk with the same index.
+- A shot is final only after it ends. A long shot therefore holds back everything after its start.
+- After `skip_pending()` or a seek, one valid AU can be rejected. It is a packet without a picture
+  whose pts lies below pictures that decode before it, when no chunk has named it yet. The matcher
+  cannot tell it from a picture that the table must have. A continuous read handles it. The 21
+  playback manifests of real titles checked on 2026-12-22 have no packet without a picture.
+- `l1_policy` `rpu-bin` has no live form: an import reads a finished `RPU.bin`.

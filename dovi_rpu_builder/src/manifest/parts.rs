@@ -35,6 +35,14 @@ impl Aus {
         }
         Ok(())
     }
+
+    /// `(pts, decode index)` of the pictures among these rows, of which the first is the table's
+    /// decode index `start`.
+    pub(super) fn pictures(&self, start: usize) -> impl Iterator<Item = (i64, usize)> + '_ {
+        let rows = self.pts.iter().enumerate();
+        rows.map(move |(row, &pts)| (pts, start + row))
+            .filter(|(_, index)| self.non_picture.binary_search(&(*index as u64)).is_err())
+    }
 }
 
 pub(super) fn parse_json(text: &str) -> Result<Value> {

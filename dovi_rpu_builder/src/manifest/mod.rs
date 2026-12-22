@@ -3,6 +3,9 @@
 //! plays. mkvdovi writes it ([`PlaybackManifest::to_json`]); the NuvioTV fork reads it
 //! ([`PlaybackManifest::parse`]) and asks an [`AuMatcher`] for each AU's L1.
 //!
+//! A [`LiveManifest`] is the same manifest in parts (`docs/LIVE_MANIFEST.md`), for a player that
+//! starts while the analysis still runs.
+//!
 //! An optional [`ManifestLook`] carries the per-shot L3, L8 and L2 trims of mkvdovi's `--look`
 //! (ROADMAP WS4.8); [`PlaybackManifest::shot_trims`] gives a shot's trims for
 //! [`RpuBuilder::shot_with_trims`].
@@ -19,10 +22,12 @@
 
 mod crc32;
 mod json;
+mod live;
 mod look;
 mod matcher;
 mod parts;
 mod rpu_json;
+mod table;
 #[cfg(test)]
 mod tests;
 
@@ -45,6 +50,10 @@ use crate::params::{Profile, RpuParams};
 use crate::trims::ShotTrims;
 
 pub use self::crc32::crc32;
+pub use self::live::{
+    Append, LiveChunk, LiveHeader, LiveManifest, LiveProducer, ProvisionalField, LIVE_CHUNK_FORMAT,
+    LIVE_MANIFEST_FORMAT, LIVE_VERSION,
+};
 pub use self::look::ManifestLook;
 pub use self::matcher::{AuMatcher, AuVerdict, RejectReason, Rejection};
 
@@ -92,7 +101,7 @@ pub struct Track {
 }
 
 /// The AU table: every video packet in decode order.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Aus {
     pub pts: Vec<i64>,
     pub size: Vec<u32>,

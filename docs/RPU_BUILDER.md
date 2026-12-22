@@ -219,6 +219,23 @@ trim fixtures, whose shots carry different blocks, are refused as a look.
 `Producer` has `rpu_bin_sha256` (P15.4): set, with null sidecar fields, exactly when `l1_policy` is
 `rpu-bin`; a measured manifest omits the key, and `validate()` refuses any other combination.
 
+### Live manifest
+
+The same module reads and writes the manifest in chunks while the analysis still runs (P15.6). The
+format, the chunk rule and the verdict table are in [`LIVE_MANIFEST.md`](LIVE_MANIFEST.md).
+
+| Item | What it is |
+|---|---|
+| `LiveHeader`, `LiveChunk` | The two documents: `parse`, `from_value`, `validate`, `to_json` |
+| `LiveManifest::new(header)` | A live manifest without a chunk |
+| `LiveManifest::append(&chunk)` → `Result<Append>` | Adds the next chunk, or refuses it and changes nothing; `Append` says what was added |
+| `Error::LiveChunkHeld`, `Error::LiveChunkGap` | A repeated chunk (code 9) and a chunk after a missing one (code 10) |
+| `LiveManifest::{header, covered_to, next_chunk, is_complete, shots, shot_trims}` | What the chunks say so far; `check_source`, `check_track` and `check_composer` as for a playback manifest |
+| `LiveManifest::cut_chunk(..)` → `Result<LiveChunk>` | The producer's next chunk, the same however many rows its decoder has read |
+| `LiveManifest::matches_playback(&playback)` | Refuses a complete live manifest that differs from the finished one, and names the first difference |
+| `AuMatcher::from_live(manifest)`, `AuMatcher::append(&chunk)`, `AuMatcher::live()` | The matcher owns the live manifest and takes its chunks during playback |
+| `AuVerdict::Pending`, `AuMatcher::skip_pending()` | No answer yet: ask again after a chunk, or go on and join again at an IRAP |
+
 ## Composers
 
 `HlgComposer::Preset` and `Bt2100` are `dovi84_composer::Composer::Preset` and `Bt2100V1`. `Canary`

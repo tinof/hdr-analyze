@@ -38,9 +38,17 @@ pub enum Error {
     /// passed: an internal failure, not bad input.
     #[error("RPU: {0}")]
     Rpu(String),
-    /// A playback manifest that does not parse or is not consistent (`manifest`).
+    /// A playback manifest that does not parse or is not consistent (`manifest`), or a header or
+    /// chunk of a live one (`manifest::live`).
     #[error("playback manifest: {0}")]
     Manifest(String),
+    /// A live chunk that the reader already holds: nothing changed, and a caller that gets chunks
+    /// twice goes on with chunk `next`.
+    #[error("live chunk {index} is already held; the next is {next}")]
+    LiveChunkHeld { index: u64, next: u64 },
+    /// A live chunk after a missing one: nothing changed, and chunk `next` comes first.
+    #[error("live chunk {index} leaves a gap; the next is {next}")]
+    LiveChunkGap { index: u64, next: u64 },
 }
 
 impl Error {
@@ -57,6 +65,8 @@ impl Error {
             Error::Hdr10PlusNoPeak(_) => 6,
             Error::Rpu(_) => 7,
             Error::Manifest(_) => 8,
+            Error::LiveChunkHeld { .. } => 9,
+            Error::LiveChunkGap { .. } => 10,
         }
     }
 
@@ -87,5 +97,12 @@ mod tests {
         ];
         let codes: Vec<i32> = errors.iter().map(Error::code).collect();
         assert_eq!(codes, [1, 2, 3, 4, 5, 6, 7, 8]);
+    }
+
+    #[test]
+    fn live_chunk_codes_are_fixed() {
+        let (index, next) = (3, 5);
+        assert_eq!(Error::LiveChunkHeld { index, next }.code(), 9);
+        assert_eq!(Error::LiveChunkGap { index, next }.code(), 10);
     }
 }

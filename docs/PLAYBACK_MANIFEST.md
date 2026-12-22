@@ -5,6 +5,10 @@ in `dovi_rpu_builder::manifest` (P15.2), `mkvdovi manifest` (P15.3) and its `RPU
 (`--rpu`, P15.4) are implemented, and so are the look (`look`, ROADMAP WS4.8) and the manifest of
 a CM v2.9 Dolby Vision file (WS4.9). Steps: ROADMAP P15 and WS4.
 
+[`LIVE_MANIFEST.md`](LIVE_MANIFEST.md) is the same content in numbered chunks (P15.6), for a player
+that starts while the analysis still runs. It uses the shapes and rules below, and this format does
+not change with it.
+
 ## Purpose
 
 The NuvioTV fork (`tinof/NuvioTV-Fork`, `ROADMAP.md` Appendix A, DV4) converts HLG to Profile 8.4
@@ -374,6 +378,9 @@ a trim field would write an RPU other than the producer's. It refuses:
   `RpuBuilder::shot_with_trims` refuses (an L3 offset outside -2048 to 2047, a code above 4095, an
   L8 target that is no preset display, a repeated target, more than 5 L8 or more than 8 L2
   targets with the defaults), so a parsed manifest builds every shot with its trims.
+
+`AuMatcher` also reads a live manifest and then has one more verdict, `AuVerdict::Pending`
+([`LIVE_MANIFEST.md`](LIVE_MANIFEST.md#matching)). A playback manifest never gives it.
 
 `check_source`, `check_track` (CodecPrivate digest, width, height, time base) and
 `check_composer` cover the candidate and track steps below. SHA-256 is not computed in the crate:
