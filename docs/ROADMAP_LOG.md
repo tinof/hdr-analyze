@@ -81,6 +81,22 @@ and a brighter HLG title in the development corpus for WS4.13.
   justifies builder, manifest, player and preview changes. No HDR10-trained residual model
   without held-out HLG references. Keep P14 reshaping and P16.6 separate.
 
+### 2026-12-22: E13.19 Split the L1 scoring tool (PR #227)
+
+Step text:
+
+- [E13.19][desk][batch] Split `tools/l1_diff/src/main.rs` (948 lines, limit 800) as a pure move with the
+  CLI unchanged. Gate: `tool:l1_diff` and the L1
+  regression gate without `--update`, and a diff that shows only moved blocks.
+
+- **Evidence (PR #227):** `src/main.rs` went from 1293 lines (964 of them code) to 585, with
+  `alignment.rs` (175), `scoring.rs` (236) and `tests.rs` (330) beside it. A line-exact comparison
+  found every line in its old order. New are `mod` and `use` lines, module docs, 25 visibility
+  prefixes and three signatures that rustfmt wrapped. `--help` and the test list are
+  byte-identical. `tool:l1_diff`, the L1 regression gate without `--update`, the CUDA clippy and
+  the workspace gate pass.
+- **Resolution:** a pure move with the CLI unchanged. `L1Sidecar` stays in `main.rs`. E13.20 can start.
+
 ### 2026-12-22: E1.3 CI proves that a broken kernel fails its check (PR #226)
 
 Step text:

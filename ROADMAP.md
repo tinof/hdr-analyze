@@ -736,8 +736,8 @@ The detailed gap table and validation method live in
 
 ### E13: module size refactor
 
-- **Status:** Partial. Steps 2-5, E13.11 and E13.14-E13.17 done; history in
-  [the log](docs/ROADMAP_LOG.md). Open: E13.6-E13.10, E13.12, E13.13 and E13.18-E13.22; each
+- **Status:** Partial. Steps 2-5, E13.11, E13.14-E13.17 and E13.19 done; history in
+  [the log](docs/ROADMAP_LOG.md). Open: E13.6-E13.10, E13.12, E13.13, E13.18 and E13.20-E13.22; each
   function over 150 lines carries an `#[expect]` marker naming its step.
 - **Gate:** per move (E13.18, E13.19): fmt, clippy (also `--features cuda`), tests;
   the L1 regression gate without `--update`; `scripts/gpu-parity.sh` for analysis paths; for
@@ -775,9 +775,6 @@ The detailed gap table and validation method live in
   phase. Gate: the mkvdovi gate.
 - [E13.18][desk][batch] Split `tools/fit_hlg_composer/src/siting.rs` (803 lines, limit 800) as a
   pure move. Gate: `tool:fit_hlg_composer`, and a diff that shows only moved blocks.
-- [E13.19][desk][batch] Split `tools/l1_diff/src/main.rs` (948 lines, limit 800) as a pure move with the
-  CLI unchanged. Gate: `tool:l1_diff` and the L1
-  regression gate without `--update`, and a diff that shows only moved blocks.
 - [E13.20][desk] Function lint in the excluded `tools/` crates: `[lints.clippy] too_many_lines =
   "warn"` in each `Cargo.toml` (the root `clippy.toml` threshold applies), with step-named markers;
   `l1_diff` (its `main` is 312 lines) after E13.19. Gate: the `tool:*` gates. Needs: E13.19.
