@@ -14,8 +14,8 @@ A producer writes one header, then numbered chunks. A reader appends the chunks 
 table and checks each access unit (AU) of the stream against it.
 
 Version 1 of the playback manifest does not change. A producer still writes it at the end, and
-later playbacks use it. A complete live manifest equals it, except for the light levels that the
-header calls provisional.
+later playbacks use it. A complete live manifest has the same content, with two exceptions: the
+light levels that the header calls provisional, and the L1 sidecar's version and digest.
 
 ## Header
 
@@ -106,8 +106,8 @@ The first of two chunks of a nine-picture title. AU 1 is a picture that is not c
 ```
 
 Both documents refuse unknown keys at every depth. Only `analysis` takes any key, because it is
-free-form provenance. Version 1 of the playback manifest ignores unknown keys for the sake of old
-readers, and this format has none.
+free-form provenance. Version 1 of the playback manifest ignores unknown keys outside `look` for the
+sake of old readers. This format has no old readers.
 
 ## Chunk rule
 
@@ -139,7 +139,8 @@ chunk rule. It accepts a chunk with more rows.
 ## Reader
 
 `LiveManifest` holds the header and the chunks so far. `append` takes the next chunk or refuses it
-and changes nothing. The cost of one call follows the chunk, not the table.
+and changes nothing. The cost of one call follows the chunk and the held pictures above the old
+`covered_to`, not the table.
 
 | Refusal | Error | Code |
 |---|---|---:|
@@ -161,9 +162,9 @@ during playback. The matcher owns the manifest, so its table and the chunks cann
 checks are those of the [matching rule](PLAYBACK_MANIFEST.md#matching-rule-dovi_rpu_buildermanifest)
 in the same code. One verdict is new: `AuVerdict::Pending`.
 
-`Pending` means that no chunk answers for this AU yet. It leaves the matcher as it was. When the
-player asks again for the same AU after a chunk, it gets the verdict of the finished manifest. A
-playback manifest and a complete live manifest never give it.
+`Pending` means that no chunk answers for this AU yet. It leaves the matcher as it was. The player
+can ask again for the same AU after each chunk. Once a chunk answers for the AU, the verdict is that
+of the finished manifest. A playback manifest and a complete live manifest never give `Pending`.
 
 | State of the matcher | AU | Verdict |
 |---|---|---|

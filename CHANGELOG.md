@@ -22,6 +22,7 @@ This document provides a historical record of completed milestones, feature impl
 - **The look advisor asks again after a failed call.** A run repeats a call at most twice after a timeout or a `claude` error, 10 seconds later (`--retry-wait`). It asks once more after an answer the check refuses, and tells Claude the reason. A call that ran out of its budget is not repeated.
 - **A failed advisor run keeps its evidence.** Once Claude has been asked, a failure leaves the contact sheets and the raw answers in a folder the message names. The `.advice.json` note of a successful run lists its `failed_calls`, and its `cost_usd` and `usage` now count every call.
 - **Ctrl-C now ends the advisor's running `claude` call.** The call no longer goes on, and bills, after the script has stopped.
+- **`dovi_rpu_builder` can read and match a playback manifest that arrives in parts.** This is the library groundwork for a player that starts while the analysis still runs; no command writes the format yet. `LiveManifest` takes a header and numbered chunks, and refuses a repeat (error code 9), a gap (code 10) or another file's chunk (code 8). `AuMatcher` answers `Pending` for a frame that no chunk covers yet. Code that matches exhaustively on `AuVerdict` or `Error` needs arms for the new variants. The playback manifest format stays at version 1. Format: `docs/LIVE_MANIFEST.md`.
 
 ## [0.10.1] - 2026-12-20
 <!-- release-headline: Linux downloads that no longer need FFmpeg 6, and a safer installer -->
