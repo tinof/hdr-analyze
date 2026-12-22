@@ -81,6 +81,23 @@ and a brighter HLG title in the development corpus for WS4.13.
   justifies builder, manifest, player and preview changes. No HDR10-trained residual model
   without held-out HLG references. Keep P14 reshaping and P16.6 separate.
 
+### 2026-12-22: WS4.25 The advisor's prompt names a studio's grade (PR #229)
+
+- [WS4.25][desk] Tell the look advisor when a title carries a studio's Dolby Vision grade (owner,
+  2026-12-22): the player adds the look to that grade's trims, which the sheets do not show. Gate: a
+  parent-red test on a CM v2.9 clip's prompt and note; the HDR10 prompt stays byte-identical.
+
+- **Why:** the subtitles add-on asks the advisor for CM v2.9 Dolby Vision titles too, and the NuvioTV
+  player adds that look to the studio's 100-nit trims. The prompt called each of them an ungraded
+  HDR10 title, and the contact sheets cannot show the trims.
+- **Evidence:** `a_dolby_vision_title_s_prompt_says_the_studio_s_grade_stays` runs the advisor on a
+  CM v2.9 clip and reads the prompt and the note's `studio_grade`; the parent has neither. The HDR10
+  prompt equals main's, compared through both versions' `build_prompt`. The contract gate is green.
+- **Not measured:** whether the new prompt changes Claude's choices. No paid call ran.
+
+Resolution: the prompt has a second opening, chosen by ffprobe's Dolby Vision configuration record.
+The look file, the bounds and the retries are unchanged.
+
 ### 2026-12-22: E13.18 Split the chroma-siting module of the HLG fitting tool (PR #228)
 
 Step text:

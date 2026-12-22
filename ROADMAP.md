@@ -458,7 +458,7 @@ The detailed gap table and validation method live in
 
 ### WS4: generated L3 and trims (the look)
 
-- **Status:** Open; Focus. WS4.1–WS4.4, WS4.7–WS4.11 and WS4.19 are in, among them the stop on a
+- **Status:** Open; Focus. WS4.1–WS4.4, WS4.7–WS4.11, WS4.19 and WS4.25 are in, among them the stop on a
   failed look step ([log](docs/ROADMAP_LOG.md)); open: CPU cost, review, HLG grading, the colourist.
 - **Gate:** HDR10 default validated on one title and one display (owner). WS4.16 widens it. HLG requires WS4.22 and WS4.23.
 - [WS4.5][owner][reassess] Weekly review of the conversion records and advised looks; refit
@@ -481,9 +481,6 @@ The detailed gap table and validation method live in
   Gate: report weighted trims separately from simulation and record owner blind verdicts. Needs: WS4.14, WS4.21.
 - [WS4.23][desk] Audit L2/5/6/9/11/254. Gate: decoded fixtures verify signaling, bars, light
   provenance and compatibility limits. Needs: WS4.20.
-- [WS4.25][desk] Tell the look advisor when a title carries a studio's Dolby Vision grade (owner,
-  2026-12-22): the player adds the look to that grade's trims, which the sheets do not show. Gate: a
-  parent-red test on a CM v2.9 clip's prompt and note; the HDR10 prompt stays byte-identical.
 - [WS4.24][owner] C9 check of what WS4.11 deferred: one L8 target at a time in 8.4, seeking, and an 8.4
   look through the Nuvio manifest. Gate: the owner's report per section. Needs: WS4.20.
 - [WS4.15][desk] The advisor as the title's colourist: its own brief, wide limits, a shadow view
