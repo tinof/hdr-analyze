@@ -312,8 +312,9 @@ A Dolby Vision MKV is admitted when the player can add the look to its RPUs. Cod
     profile, and sampled RPUs of a profile other than 7 or 8;
   - a run without a look: `--look off`, the default under `--cm-version v29`, and `--rpu`.
 - Not final (exit status 1): ffprobe cannot read the stream; ffprobe reads no record while
-  MediaInfo names Dolby Vision (an older ffprobe does not read it from Matroska); no sampled RPU
-  can be read, so the CM version is unknown.
+  MediaInfo does (an older ffprobe does not read it from Matroska); no sampled RPU can be read, so
+  the CM version is unknown. MediaInfo reads a record when it gives Dolby Vision a version
+  (`HDR_Format_Version`). The name alone does not count: MediaInfo 26.12 also takes it from the RPUs.
 
 ### `RPU.bin` import (`--rpu`, P15.4)
 

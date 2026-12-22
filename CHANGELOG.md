@@ -10,6 +10,10 @@ This document provides a historical record of completed milestones, feature impl
 
 - **A look file that cannot be used now stops the run before any work.** `mkvdovi --look FILE` and `mkvdovi manifest --look FILE` exit with status 1 when the file is missing, unreadable or invalid. Earlier versions warned and used `auto`, and a conversion then deleted the source. The message names the reason and the ways on: fix the file, run the look advisor again, or pass `--look auto`. The source stays.
 
+### Fixed
+
+- **`mkvdovi manifest` no longer blames FFmpeg for an unlabelled Dolby Vision file when MediaInfo 26.12 is installed.** A file with Dolby Vision metadata (RPUs) but no configuration record, the label players look for, again gets the final refusal with exit status 65. With MediaInfo 26.12 it got exit status 1 and the advice to update FFmpeg. A file whose record only an older ffprobe misses still gets that advice and exit status 1.
+
 ### Developer and internal
 
 - **Convert a title with its own advised look in one command (`scripts/look-advisor/convert-with-look.py`).** It measures the title, asks the look advisor for a look file and converts with it. When the advisor fails, it asks on a terminal whether to try again, convert with `auto` or stop; without a terminal it stops. A successful conversion deletes the source unless you pass `-- --keep-source`. Usage: `docs/LOOK.md`.
