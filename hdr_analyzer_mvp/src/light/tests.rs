@@ -24,6 +24,8 @@ fn options_the_light_measurement_cannot_follow_are_refused() {
         (&["--au-table-only"], "--au-table-only"),
         (&["--dump-frame-stats", "s.csv"], "--dump-frame-stats"),
         (&["--dump-pq-hist", "h.bin"], "--dump-pq-hist"),
+        (&["--read-url", "http://127.0.0.1:1/f.mkv"], "--read-url"),
+        (&["--au-table", "--live-log", "l.jsonl"], "--live-log"),
     ] {
         let error = check_options(&parse(extra)).unwrap_err().to_string();
         assert!(
