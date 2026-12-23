@@ -306,7 +306,8 @@ This section covers the code on each side.
   (`hdr_analyzer_mvp/src/l1_sidecar.rs`, currently `version: 9`); mkvdovi reads it through
   `metadata::load_l1_sidecar` for source-honest per-scene L1. Version 2's full-resolution `crop`
   becomes mkvdovi's L5 offsets. `hdr_analyzer_mvp --light` writes `version: 10`, which only
-  `mkvdovi manifest --light` reads (`metadata/sampling.rs`, `SidecarExpectation::light`).
+  `mkvdovi manifest --light` reads (`metadata/sampling.rs`, `SidecarExpectation::light`; the live
+  header calls the same check).
 - **Versions accepted:** mkvdovi and `tools/l1_diff` accept 1–9 (`metadata::L1_SIDECAR_MAX_VERSION`).
   mkvdovi reuses a pre-v4 sidecar with an advisory about smoothed averages, and a pre-v5 sidecar
   only on an exact MediaInfo frame count. A missing, invalid or unknown-version sidecar produces a

@@ -245,7 +245,7 @@ Two readers accept version 10, and only when `analysis.sampling` is exactly that
 - `mkvdovi manifest --light` (`metadata::load_l1_sidecar` with `SidecarExpectation::light`). It refuses
   versions 1–9 in turn. Every other load in `mkvdovi` asks for the other kind, so a conversion, its reuse
   of measurements, the HDR10+ hybrid, `--verify` and an ordinary manifest refuse version 10 and say why.
-  A live log (`--live-dir`) with version 10 is refused too.
+  A live log (`--live-dir`) with version 10 is taken only by such a run too.
 - `scripts/look-advisor/look-advisor.py`, which reads the light level of each shot's middle frame.
 
 `tools/l1_diff` refuses version 10, because it scores every frame. `convert-with-look.py` passes it over.
@@ -327,6 +327,8 @@ empty lines, and treats a line it cannot parse as the end of the log. `record` n
 - `shot` entries come in order and without gaps. `scene` is the sidecar's entry for that scene. Its
   `start` and `end` count measured frames, as in the sidecar: stream picture
   `start + leading_skipped`.
+- `hdr_analyzer_mvp --light` writes the same log. Its `sidecar` is version 10 with
+  `analysis.sampling`, and `scene.detector` is `studio`.
 - `luminance_nits` holds the sidecar's `frames.luminance_nits` for the shot's frames (PQ only). The
   look `auto` reads the value of the middle frame, `(start + end) / 2`.
 - `end` follows the sidecar and the AU table, and names that sidecar by its SHA-256. A log with
@@ -337,7 +339,8 @@ empty lines, and treats a line it cannot parse as the end of the log. `record` n
   shots before that line keep their values. Only a broken presentation order can still move their
   pictures: a late picture then sorts before them. Such a run fails and writes no AU table.
 
-**Final shots.** The last frame of a shot is final when no later frame can move the cut behind it.
+**Final shots.** With `--light` the shots are the studio's, and each is final once it is measured. In
+every other run the last frame of a shot is final when no later frame can move the cut behind it.
 The cuts are the ones the whole-film detector chooses. That detector accepts candidates strongest
 first, and an accepted cut blocks others closer than `--min-scene-length`. So candidates that close
 together form a chain, and separate chains cannot affect each other. A chain is decided once none

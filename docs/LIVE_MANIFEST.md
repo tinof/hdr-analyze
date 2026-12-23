@@ -193,7 +193,7 @@ stays in the work directory as `<stem>.live-<n>.jsonl`. These runs are refused b
 - `<dir>` cannot be read, is not empty, another run has taken it, or another file of the run would go
   into it. A rerun needs a new directory. The empty `header.json.tmp` marks a directory as taken until
   the header is written.
-- The film is Dolby Vision, or the shots come from `--rpu`.
+- The shots come from `--rpu`.
 - `--analysis-quality fast`, which skips frames.
 
 The last line of the output says how it ended. `--quiet` leaves it out.
@@ -206,6 +206,21 @@ The last line of the output says how it ended. `--quiet` leaves it out.
 | the reason of a final refusal, after that line | not written | 65 |
 
 A run that is refused before the analysis prints only its reason and writes nothing into `<dir>`.
+
+### Dolby Vision films
+
+A film of [Dolby Vision input](PLAYBACK_MANIFEST.md#dolby-vision-input-ws49) gets its parts like an
+HDR10 film, and so does a run with `--light`
+([details](PLAYBACK_MANIFEST.md#a-dolby-vision-film-without-a-gpu---light-ws427)), WS4.28:
+
+- With `--light` a shot is final once its keyframes are measured and, where they do not settle it, its
+  other pictures too. The shots are the studio's, so no later picture can move a cut.
+- The header's `class` is `approximate` and `analysis.sampling` names the sampling. The header is
+  made only when the analyzer's log is of the kind of measurement the run asked for.
+- `provisional` is empty with `--light`: a part of the pictures says nothing about the film's MaxCLL
+  and MaxFALL, so the header has the values of the finished manifest.
+- The look is the one the run was started with. A look that an advisor chooses from the whole film
+  comes with a later manifest.
 
 ## Matching
 
