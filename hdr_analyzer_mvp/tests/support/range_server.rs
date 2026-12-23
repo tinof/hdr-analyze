@@ -20,6 +20,8 @@ pub struct Behaviour {
     pub pace: Option<(usize, Duration)>,
     /// The requests, counted from 1, that end before the response head.
     pub dropped: Option<std::ops::RangeInclusive<usize>>,
+    /// The request, counted from 1, that gets no answer until [`RangeServer::release`].
+    pub unanswered: Option<usize>,
     /// Sent in place of every response head.
     pub head: Option<String>,
 }
@@ -116,8 +118,14 @@ impl Shared {
             hold_at,
             pace,
             dropped,
+            unanswered,
             head,
         } = &self.behaviour;
+        if *unanswered == Some(number) {
+            let released = self.released.lock().unwrap();
+            let wait = |released: &mut bool| !*released;
+            drop(self.release.wait_while(released, wait).unwrap());
+        }
         if dropped
             .as_ref()
             .is_some_and(|range| range.contains(&number))
