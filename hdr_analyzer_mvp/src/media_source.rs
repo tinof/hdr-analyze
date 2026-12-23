@@ -211,17 +211,16 @@ struct Connection {
 impl Read for Connection {
     fn read(&mut self, buffer: &mut [u8]) -> io::Result<usize> {
         loop {
+            // Before every read: one that gets its bytes slowly never runs into the time limit.
+            if self.stopped.load(Ordering::Acquire) {
+                return Err(io::Error::other("the run has ended"));
+            }
             match self.stream.read(buffer) {
                 Err(error)
                     if matches!(
                         error.kind(),
                         io::ErrorKind::WouldBlock | io::ErrorKind::TimedOut
-                    ) =>
-                {
-                    if self.stopped.load(Ordering::Acquire) {
-                        return Err(io::Error::other("the run has ended"));
-                    }
-                }
+                    ) => {}
                 read => return read,
             }
         }
