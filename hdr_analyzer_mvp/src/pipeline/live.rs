@@ -14,13 +14,11 @@ use super::provenance::RunSettings;
 use super::scenes::applied_peak_source_for;
 use super::StreamFrames;
 use crate::analysis::live_cuts::FinalCuts;
-use crate::au_table::{AuRecorder, AuTable, Aus, RecordedAus, AU_TABLE_VERSION};
+use crate::au_table::{AuRecorder, AuTable, RecordedAus};
 use crate::cli::{Cli, PeakDomain};
 use crate::crop::CropRect;
 use crate::l1_sidecar::{build_scene_metadata, rounded_luminance, FrameL1Measurement};
-use crate::live_log::{
-    sidecar_head, LiveAus, LiveEnd, LiveLog, LiveShot, LiveStart, LIVE_LOG_FORMAT, LIVE_LOG_VERSION,
-};
+use crate::live_log::{LiveAus, LiveEnd, LiveLog, LiveShot, LiveStart};
 
 /// Refuses the options that change a shot after the frame loop. Everything else that runs there
 /// (the histogram EMA with a direct peak, the optimizer, the target smoother, the header options)
@@ -177,17 +175,9 @@ impl<'a> LiveShots<'a> {
         let sidecar =
             self.settings
                 .unmeasured_sidecar(crop, self.gpu.unwrap_or(false), leading_skipped);
-        self.log.start(&LiveStart {
-            format: LIVE_LOG_FORMAT,
-            version: LIVE_LOG_VERSION,
-            analyzer_version: crate::cli::VERSION.to_owned(),
-            au_table_version: AU_TABLE_VERSION,
-            source: recorded.source.clone(),
-            track: recorded.track.clone(),
-            leading_skipped,
-            scene: scene_settings(self.settings.cli),
-            sidecar: sidecar_head(&sidecar).map_err(|error| error.to_string())?,
-        });
+        let scene = scene_settings(self.settings.cli);
+        let start = LiveStart::new(recorded, scene, &sidecar).map_err(|error| error.to_string())?;
+        self.log.start(&start);
         Ok(())
     }
 
@@ -221,31 +211,10 @@ impl<'a> LiveShots<'a> {
 
     /// Every recorded row that is not in the log yet.
     fn write_rows(&mut self, recorded: &RecordedAus<'_>) {
-        let start = self.rows;
-        let Some(&pts_first) = recorded.pts.get(start) else {
-            return;
-        };
-        let pts = &recorded.pts[start..];
-        let from = start as u64;
-        let non_picture = recorded.non_picture.partition_point(|&index| index < from);
-        let irap = recorded
-            .irap_crc32
-            .partition_point(|&(index, _)| index < from);
-        self.log.aus(&LiveAus {
-            start: from,
-            rows: Aus {
-                count: pts.len() as u64,
-                pts_first,
-                pts_delta: pts
-                    .windows(2)
-                    .map(|pair| pair[1].wrapping_sub(pair[0]))
-                    .collect(),
-                size: recorded.size[start..].to_vec(),
-                non_picture: recorded.non_picture[non_picture..].to_vec(),
-                irap_crc32: recorded.irap_crc32[irap..].to_vec(),
-            },
-        });
-        self.rows = recorded.pts.len();
+        if let Some(rows) = LiveAus::from_recorded(recorded, self.rows) {
+            self.log.aus(&rows);
+            self.rows = recorded.pts.len();
+        }
     }
 }
 

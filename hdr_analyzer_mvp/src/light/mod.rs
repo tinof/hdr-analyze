@@ -31,6 +31,7 @@ use crate::pq_hist_dump::check_dump_path;
 mod clip_fixtures;
 mod decode;
 mod estimate;
+mod live;
 mod measure;
 mod nal;
 mod order;
@@ -40,8 +41,9 @@ mod rpu;
 mod shots;
 
 use self::decode::{with_workers, Source};
+use self::live::LiveShots;
 use self::order::{LosesPictures, StreamOrder};
-use self::pass::{Finished, Pass};
+use self::pass::{Finished, Measurements, Pass};
 
 /// `--light` cannot measure the file. A full measurement can, unless no decoder outputs all of
 /// its pictures.
@@ -75,8 +77,6 @@ pub fn check_options(cli: &Cli) -> Result<()> {
         (cli.au_table_only, "--au-table-only"),
         (cli.dump_frame_stats.is_some(), "--dump-frame-stats"),
         (cli.dump_pq_hist.is_some(), "--dump-pq-hist"),
-        (cli.read_url.is_some(), "--read-url"),
-        (cli.live_log.is_some(), "--live-log"),
     ];
     match combined.iter().find(|(given, _)| *given) {
         Some((_, option)) => anyhow::bail!(
@@ -122,7 +122,7 @@ fn measure(
         );
     }
     let (sidecar, table) = (sidecar_path(output), au_table_path(output));
-    check_input_is_no_output(Path::new(input_path), &sidecar, &table)?;
+    check_paths(cli, Path::new(input_path), output, &sidecar, &table)?;
     // Before the film can be refused, so that no result of an earlier run stands for it. The
     // sidecar first: without its table it would look finished.
     if output::remove_if_present(&sidecar)? {
@@ -149,27 +149,41 @@ fn measure(
     let workers = cli.analysis_threads.unwrap_or_else(default_workers);
     println!("Light measurement: keyframes and uncertain shots, {workers} decode thread(s)...");
 
+    let mut live = match &cli.live_log {
+        Some(path) => {
+            let empty = Measurements::new();
+            let unmeasured = self::sidecar(cli, video_info, input_path, crop, (0, 0), empty)?;
+            Some(LiveShots::create(path, unmeasured)?)
+        }
+        None => None,
+    };
     let bar = progress_bar(video_info.total_frames);
     let finished = with_workers(&source, workers, |pool| {
-        Pass::new(pool, recorder, order).run(media, &mut input, stream, |frames| {
+        Pass::new(pool, recorder, order, live.as_mut()).run(media, &mut input, stream, |frames| {
             bar.set_position(frames as u64);
         })
     })?;
     bar.finish_and_clear();
-    write_files(cli, video_info, input_path, output, crop, finished)
+    write_files(cli, video_info, input_path, output, crop, finished, live)
 }
 
-/// Refuses an input that is one of the files this run removes or writes: FFmpeg opens a film by
-/// its content, whatever its name is.
-fn check_input_is_no_output(input: &Path, sidecar: &Path, table: &Path) -> Result<()> {
+/// Refuses an input that is one of the files this run removes or writes (FFmpeg opens a film by its
+/// content, whatever its name is), and a live log that is the input or another file of the run.
+fn check_paths(cli: &Cli, input: &Path, output: &Path, sidecar: &Path, table: &Path) -> Result<()> {
     let (sidecar_temp, table_temp) = (temp_path(sidecar), temp_path(table));
-    let written = [
+    let mut others = vec![
         ("L1 sidecar of this run", sidecar),
         ("AU table of this run", table),
         ("temp file of the L1 sidecar", sidecar_temp.as_path()),
         ("temp file of the AU table", table_temp.as_path()),
     ];
-    check_dump_path("The input", input, &written)
+    check_dump_path("The input", input, &others)?;
+    if let Some(log) = &cli.live_log {
+        // `output` itself is never written, but its readers would take a log there for it.
+        others.extend([("input", input), ("measurement file", output)]);
+        check_dump_path("--live-log", log, &others)?;
+    }
+    Ok(())
 }
 
 fn write_files(
@@ -179,6 +193,7 @@ fn write_files(
     output: &Path,
     crop: CropRect,
     finished: Finished,
+    live: Option<LiveShots>,
 ) -> Result<()> {
     let Finished {
         measurements,
@@ -188,7 +203,44 @@ fn write_files(
     } = finished;
     let (pictures, leading_skipped) = (order.pictures(), order.leading_skipped());
     let shots = measurements.scenes.len();
-    let sidecar = L1Sidecar {
+    let counts = (pictures, leading_skipped);
+    let sidecar = sidecar(cli, video_info, input_path, crop, counts, measurements)?;
+    let (bytes, digest) = output::serialize(&sidecar)?;
+    recorder.set_output_pts(order.into_output().into_iter().map(Some).collect());
+    let table = recorder
+        .finish(Some(digest), studio_scenes())
+        .map_err(refusal)?;
+    let written = output::write(output, &bytes, &table)?;
+    println!(
+        "Light measurement: {shots} studio shots, {} decoded in full; {} of {pictures} pictures decoded ({} keyframes, {} middle pictures)",
+        effort.full_shots, effort.decoded, effort.keyframes, effort.middle_pictures
+    );
+    println!(
+        "Wrote L1 measurement sidecar: {}",
+        written.sidecar.display()
+    );
+    println!(
+        "Wrote AU table: {} ({} access units)",
+        written.table.display(),
+        table.aus.count
+    );
+    if let Some(mut live) = live {
+        live.end(&table, pictures);
+    }
+    Ok(())
+}
+
+/// The sidecar of a run with these measurements; `pictures` and `leading_skipped` count those of the
+/// stream.
+fn sidecar(
+    cli: &Cli,
+    video_info: &VideoInfo,
+    input_path: &str,
+    crop: CropRect,
+    (pictures, leading_skipped): (u64, u64),
+    measurements: Measurements,
+) -> Result<L1Sidecar> {
+    Ok(L1Sidecar {
         version: L1_SIDECAR_LIGHT_VERSION,
         analyzer_version: crate::cli::VERSION.to_owned(),
         source: SourceMetadata {
@@ -228,27 +280,7 @@ fn write_files(
         light_level: None,
         scenes: measurements.scenes,
         frames: measurements.frames,
-    };
-    let (bytes, digest) = output::serialize(&sidecar)?;
-    recorder.set_output_pts(order.into_output().into_iter().map(Some).collect());
-    let table = recorder
-        .finish(Some(digest), studio_scenes())
-        .map_err(refusal)?;
-    let written = output::write(output, &bytes, &table)?;
-    println!(
-        "Light measurement: {shots} studio shots, {} decoded in full; {} of {pictures} pictures decoded ({} keyframes, {} middle pictures)",
-        effort.full_shots, effort.decoded, effort.keyframes, effort.middle_pictures
-    );
-    println!(
-        "Wrote L1 measurement sidecar: {}",
-        written.sidecar.display()
-    );
-    println!(
-        "Wrote AU table: {} ({} access units)",
-        written.table.display(),
-        table.aus.count
-    );
-    Ok(())
+    })
 }
 
 /// The AU table's record of where the scenes come from: no detector ran.

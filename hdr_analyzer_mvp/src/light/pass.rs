@@ -6,13 +6,16 @@
 //! values, never on which worker was first.
 
 use std::collections::{HashMap, VecDeque};
+use std::sync::mpsc::{self, RecvTimeoutError};
 use std::sync::Arc;
+use std::time::Duration;
 
 use anyhow::{Context, Result};
 use ffmpeg_next::{format, Packet};
 
 use super::decode::{next_packet, DecodeRange, Job, Measured, Pool};
 use super::estimate::{middle_frame, nearest, Decision, Estimator, KeyframeLight, ShotFacts};
+use super::live::LiveShots;
 use super::measure::PictureLight;
 use super::order::StreamOrder;
 use super::shots::{Picture, Shot, ShotList};
@@ -24,6 +27,10 @@ use crate::media_source::MediaSource;
 /// A shot that is decoded in full is split at the first keyframe after this many pictures, so
 /// that several workers share a long one. The split follows the stream, not the worker count.
 const PART_PICTURES: usize = 48;
+/// Packets read ahead of the pass.
+const READ_AHEAD: usize = 64;
+/// How long finished measurements can wait while no packet comes.
+const COLLECT_EVERY: Duration = Duration::from_millis(50);
 
 /// A shot whose values will not change any more.
 #[derive(Debug)]
@@ -41,7 +48,7 @@ pub struct Measurements {
 }
 
 impl Measurements {
-    fn new() -> Self {
+    pub fn new() -> Self {
         Self {
             scenes: Vec::new(),
             frames: FrameL1Metadata {
@@ -113,6 +120,7 @@ pub struct Pass<'p, 'w> {
     measured: HashMap<i64, PictureLight>,
     measurements: Measurements,
     effort: Effort,
+    live: Option<&'p mut LiveShots>,
 }
 
 /// The pass at the end of the file.
@@ -124,7 +132,13 @@ pub struct Finished {
 }
 
 impl<'p, 'w> Pass<'p, 'w> {
-    pub fn new(pool: &'p mut Pool<'w>, recorder: AuRecorder, order: StreamOrder) -> Self {
+    /// `live` gets each shot once it is final.
+    pub fn new(
+        pool: &'p mut Pool<'w>,
+        recorder: AuRecorder,
+        order: StreamOrder,
+        live: Option<&'p mut LiveShots>,
+    ) -> Self {
         Self {
             pool,
             recorder,
@@ -137,10 +151,13 @@ impl<'p, 'w> Pass<'p, 'w> {
             measured: HashMap::new(),
             measurements: Measurements::new(),
             effort: Effort::default(),
+            live,
         }
     }
 
-    /// Reads the file to its end. `progress` gets the number of finished frames.
+    /// Reads the file to its end. `progress` gets the number of finished frames. The packets come
+    /// from a thread of their own: a film that is still arriving can hold a read back for long, and
+    /// the shots that are measured by then must not wait for it.
     pub fn run(
         mut self,
         media: &MediaSource,
@@ -148,11 +165,31 @@ impl<'p, 'w> Pass<'p, 'w> {
         stream: usize,
         progress: impl Fn(usize),
     ) -> Result<Finished> {
-        while let Some(packet) = next_packet(media, input, stream)? {
-            self.read(packet)?;
-            self.collect(false)?;
-            progress(self.measurements.frames.min_pq_12bit.len());
-        }
+        std::thread::scope(|scope| -> Result<()> {
+            let (sender, packets) = mpsc::sync_channel(READ_AHEAD);
+            scope.spawn(move || loop {
+                let next = next_packet(media, input, stream);
+                let more = matches!(next, Ok(Some(_)));
+                // The pass has stopped when nobody takes it.
+                if sender.send(next).is_err() || !more {
+                    return;
+                }
+            });
+            loop {
+                match packets.recv_timeout(COLLECT_EVERY) {
+                    Ok(next) => match next? {
+                        Some(packet) => self.read(packet)?,
+                        None => return Ok(()),
+                    },
+                    Err(RecvTimeoutError::Timeout) => {}
+                    Err(RecvTimeoutError::Disconnected) => {
+                        anyhow::bail!("reading the file stopped before its end")
+                    }
+                }
+                self.collect(false)?;
+                progress(self.measurements.frames.min_pq_12bit.len());
+            }
+        })?;
         self.take_shots(true)?;
         while let Some(next) = self.waiting.front() {
             let start = next.shot.start;
@@ -160,6 +197,9 @@ impl<'p, 'w> Pass<'p, 'w> {
                 anyhow::bail!("the shot at frame {start} was not measured");
             }
             progress(self.measurements.frames.min_pq_12bit.len());
+        }
+        if let Some(live) = self.live {
+            live.write_rows(&self.recorder);
         }
         Ok(Finished {
             measurements: self.measurements,
@@ -289,6 +329,9 @@ impl<'p, 'w> Pass<'p, 'w> {
             let finished = final_shot(shot, decision, &self.measured);
             for picture in &shot.pictures {
                 self.measured.remove(&picture.pts);
+            }
+            if let Some(live) = &mut self.live {
+                live.shot(&self.recorder, &finished);
             }
             self.measurements.push(finished);
             self.waiting.pop_front();
