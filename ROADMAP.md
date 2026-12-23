@@ -500,6 +500,7 @@ The detailed gap table and validation method live in
 - [WS4.28][desk] Live chunks for these films through the live manifest format (P15.6, P15.8). Gate: joined chunks
   equal the finished manifest; a rerun gives the same chunks; on one whole film not in the cuts, no shot's lift
   more than 20 codes from a full decode (WS4.26 set its limits on all 12 cuts). Needs: P15.8.
+  Landed: PR #237; gate pending (`cuda-parity` on the final code).
 
 ### WS5: CM metadata XML export
 
