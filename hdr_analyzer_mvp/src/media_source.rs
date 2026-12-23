@@ -20,7 +20,9 @@ use std::ffi::{c_char, CStr};
 use std::fmt;
 use std::io::{self, BufRead, BufReader, Read, Seek, SeekFrom, Write};
 use std::net::{SocketAddr, TcpStream, ToSocketAddrs};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, OnceLock};
+use std::time::Duration;
 
 use anyhow::{Context, Result};
 use ffmpeg_next::format::context::{Input, StreamIo};
@@ -39,6 +41,9 @@ const RESTRICTIONS: [(&str, &str); 2] = [
     ("protocol_whitelist", "none"),
 ];
 
+/// How often a read that waits for its bytes looks whether the run has ended.
+const LOOK_EVERY: Duration = Duration::from_millis(250);
+
 /// The first read that failed, shared by every reader of a run.
 type ReadFailure = Arc<OnceLock<String>>;
 
@@ -48,6 +53,7 @@ pub struct MediaSource {
     /// Size of the file at `path`; the address must serve the same number of bytes.
     size: u64,
     failure: ReadFailure,
+    stopped: Arc<AtomicBool>,
 }
 
 impl MediaSource {
@@ -58,6 +64,7 @@ impl MediaSource {
             url: None,
             size: 0,
             failure: ReadFailure::default(),
+            stopped: Arc::default(),
         };
         if let Some(read_url) = read_url {
             let url = LoopbackUrl::parse(read_url).context(
@@ -83,6 +90,7 @@ impl MediaSource {
             position: 0,
             body: None,
             failure: Arc::clone(&self.failure),
+            stopped: Arc::clone(&self.stopped),
         };
         let io = StreamIo::from_read_seek_with_capacity(reader, BUFFER_BYTES)?;
         let mut options = Dictionary::new();
@@ -108,6 +116,11 @@ impl MediaSource {
             Some(reason) => anyhow::bail!("{reason}"),
             None => Ok(()),
         }
+    }
+
+    /// Ends every read that still waits for its bytes, and each later one: the run has failed.
+    pub fn stop(&self) {
+        self.stopped.store(true, Ordering::Release);
     }
 
     /// The next packet of `input`, or `None` at the end of the file. Every other end is an error.
@@ -189,16 +202,43 @@ impl fmt::Display for LoopbackUrl {
     }
 }
 
+/// A connection whose reads end when the run does.
+struct Connection {
+    stream: TcpStream,
+    stopped: Arc<AtomicBool>,
+}
+
+impl Read for Connection {
+    fn read(&mut self, buffer: &mut [u8]) -> io::Result<usize> {
+        loop {
+            // Before every read: one that gets its bytes slowly never runs into the time limit.
+            if self.stopped.load(Ordering::Acquire) {
+                return Err(io::Error::other("the run has ended"));
+            }
+            match self.stream.read(buffer) {
+                Err(error)
+                    if matches!(
+                        error.kind(),
+                        io::ErrorKind::WouldBlock | io::ErrorKind::TimedOut
+                    ) => {}
+                read => return read,
+            }
+        }
+    }
+}
+
 /// The file behind the address, as a stream that can seek: one request per run of reads, from the
-/// position to the end. It waits as long as the server holds a read back, without a timeout.
+/// position to the end. It waits as long as the server holds a read back, without a timeout, or
+/// until the run has failed ([`MediaSource::stop`]).
 struct LoopbackReader {
     url: LoopbackUrl,
     size: u64,
     position: u64,
     /// The open response and the byte it continues at. A seek leaves it alone: FFmpeg asks for the
     /// size by seeking to the end and back, which must not cost a request.
-    body: Option<(u64, BufReader<TcpStream>)>,
+    body: Option<(u64, BufReader<Connection>)>,
     failure: ReadFailure,
+    stopped: Arc<AtomicBool>,
 }
 
 impl LoopbackReader {
@@ -208,7 +248,7 @@ impl LoopbackReader {
             _ => {
                 // The old connection closes first.
                 self.body = None;
-                let response = request(&self.url, self.position, self.size)?;
+                let response = request(&self.url, self.position, self.size, &self.stopped)?;
                 self.body.insert((self.position, response))
             }
         };
@@ -262,8 +302,14 @@ impl Seek for LoopbackReader {
 
 /// Asks for the bytes from `position` to the end, and returns the response at its first body byte.
 /// Anything but exactly that range of a file of `size` bytes is an error.
-fn request(url: &LoopbackUrl, position: u64, size: u64) -> io::Result<BufReader<TcpStream>> {
+fn request(
+    url: &LoopbackUrl,
+    position: u64,
+    size: u64,
+    stopped: &Arc<AtomicBool>,
+) -> io::Result<BufReader<Connection>> {
     let mut stream = url.connect()?;
+    stream.set_read_timeout(Some(LOOK_EVERY))?;
     stream.write_all(
         format!(
             "GET {} HTTP/1.1\r\nHost: {}:{}\r\nRange: bytes={position}-\r\nConnection: close\r\n\r\n",
@@ -271,7 +317,10 @@ fn request(url: &LoopbackUrl, position: u64, size: u64) -> io::Result<BufReader<
         )
         .as_bytes(),
     )?;
-    let mut response = BufReader::new(stream);
+    let mut response = BufReader::new(Connection {
+        stream,
+        stopped: Arc::clone(stopped),
+    });
 
     let mut head = response.by_ref().take(MAX_HEAD_BYTES);
     let mut next_line = || -> io::Result<String> {

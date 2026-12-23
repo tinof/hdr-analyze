@@ -214,6 +214,8 @@ impl Worker<'_> {
                 ffi::AVSEEK_FLAG_BACKWARD as i32,
             )
         };
+        // First: a failed read is the reason, whatever the seek made of it.
+        self.media.check()?;
         if status < 0 {
             return Err(Error::from(status))
                 .with_context(|| format!("cannot seek to the keyframe with pts {pts}"));
@@ -337,8 +339,9 @@ pub fn next_packet(
     reader: &mut format::context::Input,
     stream: usize,
 ) -> Result<Option<Packet>> {
-    let mut packet = Packet::empty();
     loop {
+        // A new one each time: FFmpeg writes over a packet without freeing what it holds.
+        let mut packet = Packet::empty();
         let read = packet.read(reader);
         media.check()?;
         match read {

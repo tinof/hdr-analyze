@@ -11,6 +11,8 @@
 mod playback;
 #[path = "support/conversion.rs"]
 mod conversion;
+#[path = "support/graded.rs"]
+mod graded;
 
 use std::path::{Path, PathBuf};
 use std::process::Command;
@@ -45,38 +47,7 @@ fn graded_source(dir: &Path) -> PathBuf {
         48,
         &format!("keyint=24:min-keyint=24:bframes=2:b-adapt=0:{PQ_TAGS}:{MASTERING}"),
     );
-    let shot = |start: u32, duration: u32, avg: u16| {
-        json!({
-            "start": start,
-            "duration": duration,
-            "metadata_blocks": [
-                {"Level1": {"min_pq": 0, "max_pq": 2800, "avg_pq": avg}},
-                {"Level4": {"anchor_pq": avg, "anchor_power": 100}},
-            ],
-        })
-    };
-    let config = dir.join("generate.json");
-    let settings = json!({
-        "cm_version": "V29",
-        "length": 48,
-        "profile": "8.1",
-        "shots": [shot(0, 30, 1300), shot(30, 18, 2400)],
-    });
-    std::fs::write(&config, settings.to_string()).unwrap();
-    let (rpu, injected) = (dir.join("RPU.bin"), dir.join("injected.hevc"));
-    run(Command::new("dovi_tool")
-        .args(["generate", "-j"])
-        .arg(&config)
-        .arg("-o")
-        .arg(&rpu));
-    run(Command::new("dovi_tool")
-        .args(["inject-rpu", "-i"])
-        .arg(&raw)
-        .arg("--rpu-in")
-        .arg(&rpu)
-        .arg("-o")
-        .arg(&injected));
-    mux(dir, SOURCE, &injected, &[])
+    graded::grade(dir, &raw, &[(30, 1300), (18, 2400)])
 }
 
 /// The names in `<dir>/work`, sorted.
@@ -243,8 +214,6 @@ fn what_the_light_measurement_does_not_cover_is_refused() {
     for flags in [
         &["--analysis-quality", "accurate"][..],
         &["--require-gpu"],
-        &["--live-dir", "live"],
-        &["--read-url", "http://127.0.0.1:1/clip.mkv"],
         &["--rpu", "RPU.bin"],
     ] {
         let (status, log, _) = light_run(&mut mkvdovi_cmd(), &dir.join("graded"), flags);

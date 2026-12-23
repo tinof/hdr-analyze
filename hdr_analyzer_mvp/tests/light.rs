@@ -17,6 +17,12 @@ use dolby_vision::rpu::vdr_dm_data::CmVersion;
 use serde_json::Value;
 use sha2::{Digest, Sha256};
 
+#[path = "support/live_log.rs"]
+mod live_log;
+#[allow(dead_code)]
+#[path = "support/range_server.rs"]
+mod range_server;
+
 const WIDTH: usize = 192;
 const HEIGHT: usize = 128;
 /// Pictures per group; x265 makes all but the keyframe leading pictures of the next keyframe.
@@ -337,7 +343,7 @@ fn film() -> Vec<(TestShot, Expected)> {
     let last = TestShot::new((0..32).map(|frame| 560 + frame % 3).collect(), 1000);
     vec![
         (warm_up, Expected::Full),
-        (between, Expected::Keyframes),
+        (between, Expected::KeyframesAndMiddle),
         (ramp, Expected::KeyframesAndMiddle),
         (restless, Expected::Full),
         (bright, Expected::Keyframes),
@@ -492,6 +498,171 @@ fn the_au_table_is_the_one_of_a_full_decode() {
     assert_eq!(light_table["sidecar_sha256"], digest);
 }
 
+/// The L1 of a picture that the studio blends into the next shot.
+fn blended_l1(avg_pq: u16) -> ExtMetadataBlock {
+    ExtMetadataBlock::Level1(ExtMetadataBlockLevel1 {
+        min_pq: 0,
+        max_pq: 3000,
+        avg_pq,
+    })
+}
+
+/// A studio can blend its values into the next shot without a flag. The shot stays one, with
+/// every picture measured, and the others are decided as if nothing had changed.
+#[test]
+fn a_shot_that_the_studio_blends_into_the_next_is_decoded_in_full() {
+    require_tools!();
+    const BLENDED: usize = 4; // its keyframes would be enough
+    let directory = tempfile::tempdir().unwrap();
+    let directory = directory.path();
+    let film = film();
+    assert_eq!(film[BLENDED].1, Expected::Keyframes);
+    let shots: Vec<TestShot> = film.iter().map(|(shot, _)| shot.clone()).collect();
+    let builder = Builder::new(directory, shots);
+    let (_, plain) = succeeded(analyze(directory, &builder.build(), "plain", &["--light"]));
+    let blended = rpus(&builder.shots, CmVersion::V29, |config| {
+        for (step, edit) in (1..).zip(&mut config.shots[BLENDED].frame_edits[30..]) {
+            edit.metadata_blocks.push(blended_l1(1000 + 20 * step));
+        }
+    });
+    let clip = builder.mux(&builder.dolby_vision(&blended));
+    let (_, light) = succeeded(analyze(directory, &clip, "light", &["--light"]));
+    let (_, full) = succeeded(analyze(directory, &clip, "full", &[]));
+    let [plain, light, full] = [plain, light, full].map(|bin| json(&beside(&bin, ".l1.json")));
+
+    let scenes = |sidecar: &Value| sidecar["scenes"].as_array().unwrap().clone();
+    for (index, (scene, expected)) in scenes(&light).iter().zip(scenes(&plain)).enumerate() {
+        assert_eq!(scene["start"], expected["start"], "shot {index}");
+        assert_eq!(scene == &expected, index != BLENDED, "shot {index}");
+    }
+    let scene = &scenes(&light)[BLENDED];
+    let [start, end] = ["start", "end"].map(|key| scene[key].as_u64().unwrap() as usize);
+    for name in ["avg_max_rgb_pq_12bit", "max_pq_12bit", "luminance_nits"] {
+        let [light, full] = [&light, &full].map(|sidecar| numbers(&sidecar["frames"][name]));
+        assert_eq!(light[start..=end], full[start..=end], "{name}");
+    }
+    assert_eq!(scenes(&light).len(), film.len());
+}
+
+/// The records of a live log that may still grow: whole lines only.
+fn read_log(path: &Path) -> Vec<Value> {
+    let text = std::fs::read_to_string(path).unwrap_or_default();
+    let whole = text.rfind('\n').map_or("", |end| &text[..end]);
+    whole
+        .lines()
+        .map(|line| serde_json::from_str(line).unwrap())
+        .collect()
+}
+
+/// The log says what the finished files say, for every way through the decision and for any
+/// number of threads, and it changes neither file.
+#[test]
+fn every_shot_goes_into_the_live_log_as_the_finished_files_have_it() {
+    require_tools!();
+    let directory = tempfile::tempdir().unwrap();
+    let directory = directory.path();
+    let film = film();
+    let shots: Vec<TestShot> = film.iter().map(|(shot, _)| shot.clone()).collect();
+    let starts: Vec<u64> = shots
+        .iter()
+        .scan(0, |next, shot| {
+            let start = *next;
+            *next += shot.levels.len() as u64;
+            Some(start)
+        })
+        .collect();
+    let clip = Builder::new(directory, shots).build();
+    let (_, plain) = succeeded(analyze(directory, &clip, "plain", &["--light"]));
+    for threads in ["1", "3"] {
+        let log = directory.join(format!("{threads}.jsonl"));
+        let flags = ["--light", "--au-table", "--analysis-threads", threads];
+        let flags = [&flags[..], &["--live-log", log.to_str().unwrap()]].concat();
+        let (_, bin) = succeeded(analyze(directory, &clip, threads, &flags));
+        for suffix in [".l1.json", ".au.json"] {
+            let [live, plain] = [&bin, &plain].map(|bin| std::fs::read(beside(bin, suffix)));
+            assert!(live.unwrap() == plain.unwrap(), "{suffix} with a live log");
+        }
+        let [sidecar, table] = [".l1.json", ".au.json"].map(|suffix| json(&beside(&bin, suffix)));
+        let logged = live_log::assert_log_matches(&read_log(&log), &sidecar, &table);
+        assert_eq!(logged, starts);
+    }
+}
+
+/// The purpose of both flags: shots of a graded film whose end has not arrived yet, and the
+/// finished files are those of the film on disk. A read that fails ends the run without files.
+#[test]
+fn shots_come_out_while_the_film_is_still_arriving() {
+    use range_server::{Behaviour, RangeServer};
+    require_tools!();
+    let directory = tempfile::tempdir().unwrap();
+    let directory = directory.path();
+    let shots = film().into_iter().map(|(shot, _)| shot).collect();
+    let clip = Builder::new(directory, shots).build();
+    let (_, plain) = succeeded(analyze(directory, &clip, "plain", &["--light"]));
+    let bytes = std::fs::read(&clip).unwrap();
+    let four_fifths = bytes.len() * 4 / 5;
+    let run = |name: &str, server: &RangeServer| {
+        let log = directory.join(format!("{name}.jsonl"));
+        let bin = directory.join("out").join(format!("{name}.bin"));
+        #[allow(deprecated)]
+        let child = Command::cargo_bin("hdr_analyzer_mvp")
+            .unwrap()
+            .arg(&clip)
+            .arg("-o")
+            .arg(&bin)
+            .args(["--light", "--au-table", "--read-url", &server.url()])
+            .arg("--live-log")
+            .arg(&log)
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped())
+            .spawn()
+            .unwrap();
+        (child, bin, log)
+    };
+    let is_shot = |record: &Value| record["record"] == "shot";
+
+    let held = Behaviour {
+        hold_at: Some(four_fifths),
+        ..Behaviour::default()
+    };
+    let server = RangeServer::start(bytes.clone(), held);
+    let (mut child, bin, log) = run("held", &server);
+    let started = std::time::Instant::now();
+    while read_log(&log)
+        .iter()
+        .filter(|record| is_shot(record))
+        .count()
+        < 3
+    {
+        assert!(child.try_wait().unwrap().is_none(), "the run ended early");
+        assert!(started.elapsed().as_secs() < 300, "no shots yet");
+        std::thread::sleep(std::time::Duration::from_millis(20));
+    }
+    assert!(!beside(&bin, ".l1.json").exists());
+    server.release();
+    let (_, bin) = succeeded((child.wait_with_output().unwrap(), bin));
+    for suffix in [".l1.json", ".au.json"] {
+        let [live, plain] = [&bin, &plain].map(|bin| std::fs::read(beside(bin, suffix)));
+        assert!(
+            live.unwrap() == plain.unwrap(),
+            "{suffix} of a film that arrived late"
+        );
+    }
+
+    let cut = Behaviour {
+        cut_at: Some(four_fifths),
+        ..Behaviour::default()
+    };
+    let server = RangeServer::start(bytes, cut);
+    let (child, bin, log) = run("cut", &server);
+    let output = child.wait_with_output().unwrap();
+    assert_eq!(output.status.code(), Some(1));
+    for suffix in ["", ".l1.json", ".au.json"] {
+        assert!(!beside(&bin, suffix).exists(), "{suffix}");
+    }
+    assert_eq!(read_log(&log).last().unwrap()["record"], "stopped");
+}
+
 /// A file cut at a CRA starts with RASL pictures that no decoder outputs; the frames count from
 /// the first one that comes out.
 #[test]
@@ -513,9 +684,13 @@ fn a_cut_open_gop_start_lines_up_with_a_full_decode() {
         .arg(&clip)
         .args(["--split", "parts:00:00:01-00:00:10"])
         .arg(&whole));
-    let (_, light) = succeeded(analyze(directory, &clip, "light", &["--light"]));
+    let log = directory.join("light.jsonl");
+    let flags = ["--light", "--au-table", "--live-log", log.to_str().unwrap()];
+    let (_, light) = succeeded(analyze(directory, &clip, "light", &flags));
     let (_, full) = succeeded(analyze(directory, &clip, "full", &[]));
+    let table = json(&beside(&light, ".au.json"));
     let light = json(&beside(&light, ".l1.json"));
+    live_log::assert_log_matches(&read_log(&log), &light, &table);
     let full = json(&beside(&full, ".l1.json"));
     assert!(light["source"]["leading_skipped_frames"].as_u64() > Some(0));
     assert_eq!(light["source"], full["source"]);
@@ -605,25 +780,18 @@ fn a_file_the_studio_data_does_not_cover_is_refused_and_leaves_nothing() {
         })),
         "has no L4",
     );
+    // A live log starts before the first shot is measured. It ends with the reason.
+    let log = directory.join("refused.jsonl");
+    let flags = ["--light", "--au-table", "--live-log", log.to_str().unwrap()];
+    analyze(directory, &directory.join("clip.mkv"), "m", &flags);
+    let records: Vec<Value> = read_log(&log);
+    let kinds: Vec<&Value> = records.iter().map(|record| &record["record"]).collect();
+    assert_eq!(kinds, ["start", "stopped"]);
     refused(
         &clip_with(&rpus(&builder.shots, CmVersion::V29, |config| {
             config.shots[0].metadata_blocks.clear();
         })),
         "has no L1",
-    );
-    // The studio's average moves at frame 30, and no flag says that a shot starts there.
-    refused(
-        &clip_with(&rpus(&builder.shots, CmVersion::V29, |config| {
-            for edit in &mut config.shots[0].frame_edits[30..] {
-                edit.metadata_blocks
-                    .push(ExtMetadataBlock::Level1(ExtMetadataBlockLevel1 {
-                        min_pq: 0,
-                        max_pq: 3000,
-                        avg_pq: 900,
-                    }));
-            }
-        })),
-        "L1 changes at frame 30 without a new shot",
     );
 }
 
@@ -676,6 +844,190 @@ fn a_film_under_the_name_of_an_output_file_is_refused_and_kept() {
         std::fs::remove_file(&film).unwrap();
         assert_eq!(left_over(directory), Vec::<String>::new(), "{suffix}");
     }
+}
+
+/// The log is created before the first picture is measured, so a path that is taken would cost the
+/// film or an output.
+#[test]
+fn a_live_log_under_the_name_of_the_film_or_an_output_is_refused() {
+    require_tools!();
+    let directory = tempfile::tempdir().unwrap();
+    let directory = directory.path();
+    let clip = Builder::new(directory, vec![plain_shot(24)]).build();
+    let bytes = std::fs::read(&clip).unwrap();
+    let bin = directory.join("out/m.bin");
+    let mut logs = vec![clip.clone()];
+    for suffix in ["", ".l1.json", ".au.json", ".l1.json.tmp", ".au.json.tmp"] {
+        logs.push(beside(&bin, suffix));
+    }
+    for log in logs {
+        let log = log.to_str().unwrap();
+        let flags = ["--light", "--au-table", "--live-log", log];
+        let (output, _) = analyze(directory, &clip, "m", &flags);
+        let stderr = String::from_utf8_lossy(&output.stderr);
+        assert_eq!(output.status.code(), Some(1), "{log}: {stderr}");
+        assert!(stderr.contains("choose another path"), "{log}: {stderr}");
+        assert!(std::fs::read(&clip).unwrap() == bytes, "{log}");
+        assert_eq!(left_over(directory), Vec::<String>::new(), "{log}");
+    }
+}
+
+/// Without its bytes no read says anything about the film, wherever it fails.
+#[test]
+fn a_read_that_fails_is_not_taken_for_a_property_of_the_film() {
+    use range_server::{Behaviour, RangeServer};
+    require_tools!();
+    let directory = tempfile::tempdir().unwrap();
+    let directory = directory.path();
+    let clip = Builder::new(directory, vec![plain_shot(60)]).build();
+    let film = std::fs::read(&clip).unwrap();
+    let run = |name: &str, dropped| {
+        let behaviour = Behaviour {
+            dropped,
+            ..Behaviour::default()
+        };
+        let server = RangeServer::start(film.clone(), behaviour);
+        let url = server.url();
+        let flags = ["--light", "--analysis-threads", "1", "--read-url", &url];
+        let (output, bin) = analyze(directory, &clip, name, &flags);
+        (output, bin, server.requests().len())
+    };
+    let (output, bin, requests) = run("whole", None);
+    succeeded((output, bin.clone()));
+    std::fs::remove_dir_all(bin.parent().unwrap()).unwrap();
+    assert!(requests > 5, "{requests}");
+    for failed in 1..=requests {
+        let (output, _, _) = run("m", Some(failed..=failed));
+        let stderr = String::from_utf8_lossy(&output.stderr);
+        assert_eq!(output.status.code(), Some(1), "request {failed}: {stderr}");
+        let reason = "the connection ended in the response head";
+        assert!(stderr.contains(reason), "request {failed}: {stderr}");
+        assert!(!stderr.contains("A full measurement"), "{failed}: {stderr}");
+        assert_eq!(left_over(directory), Vec::<String>::new());
+    }
+}
+
+/// A picture that cannot be measured ends the run while the rest of the film has not arrived.
+#[test]
+fn a_refused_film_ends_the_run_while_a_read_still_waits() {
+    use range_server::{Behaviour, RangeServer};
+    require_tools!();
+    let directory = tempfile::tempdir().unwrap();
+    let directory = directory.path();
+    let shots: Vec<TestShot> = film().into_iter().map(|(shot, _)| shot).collect();
+    let builder = Builder::new(directory, shots);
+    // A few pictures before the byte where the server stops, so the run is refused only when the
+    // reader is there already.
+    let clip = builder.build();
+    let (_, bin) = succeeded(analyze(directory, &clip, "whole", &["--light"]));
+    let sizes = numbers(&json(&beside(&bin, ".au.json"))["aus"]["size"]);
+    let hold = std::fs::metadata(&clip).unwrap().len() * 4 / 5;
+    let mut arrived = 0.0;
+    let before_hold = sizes.iter().take_while(|&&size| {
+        arrived += size;
+        arrived < hold as f64
+    });
+    let mut frame = before_hold.count() - 12;
+    let shot = builder.shots.iter().position(|shot| {
+        let inside = frame < shot.levels.len();
+        if !inside {
+            frame -= shot.levels.len();
+        }
+        inside
+    });
+    let without_l4 = rpus(&builder.shots, CmVersion::V29, |config| {
+        config.shots[shot.unwrap()].frame_edits.remove(frame);
+    });
+    let clip = builder.mux(&builder.dolby_vision(&without_l4));
+
+    let held = Behaviour {
+        hold_at: Some(hold as usize),
+        ..Behaviour::default()
+    };
+    let server = RangeServer::start(std::fs::read(&clip).unwrap(), held);
+    let log = directory.join("held.jsonl");
+    #[allow(deprecated)]
+    let mut child = Command::cargo_bin("hdr_analyzer_mvp")
+        .unwrap()
+        .arg(&clip)
+        .arg("-o")
+        .arg(directory.join("held.bin"))
+        .args(["--light", "--au-table", "--read-url", &server.url()])
+        .arg("--live-log")
+        .arg(&log)
+        .stdout(Stdio::null())
+        .stderr(Stdio::piped())
+        .spawn()
+        .unwrap();
+    server.wait_until_held();
+    let started = std::time::Instant::now();
+    while child.try_wait().unwrap().is_none() {
+        if started.elapsed().as_secs() > 60 {
+            child.kill().unwrap();
+            panic!("the refused run still waits for the film");
+        }
+        std::thread::sleep(std::time::Duration::from_millis(50));
+    }
+    let output = child.wait_with_output().unwrap();
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert_eq!(output.status.code(), Some(1), "{stderr}");
+    assert!(stderr.contains("has no L4"), "{stderr}");
+    assert_eq!(read_log(&log).last().unwrap()["record"], "stopped");
+}
+
+/// After the end of the file the workers read shots again. One of them fails while another waits
+/// for its bytes: the run must not wait for that one.
+#[test]
+fn a_read_that_fails_ends_the_run_while_another_worker_waits() {
+    use range_server::{Behaviour, RangeServer};
+    require_tools!();
+    let directory = tempfile::tempdir().unwrap();
+    let directory = directory.path();
+    // One shot with too few keyframes to trust, so all of it is decoded, in more than one part.
+    let clip = Builder::new(directory, vec![plain_shot(72)]).build();
+    let film = std::fs::read(&clip).unwrap();
+    let start = |threads: &str, behaviour| {
+        let server = RangeServer::start(film.clone(), behaviour);
+        #[allow(deprecated)]
+        let child = Command::cargo_bin("hdr_analyzer_mvp")
+            .unwrap()
+            .arg(&clip)
+            .arg("-o")
+            .arg(directory.join(format!("{threads}.bin")))
+            .args(["--light", "--analysis-threads", threads])
+            .args(["--read-url", &server.url()])
+            .stdout(Stdio::null())
+            .stderr(Stdio::piped())
+            .spawn()
+            .unwrap();
+        (server, child)
+    };
+    // The last time the file is opened, by the one worker, comes after everything else.
+    let (server, child) = start("1", Behaviour::default());
+    assert!(child.wait_with_output().unwrap().status.success());
+    let requests = server.requests();
+    let first_of_workers = 1 + requests.iter().rposition(|&start| start == 0).unwrap();
+
+    let behaviour = Behaviour {
+        unanswered: Some(first_of_workers),
+        dropped: Some(first_of_workers + 1..=first_of_workers + 1),
+        ..Behaviour::default()
+    };
+    let (server, mut child) = start("2", behaviour);
+    let started = std::time::Instant::now();
+    while child.try_wait().unwrap().is_none() {
+        if started.elapsed().as_secs() > 60 {
+            child.kill().unwrap();
+            panic!("the failed run still waits: {:?}", server.requests());
+        }
+        std::thread::sleep(std::time::Duration::from_millis(50));
+    }
+    let output = child.wait_with_output().unwrap();
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert_eq!(output.status.code(), Some(1), "{stderr}");
+    let reason = "the connection ended in the response head";
+    assert!(stderr.contains(reason), "{stderr}");
+    assert_eq!(server.requests().len(), first_of_workers + 1);
 }
 
 #[test]

@@ -83,6 +83,11 @@ fn files(dir: &Path) -> Vec<String> {
 /// Runs the live part beside `analysis`, which gets the log's path and the live directory. Fails
 /// when it has not ended within a minute.
 fn follow(analysis: impl FnOnce(&Path, &Path) + Send + 'static) -> Run {
+    follow_with(false, analysis)
+}
+
+/// [`follow`], for a run with or without `--light`.
+fn follow_with(light: bool, analysis: impl FnOnce(&Path, &Path) + Send + 'static) -> Run {
     let (sender, receiver) = mpsc::channel();
     std::thread::spawn(move || {
         let dir = tempfile::tempdir().unwrap();
@@ -92,7 +97,8 @@ fn follow(analysis: impl FnOnce(&Path, &Path) + Send + 'static) -> Run {
         let address = Address::parse("http://127.0.0.1:9/film.mkv").unwrap();
         let answer = json!({"media": {"track": [{"@type": "Video", "MaxCLL": "1000"}]}});
         address.quick_mediainfo.set(Some(answer)).unwrap();
-        let args = args(&[]);
+        let mut args = args(&[]);
+        args.light = light;
         let settings = Settings {
             film: Film::new("film.mkv", Some(&address)),
             args: &args,
@@ -252,6 +258,25 @@ fn a_log_of_another_film_or_format_gives_no_header() {
         });
         assert!(!run.complete, "{named}");
         assert!(run.files().is_empty(), "{named}");
+    }
+}
+
+/// The finished manifest would refuse the other kind of measurement, but only after the whole film.
+#[test]
+fn a_log_of_the_other_kind_of_measurement_gives_no_header() {
+    for (asked, logged) in [(false, false), (false, true), (true, false), (true, true)] {
+        let run = follow_with(asked, move |log, _| {
+            let mut lines = log_lines(3);
+            if logged {
+                let mut start: Value = serde_json::from_str(&lines[0]).unwrap();
+                start["sidecar"]["version"] = json!(10);
+                start["sidecar"]["analysis"]["sampling"] = json!("studio-keyframes-v1");
+                lines[0] = format!("{start}\n");
+            }
+            append(log, &lines.concat());
+        });
+        assert_eq!(run.complete, asked == logged, "{asked} {logged}");
+        assert_eq!(run.files().is_empty(), asked != logged, "{asked} {logged}");
     }
 }
 

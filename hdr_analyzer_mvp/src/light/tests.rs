@@ -24,8 +24,6 @@ fn options_the_light_measurement_cannot_follow_are_refused() {
         (&["--au-table-only"], "--au-table-only"),
         (&["--dump-frame-stats", "s.csv"], "--dump-frame-stats"),
         (&["--dump-pq-hist", "h.bin"], "--dump-pq-hist"),
-        (&["--read-url", "http://127.0.0.1:1/f.mkv"], "--read-url"),
-        (&["--au-table", "--live-log", "l.jsonl"], "--live-log"),
     ] {
         let error = check_options(&parse(extra)).unwrap_err().to_string();
         assert!(
@@ -44,6 +42,8 @@ fn options_with_their_neutral_value_and_the_measurements_own_are_accepted() {
         &["--peak-domain", "max-rgb", "--transfer", "pq"],
         &["--au-table", "--analysis-threads", "2"],
         &["--crop-probes", "5", "--min-percentile", "0"],
+        &["--read-url", "http://127.0.0.1:1/f.mkv"],
+        &["--au-table", "--live-log", "l.jsonl"],
     ] {
         check_options(&parse(extra)).unwrap_or_else(|error| panic!("{extra:?}: {error}"));
     }

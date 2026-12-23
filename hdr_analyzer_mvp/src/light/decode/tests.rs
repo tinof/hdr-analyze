@@ -342,3 +342,66 @@ fn an_error_ends_a_run_with_more_jobs_than_the_queue_holds() {
         .collect();
     assert!(error(clip.run(2, jobs)).contains("output 0 of 1 pictures"));
 }
+
+/// Memory of this process that no file backs, in MB.
+#[cfg(target_os = "linux")]
+fn resident_mb() -> u64 {
+    let status = std::fs::read_to_string("/proc/self/status").unwrap();
+    let line = status.lines().find(|line| line.starts_with("RssAnon:"));
+    let kb = line
+        .and_then(|line| line.split_whitespace().nth(1))
+        .unwrap();
+    kb.parse::<u64>().unwrap() / 1024
+}
+
+/// A film's audio is a few MB for every minute of it, and the run reads all of it.
+#[cfg(target_os = "linux")]
+#[test]
+fn the_packets_of_other_streams_are_freed() {
+    require_clip_tools!();
+    let directory = tempfile::tempdir().unwrap();
+    let video = mux(
+        directory.path(),
+        "video",
+        &encode(directory.path(), 16, OPEN_GOP),
+    );
+    let film = directory.path().join("film.mkv");
+    // 8 channels of 32 bits at 192 kHz: 184 MB in 30 seconds.
+    let made = std::process::Command::new("ffmpeg")
+        .args(["-v", "error", "-i"])
+        .arg(&video)
+        .args([
+            "-f",
+            "lavfi",
+            "-i",
+            "anoisesrc=r=192000:d=30,aformat=channel_layouts=7.1",
+        ])
+        .args([
+            "-map",
+            "0:v",
+            "-map",
+            "1:a",
+            "-c:v",
+            "copy",
+            "-c:a",
+            "pcm_s32le",
+        ])
+        .arg(&film)
+        .status()
+        .unwrap();
+    assert!(made.success());
+    assert!(film.metadata().unwrap().len() > 170 << 20);
+
+    let media = MediaSource::new(film.to_str().unwrap(), None).unwrap();
+    let mut reader = media.open().unwrap();
+    let before = resident_mb();
+    let mut pictures = 0;
+    while let Some(packet) = next_packet(&media, &mut reader, 0).unwrap() {
+        assert_eq!(packet.stream(), 0);
+        pictures += 1;
+    }
+    assert_eq!(pictures, 16);
+    // The other tests of this process use memory too, but far less than the audio.
+    let grown = resident_mb().saturating_sub(before);
+    assert!(grown < 90, "{grown} MB more after reading the file");
+}
