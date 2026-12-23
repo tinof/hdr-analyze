@@ -579,6 +579,27 @@ mod tests {
         }
     }
 
+    /// The analyzer refuses `--light` with a GPU option, so on an NVIDIA host the default `auto`
+    /// must not become `cuda`.
+    #[test]
+    fn a_light_manifest_measures_on_the_cpu() {
+        let conversion = |flags: &[&str]| {
+            let arguments = ["mkvdovi", "manifest", "a.mkv"];
+            let args = Args::try_parse_from(arguments.iter().chain(flags)).unwrap();
+            match args.subcmd {
+                Some(SubCmd::Manifest(manifest)) => manifest.conversion_args(),
+                _ => panic!("expected the manifest subcommand"),
+            }
+        };
+        let light = conversion(&["--light"]);
+        assert!(light.light);
+        assert_eq!(light.hwaccel, HwAccel::None);
+        assert_eq!(light.analysis_quality, AnalysisQuality::Accurate);
+        let ordinary = conversion(&[]);
+        assert!(!ordinary.light);
+        assert_eq!(ordinary.hwaccel, HwAccel::Auto);
+    }
+
     #[test]
     fn manifest_defaults_are_the_conversion_defaults() {
         let Some(SubCmd::Manifest(manifest)) =

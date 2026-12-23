@@ -656,7 +656,13 @@ fn reusable_pair(
     }
     match checked_pair(film, args, hlg_composer, needs_light, paths, identity) {
         Ok((sidecar, pair, advisories)) => {
-            report_reused_sidecar(&sidecar, &paths.measurements, args);
+            // The file whose removal ends the reuse, which the advice names.
+            let measured = if args.light {
+                &paths.sidecar
+            } else {
+                &paths.measurements
+            };
+            report_reused_sidecar(&sidecar, measured, args);
             print_sidecar_advisories(&advisories);
             progress::print_info(&format!(
                 "Reusing the measurements and AU table in {}.",

@@ -135,6 +135,19 @@ fn a_graded_film_gets_its_manifest_from_the_light_measurement() {
     let name = advised.json["look"]["name"].as_str().unwrap();
     assert!(name.starts_with("file:"), "{name}");
     assert_eq!(advised.json["shots"], light.json["shots"]);
+
+    // Those of another analyzer version are reused too, and the advice names a file that exists.
+    let [sidecar, table] = LIGHT.map(|name| dir.join("work").join(name));
+    let mut older = read_json(&sidecar);
+    older["analyzer_version"] = json!("0.0.1");
+    std::fs::write(&sidecar, older.to_string()).unwrap();
+    let mut bound = read_json(&table);
+    bound["sidecar_sha256"] = json!(sha256(older.to_string().as_bytes()));
+    std::fs::write(&table, bound.to_string()).unwrap();
+    let again = write_manifest(dir, &["--light"]);
+    assert!(again.log.contains(REUSED), "{}", again.log);
+    let advice = "clip_light.bin.l1.json' to measure again";
+    assert!(again.log.contains(advice), "{}", again.log);
 }
 
 #[test]
