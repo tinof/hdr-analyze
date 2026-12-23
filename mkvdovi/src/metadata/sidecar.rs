@@ -66,7 +66,7 @@ pub fn find_details_file(input_file: &Path) -> Option<PathBuf> {
 /// field: its CPU analysis at downscale 1 reads NVDEC frames unconverted
 /// ([`L1_SIDECAR_EXACT_DECODE_VERSION`]). Version 9 adds the PQ light levels
 /// ([`L1_SIDECAR_LUMINANCE_VERSION`]).
-#[derive(Debug, Default, Deserialize)]
+#[derive(Debug, Default, PartialEq, Deserialize)]
 pub struct L1Sidecar {
     pub version: u32,
     pub scenes: Vec<L1SidecarScene>,
@@ -102,7 +102,7 @@ pub struct L1Sidecar {
     pub light_level: Option<L1SidecarLightLevel>,
 }
 
-#[derive(Debug, Clone, Copy, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Deserialize)]
 pub struct L1SidecarLightLevel {
     pub max_cll_nits: u32,
     pub max_fall_nits: u32,
@@ -117,7 +117,7 @@ pub struct MeasuredLightLevels {
     pub note: Option<String>,
 }
 
-#[derive(Debug, Clone, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Deserialize)]
 pub struct L1SidecarSource {
     pub file_name: String,
     pub size_bytes: u64,
@@ -135,7 +135,7 @@ pub struct L1SidecarSource {
     pub leading_skipped_frames: Option<u64>,
 }
 
-#[derive(Debug, Clone, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Deserialize)]
 pub struct L1SidecarAnalysis {
     pub downscale: u32,
     pub sample_rate: u32,
@@ -210,7 +210,7 @@ impl L1Sidecar {
     }
 }
 
-#[derive(Debug, Clone, Copy, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Deserialize)]
 pub struct L1SidecarCrop {
     pub x: u32,
     pub y: u32,
@@ -218,7 +218,7 @@ pub struct L1SidecarCrop {
     pub height: u32,
 }
 
-#[derive(Debug, Default, Deserialize)]
+#[derive(Debug, Default, PartialEq, Deserialize)]
 pub struct L1SidecarFrames {
     pub min_pq_12bit: Vec<u16>,
     /// Unfiltered frame means of max-RGB PQ. Only the HDR10+ hybrid mode reads them, and it
@@ -466,7 +466,7 @@ impl SidecarExpectation {
     }
 }
 
-#[derive(Debug, Deserialize)]
+#[derive(Debug, PartialEq, Deserialize)]
 pub struct L1SidecarScene {
     pub start: u64,
     pub end: u64,

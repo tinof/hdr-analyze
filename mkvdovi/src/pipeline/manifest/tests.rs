@@ -229,6 +229,25 @@ fn the_table_and_the_sidecar_must_count_the_same_pictures() {
     assert!(error.contains("pictures"), "{error}");
 }
 
+/// Another run can replace both files between the two reads. A light and a full measurement of one
+/// film count the same pictures, so the shots of one would get the provenance of the other.
+#[test]
+fn a_sidecar_that_was_replaced_between_the_reads_is_refused() {
+    let full = sidecar_json(3, 24);
+    let mut light = full.clone();
+    light["version"] = json!(10);
+    light["analysis"]["sampling"] = json!("studio-keyframes-v1");
+    let mut remeasured = full.clone();
+    remeasured["scenes"][0]["avg_max_rgb_pq_12bit"] = json!(1);
+    for (loaded, bound) in [(&light, &full), (&full, &light), (&full, &remeasured)] {
+        let bytes = serde_json::to_vec(bound).unwrap();
+        let pair = pair_from(&table_json(&bytes, 27, 3), &bytes).unwrap();
+        let loaded: L1Sidecar = serde_json::from_value(loaded.clone()).unwrap();
+        let error = pair.check_sidecar(&loaded).unwrap_err();
+        assert!(error.contains("was replaced"), "{error}");
+    }
+}
+
 #[test]
 fn file_identity_matches_an_independent_digest() {
     let dir = tempfile::tempdir().unwrap();
