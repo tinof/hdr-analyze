@@ -343,7 +343,7 @@ fn film() -> Vec<(TestShot, Expected)> {
     let last = TestShot::new((0..32).map(|frame| 560 + frame % 3).collect(), 1000);
     vec![
         (warm_up, Expected::Full),
-        (between, Expected::Keyframes),
+        (between, Expected::KeyframesAndMiddle),
         (ramp, Expected::KeyframesAndMiddle),
         (restless, Expected::Full),
         (bright, Expected::Keyframes),
