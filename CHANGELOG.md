@@ -20,6 +20,7 @@ This document provides a historical record of completed milestones, feature impl
 
 ### Fixed
 
+- **The analysis can no longer run out of stack on a large frame.** Its worker threads built their histograms on the stack, nested as deep as chance had it. The optimized analyzer came within a factor of eight of the limit, and a test build went past it. The measurements do not change.
 - **A read error in the middle of a film now stops the analyzer.** It took the error for the end of the file, and wrote measurements and an AU table for the part before it. A failing disk or network drive could cause this. A file that itself ends early is still measured up to its end, as before.
 - **`mkvdovi manifest` no longer blames FFmpeg for an unlabelled Dolby Vision file when MediaInfo 26.12 is installed.** A file with Dolby Vision metadata (RPUs) but no configuration record, the label players look for, again gets the final refusal with exit status 65. With MediaInfo 26.12 it got exit status 1 and the advice to update FFmpeg. A file whose record only an older ffprobe misses still gets that advice and exit status 1.
 

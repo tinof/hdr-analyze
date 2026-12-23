@@ -173,3 +173,48 @@ fn frame_luminance_is_the_linear_mean_inside_the_crop() {
         Some(0.0)
     );
 }
+
+/// Rayon nests the parts of a frame on one worker, as deep as chance has it, and a worker has
+/// 2 MiB of stack. With the histograms built on the stack the test build needed more than 1 MiB
+/// (E1.5); an overflow aborts the whole test run. In PQ grey rows at eight levels take turns, so
+/// each level fills one bin with an eighth of the pixels. The Profile 8.4 decode of HLG reads
+/// neighbouring rows, so that frame is one even grey, which fills one bin.
+#[test]
+fn a_frame_is_measured_on_a_small_stack() {
+    const WIDTH: u32 = 16;
+    const HEIGHT: u32 = 2048;
+    const LEVELS: [u16; 8] = [100, 200, 300, 400, 500, 600, 700, 800];
+    const PIXELS: u64 = (WIDTH * HEIGHT) as u64;
+    let grey =
+        |level: fn(u32) -> u16| planar_frame(WIDTH, HEIGHT, |_, y| level(y), |_, _| (512, 512));
+    let rows = grey(|y| LEVELS[y as usize % LEVELS.len()]);
+    let even = grey(|_| 500);
+    let crop = CropRect {
+        x: 0,
+        y: 0,
+        width: WIDTH,
+        height: HEIGHT,
+    };
+    let pool = rayon::ThreadPoolBuilder::new()
+        .num_threads(4)
+        .stack_size(256 << 10)
+        .build()
+        .unwrap();
+    let filled_bins = |frame: &frame::Video, transfer_function| -> Vec<(usize, u64)> {
+        let options = light_options(transfer_function);
+        let analysis = pool.install(|| analyze_native_frame_cropped(frame, &crop, &options));
+        let histogram = analysis.unwrap().pq_hist;
+        let filled = histogram.into_iter().enumerate();
+        filled.filter(|&(_, count)| count > 0).collect()
+    };
+    // Grey has max-RGB equal to its limited-range luma, (code - 64) / 876.
+    let expected = LEVELS.map(|code| {
+        let bin = (f64::from(code) - 64.0) / 876.0 * 4095.0;
+        (bin.round() as usize, PIXELS / LEVELS.len() as u64)
+    });
+    for _ in 0..50 {
+        assert_eq!(filled_bins(&rows, TransferFunction::Pq), expected);
+        let hlg = filled_bins(&even, TransferFunction::Hlg);
+        assert!(matches!(hlg[..], [(_, PIXELS)]), "{hlg:?}");
+    }
+}

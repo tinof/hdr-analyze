@@ -81,6 +81,19 @@ and a brighter HLG title in the development corpus for WS4.13.
   justifies builder, manifest, player and preview changes. No HDR10-trained residual model
   without held-out HLG references. Keep P14 reshaping and P16.6 separate.
 
+### 2026-12-23: E1.5 A stack overflow in the frame analysis (PR #235)
+
+- [E1.5][gpu] `every_chroma_pair_gets_the_same_hue_bin_on_the_gpu_and_the_cpu` once ended in a stack overflow on
+  Modal (L4, 2026-12-22); the same commit passed when repeated. Find the cause before E1.4 blocks on it. Gate: the
+  cause named, or 20 runs of that test without a crash.
+- **Cause:** `FrameAccumulator::new` built its histograms (32 KiB, 4 KiB and 2 KiB) on the stack before boxing them, and
+  rayon nests the parts of a frame on one worker, whose stack is 2 MiB. How deep it nests is chance. The crash came
+  twice on Modal, on an L4 and on a T4, and has nothing to do with the GPU.
+- **Evidence:** on the Oracle host the CPU half of that test crashed in every run with up to 1 MiB of worker stack in a
+  debug build, and the optimized analyzer with up to 256 KiB. With the histograms created on the heap, both run with
+  64 KiB. `a_frame_is_measured_on_a_small_stack` (256 KiB) crashes without the change. `cuda-parity` passes, so no
+  measured value moved.
+
 ### 2026-12-23: P15.8 mkvdovi writes the manifest while the film arrives (PR #234)
 
 - [P15.8][desk] `mkvdovi manifest --read-url --live-dir` writes the header and chunks. Gate: joined chunks equal the

@@ -137,8 +137,14 @@ pub(crate) fn pixel_pq_bin(pq: f32) -> usize {
     ((pq * (PQ_HIST_BINS - 1) as f32 + 0.5) as i32).clamp(0, PQ_HIST_BINS as i32 - 1) as usize
 }
 
+/// `N` copies of `zero`, never on the stack: `Box::new([zero; N])` builds the array there first in
+/// an unoptimized build. Rayon nests the parts of a frame on one worker's 2 MiB stack.
+fn zeroed_on_heap<T: Clone + std::fmt::Debug, const N: usize>(zero: T) -> Box<[T; N]> {
+    vec![zero; N].try_into().expect("the vector has N elements")
+}
+
 struct FrameAccumulator {
-    hist_bins: [f64; 256],
+    hist_bins: Box<[f64; 256]>,
     pq_hist: Box<[u64; PQ_HIST_BINS]>,
     diff_hist: Box<[[u32; DIFF_BINS]; DIFF_VALUE_BANDS]>,
     max_luma_pq: f64,
@@ -155,9 +161,9 @@ struct FrameAccumulator {
 impl FrameAccumulator {
     fn new() -> Self {
         Self {
-            hist_bins: [0.0; 256],
-            pq_hist: Box::new([0; PQ_HIST_BINS]),
-            diff_hist: Box::new([[0; DIFF_BINS]; DIFF_VALUE_BANDS]),
+            hist_bins: zeroed_on_heap(0.0),
+            pq_hist: zeroed_on_heap(0),
+            diff_hist: zeroed_on_heap([0; DIFF_BINS]),
             max_luma_pq: 0.0,
             max_rgb_pq: 0.0,
             sum_luma_pq: 0.0,
@@ -169,7 +175,7 @@ impl FrameAccumulator {
     }
 
     fn merge(mut self, other: Self) -> Self {
-        for (bin, other_bin) in self.hist_bins.iter_mut().zip(other.hist_bins) {
+        for (bin, other_bin) in self.hist_bins.iter_mut().zip(other.hist_bins.iter()) {
             *bin += other_bin;
         }
         self.max_luma_pq = self.max_luma_pq.max(other.max_luma_pq);
