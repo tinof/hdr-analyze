@@ -52,6 +52,17 @@ pub struct ManifestArgs {
     #[arg(long, value_name = "DIR", conflicts_with = "rpu")]
     pub live_dir: Option<std::path::PathBuf>,
 
+    /// Measure a Dolby Vision film with CM v2.9 RPUs from its keyframes and the studio's shot list,
+    /// without a GPU and without decoding every picture (`hdr_analyzer_mvp --light`). Other films are
+    /// refused, and so is one whose metadata does not allow it. The measurements are
+    /// `<stem>_light.bin.l1.json` and `.au.json`; no other run reads them. The coverage class is
+    /// `approximate`.
+    #[arg(
+        long,
+        conflicts_with_all = ["rpu", "live_dir", "read_url", "analysis_quality", "require_gpu"]
+    )]
+    pub light: bool,
+
     /// Take the shots and the RPU parameters from this `RPU.bin` (display order, as
     /// `dovi_tool generate` writes it and `dovi_tool extract-rpu` returns it) instead of
     /// measuring. Accepted only when the manifest rebuilds every RPU of the file byte for byte;
@@ -146,6 +157,11 @@ impl ManifestArgs {
         args.analysis_quality = self.analysis_quality;
         args.hwaccel = self.hwaccel;
         args.require_gpu = self.require_gpu;
+        if self.light {
+            args.light = true;
+            args.hwaccel = HwAccel::None;
+            args.analysis_quality = AnalysisQuality::Accurate;
+        }
         args.verbose = self.verbose;
         args.quiet = self.quiet;
         // dovi_tool takes no part in a manifest; `raw` keeps `resolve_auto_settings` quiet about it.
@@ -176,6 +192,10 @@ pub struct Args {
     /// Subcommand (inspect). If omitted, runs the default convert pipeline.
     #[command(subcommand)]
     pub subcmd: Option<SubCmd>,
+
+    /// `manifest --light` ([`ManifestArgs::light`]); a conversion has no such measurement.
+    #[arg(skip)]
+    pub light: bool,
 
     /// One or more input video files. If not provided, processes all .mkv files recursively from the current directory.
     #[arg(required = false)]
@@ -557,6 +577,27 @@ mod tests {
             argv.extend(refused);
             assert!(Args::try_parse_from(argv).is_ok(), "{refused:?}");
         }
+    }
+
+    /// The analyzer refuses `--light` with a GPU option, so on an NVIDIA host the default `auto`
+    /// must not become `cuda`.
+    #[test]
+    fn a_light_manifest_measures_on_the_cpu() {
+        let conversion = |flags: &[&str]| {
+            let arguments = ["mkvdovi", "manifest", "a.mkv"];
+            let args = Args::try_parse_from(arguments.iter().chain(flags)).unwrap();
+            match args.subcmd {
+                Some(SubCmd::Manifest(manifest)) => manifest.conversion_args(),
+                _ => panic!("expected the manifest subcommand"),
+            }
+        };
+        let light = conversion(&["--light"]);
+        assert!(light.light);
+        assert_eq!(light.hwaccel, HwAccel::None);
+        assert_eq!(light.analysis_quality, AnalysisQuality::Accurate);
+        let ordinary = conversion(&[]);
+        assert!(!ordinary.light);
+        assert_eq!(ordinary.hwaccel, HwAccel::Auto);
     }
 
     #[test]

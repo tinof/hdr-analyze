@@ -15,6 +15,9 @@ use crate::metadata::{self, HdrFormat};
 use crate::pipeline::analyzer::analyzer_executable;
 use crate::progress;
 
+/// What the analyzer's `--help` names when it has `--light` (`hdr_analyzer_mvp/src/cli.rs`).
+const LIGHT_CAPABILITY: &str = "light-measurement-v1";
+
 /// Why the tools a manifest needs are not all there. MediaInfo and `dovi_tool` take part in the
 /// format detection: without them a Dolby Vision or HDR10+ input could pass as plain HDR10, and a
 /// manifest for it would describe the wrong stream. `dovi_tool` also reads a Dolby Vision file's
@@ -71,6 +74,8 @@ pub(super) struct Wanted {
     pub(super) rpu_import: bool,
     /// `--live-dir`.
     pub(super) live: bool,
+    /// `--light`.
+    pub(super) light: bool,
 }
 
 /// The checks before any analysis or file write: Matroska, a format the manifest covers, the
@@ -125,6 +130,12 @@ fn admit_film(film: Film<'_>, args: &Args, wanted: Wanted) -> Result<Admitted, R
             }
         },
     };
+    if wanted.light && !dolby_vision {
+        return Err(Refusal::new(format!(
+            "--light measures Dolby Vision films with CM v2.9 RPUs only, and this file is {}; run without --light.",
+            if hdr_type == HdrFormat::Hlg { "HLG" } else { "HDR10" }
+        )));
+    }
     // Flags that leave a Dolby Vision file's manifest without a look are final whatever the
     // analyzer can do, so they are refused before its capabilities are asked.
     if dolby_vision && dolby_vision::flags_leave_no_look(args, wanted.rpu_import) {
@@ -165,6 +176,7 @@ fn check_analyzer(film: Film<'_>, wanted: Wanted) -> Result<(), Refusal> {
     for (flag, needed, option) in [
         ("--read-url", film.address().is_some(), "--read-url"),
         ("--live-dir", wanted.live, "--live-log"),
+        ("--light", wanted.light, LIGHT_CAPABILITY),
     ] {
         if needed && !external::analyzer_lists_option(&analyzer, option) {
             return Err(Refusal::new(format!(

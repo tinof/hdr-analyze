@@ -89,6 +89,7 @@ fn sidecar_sampled_at(downscale: u32, sample_rate: u32) -> metadata::L1Sidecar {
             gpu: false,
             no_crop: false,
             luminance_mapping: None,
+            sampling: None,
         }),
         ..Default::default()
     }

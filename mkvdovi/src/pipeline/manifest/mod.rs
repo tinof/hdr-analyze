@@ -8,7 +8,8 @@
 //! muxes, converts or deletes: the only files it writes are the measurements, the analyzer log,
 //! the manifest and the look's record, none of which may be the input. With `--live-dir` it also
 //! writes the manifest in parts while the analysis runs, and the log they come from (`live`,
-//! P15.8). With `--read-url` the film may still be arriving (`crate::film`).
+//! P15.8). With `--read-url` the film may still be arriving (`crate::film`). With `--light` a
+//! Dolby Vision film is measured from its keyframes (WS4.27).
 
 mod admission;
 mod au_table;
@@ -136,12 +137,32 @@ impl Paths {
             .unwrap_or_default()
             .to_string_lossy()
             .into_owned();
-        paths.measurements = paths.work_dir.join(format!("{stem}.rpu-import"));
-        paths.sidecar = metadata::l1_sidecar_path(&paths.measurements);
-        paths.sidecar_tmp = with_tmp_suffix(&paths.sidecar);
-        paths.au_table = au_table_path(&paths.measurements);
-        paths.au_table_tmp = with_tmp_suffix(&paths.au_table);
+        let measurements = paths.work_dir.join(format!("{stem}.rpu-import"));
+        paths.measure_at(measurements);
         paths
+    }
+
+    /// The paths of a light measurement, `<stem>_light.bin` with the analyzer's suffixes. No other
+    /// run looks for that name, and a full measurement in the same directory stays.
+    pub(super) fn for_light(input_file: &str, work_dir: Option<&Path>, out: Option<&Path>) -> Self {
+        let mut paths = Self::new(input_file, work_dir, out);
+        let stem = Path::new(input_file)
+            .file_stem()
+            .unwrap_or_default()
+            .to_string_lossy()
+            .into_owned();
+        let measurements = paths.work_dir.join(format!("{stem}_light.bin"));
+        paths.measure_at(measurements);
+        paths
+    }
+
+    /// Moves the analyzer's `-o` and the files it names after it to `measurements`.
+    fn measure_at(&mut self, measurements: PathBuf) {
+        self.sidecar = metadata::l1_sidecar_path(&measurements);
+        self.sidecar_tmp = with_tmp_suffix(&self.sidecar);
+        self.au_table = au_table_path(&measurements);
+        self.au_table_tmp = with_tmp_suffix(&self.au_table);
+        self.measurements = measurements;
     }
 
     /// The first written path that is `file` (the input, or an imported `RPU.bin`) under any
@@ -196,6 +217,10 @@ pub fn manifest_file(manifest_args: &ManifestArgs) -> Result<Outcome> {
         progress::print_error(&missing);
         return Ok(Outcome::Refused);
     }
+    if manifest_args.light && manifest_args.hwaccel == HwAccel::Cuda {
+        progress::print_error("--light measures on the CPU; run it without --hwaccel cuda.");
+        return Ok(Outcome::Refused);
+    }
     resolve_auto_settings(&mut args);
     if let Some(refusal) = measure_policy::gpu_refusal(&args) {
         progress::print_error(&refusal);
@@ -216,6 +241,7 @@ pub fn manifest_file(manifest_args: &ManifestArgs) -> Result<Outcome> {
     let wanted = Wanted {
         rpu_import: manifest_args.rpu.is_some(),
         live: manifest_args.live_dir.is_some(),
+        light: manifest_args.light,
     };
     if let Some(dir) = &manifest_args.live_dir {
         if let Err(refusal) = live::check(dir, &args) {
@@ -328,6 +354,7 @@ fn settle_paths(manifest_args: &ManifestArgs, look: &LookSetting) -> Result<Path
     );
     let mut paths = match &manifest_args.rpu {
         Some(_) => Paths::for_rpu_import(input_file, work_dir, out),
+        None if manifest_args.light => Paths::for_light(input_file, work_dir, out),
         None => Paths::new(input_file, work_dir, out),
     };
     if look.look.is_some() {
@@ -533,9 +560,14 @@ fn acquire_pair(request: &Measure<'_>, live: Option<&mut Live>) -> Result<Option
     }
 
     let input_file = film.path();
-    let Some(mut extra_args) = fresh_analysis_args(args, hdr_type == HdrFormat::Hlg, hlg_composer)
-    else {
-        return Ok(None);
+    let mut extra_args = if args.light {
+        // Its measurement has no optimizer, transfer or estimator to choose.
+        Vec::new()
+    } else {
+        match fresh_analysis_args(args, hdr_type == HdrFormat::Hlg, hlg_composer) {
+            Some(extra_args) => extra_args,
+            None => return Ok(None),
+        }
     };
     extra_args.push("--au-table".to_owned());
     if let Some(address) = film.address() {
@@ -610,8 +642,10 @@ fn reusable_pair(
     paths: &Paths,
     identity: &FileIdentity,
 ) -> Option<(L1Sidecar, Pair)> {
-    if !(paths.measurements.exists() && paths.sidecar.exists() && paths.au_table.exists()) {
-        if paths.measurements.exists() {
+    // A light measurement has no `.bin`.
+    let measured = args.light || paths.measurements.exists();
+    if !(measured && paths.sidecar.exists() && paths.au_table.exists()) {
+        if !args.light && paths.measurements.exists() {
             // For example a conversion's measurements: they are measured again, with the table.
             progress::print_info(&format!(
                 "'{}' has no AU table; analyzing again to write one (it replaces these measurements).",
@@ -622,7 +656,13 @@ fn reusable_pair(
     }
     match checked_pair(film, args, hlg_composer, needs_light, paths, identity) {
         Ok((sidecar, pair, advisories)) => {
-            report_reused_sidecar(&sidecar, &paths.measurements, args);
+            // The file whose removal ends the reuse, which the advice names.
+            let measured = if args.light {
+                &paths.sidecar
+            } else {
+                &paths.measurements
+            };
+            report_reused_sidecar(&sidecar, measured, args);
             print_sidecar_advisories(&advisories);
             progress::print_info(&format!(
                 "Reusing the measurements and AU table in {}.",
@@ -654,7 +694,8 @@ fn checked_pair(
     let expect = metadata::SidecarExpectation::for_input(input, metadata::get_frame_count(film))
         .with_hlg_composer(hlg_composer)
         .with_nvdec_route(args.hwaccel == HwAccel::Cuda)
-        .with_luminance(needs_light);
+        .with_luminance(needs_light)
+        .with_light(args.light);
     let (sidecar, advisories) = metadata::load_l1_sidecar(&paths.measurements, &expect)
         .map_err(|error| error.to_string())?;
     check_sampling(&sidecar, args)?;

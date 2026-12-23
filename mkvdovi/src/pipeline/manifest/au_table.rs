@@ -204,7 +204,9 @@ impl Pair {
         self.table.check_source(input, identity)
     }
 
-    /// The table and the loaded sidecar count the same pictures and leading pictures.
+    /// The table and the loaded sidecar count the same pictures and leading pictures, and the loaded
+    /// one is the one the table is bound to: it was read from the same file, but not at the same
+    /// moment, and the manifest takes its shots from it and their provenance from the pair.
     pub(super) fn check_sidecar(&self, sidecar: &L1Sidecar) -> Result<(), String> {
         let table = &self.table;
         if table.leading_skipped != sidecar.leading_frames() {
@@ -220,6 +222,11 @@ impl Pair {
                 "the AU table has {pictures} pictures, the sidecar covers {}",
                 sidecar.stream_frame_count()
             ));
+        }
+        let bound: L1Sidecar = serde_json::from_value(self.sidecar.clone())
+            .map_err(|error| format!("the sidecar does not parse ({error})"))?;
+        if bound != *sidecar {
+            return Err("the sidecar was replaced while this run read it".into());
         }
         Ok(())
     }

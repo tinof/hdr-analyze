@@ -276,7 +276,8 @@ pub(super) fn analysis(sidecar: &Value, scene: &Value) -> Result<Map<String, Val
 
 /// `full` when the analysis ran with every setting of a default mkvdovi analysis (full
 /// resolution, every frame, crop detection on, the default scene, peak and denoise settings);
-/// `approximate` otherwise, also when a setting is missing.
+/// `approximate` otherwise, also when a setting is missing or only a part of the pictures was
+/// measured (`sampling`, the light measurement).
 pub(super) fn quality_class(analysis: &Map<String, Value>) -> QualityClass {
     let text_is = |map: &Map<String, Value>, key: &str, value: &str| {
         map.get(key).and_then(Value::as_str) == Some(value)
@@ -285,9 +286,10 @@ pub(super) fn quality_class(analysis: &Map<String, Value>) -> QualityClass {
         map.get(key).and_then(Value::as_f64) == Some(value)
     };
     let scene = analysis.get("scene").and_then(Value::as_object);
-    let full = FULL_TEXT
-        .iter()
-        .all(|&(key, value)| text_is(analysis, key, value))
+    let full = !analysis.contains_key("sampling")
+        && FULL_TEXT
+            .iter()
+            .all(|&(key, value)| text_is(analysis, key, value))
         && FULL_NUMBERS
             .iter()
             .all(|&(key, value)| number_is(analysis, key, value))

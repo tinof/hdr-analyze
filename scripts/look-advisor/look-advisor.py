@@ -2,10 +2,10 @@
 """Advise a look file for one HDR10 or CM v2.9 Dolby Vision title from contact sheets of its shots
 (ROADMAP WS4.4, WS4.15, WS4.25).
 
-Reads the source and the L1 sidecar (version 9) that hdr_analyzer_mvp wrote for it, renders the
-middle frame of each shot into labelled contact sheets grouped by dark weight, plus a copy of each
-dark sheet with the shadows lifted, and asks headless Claude Code, as the title's colourist, for
-the controls of a version 1 look file (docs/LOOK.md). It takes one answer; the `claude -p` call
+Reads the source and the L1 sidecar (version 9, or 10 of a light measurement) that
+hdr_analyzer_mvp wrote for it, renders the middle frame of each shot into labelled contact sheets
+grouped by dark weight, plus a copy of each dark sheet with the shadows lifted, and asks headless
+Claude Code, as the title's colourist, for the controls of a version 1 look file (docs/LOOK.md). It takes one answer; the `claude -p` call
 may only read the sheets and answers numbers and a reason per control. This script checks the
 answer against bounds.json and writes it as the look file, plus a note beside it with the reasons
 and what the calls cost. `mkvdovi --look FILE` reads the file; no model runs inside mkvdovi.
@@ -56,6 +56,8 @@ BOUNDS_FILE = HERE / "bounds.json"
 PROMPT_FILE = HERE / "prompt.txt"
 
 SIDECAR_VERSION = 9
+# The light measurement of a graded film (`mkvdovi manifest --light`): its version and `sampling`.
+LIGHT_SIDECAR = (10, "studio-keyframes-v1")
 LOOK_VERSION = 1
 HASH_DIGITS = 12
 # The dark weight as mkvdovi computes it (mkvdovi/src/look/mod.rs `dark_weights`).
@@ -181,7 +183,7 @@ def parse_args(argv):
     )
     parser.add_argument("input", type=Path, help="the HDR10 or Dolby Vision source (MKV)")
     parser.add_argument("--out", type=Path, help="the look file to write")
-    parser.add_argument("--sidecar", type=Path, help="the L1 sidecar (version 9) of the input")
+    parser.add_argument("--sidecar", type=Path, help="the L1 sidecar (version 9 or 10) of the input")
     parser.add_argument("--sheets-dir", type=Path, help="keep the sheets in this empty folder")
     parser.add_argument("--sheets-only", action="store_true", help="render the sheets, ask no one")
     parser.add_argument("--max-sheets", type=int, default=4, help="sheets per class (default 4)")
@@ -267,8 +269,8 @@ def load_data_file(path):
 
 
 def read_sidecar(path, input_path):
-    """The shots of a PQ sidecar v9 with every frame's light level, checked as mkvdovi checks it
-    (mkvdovi/src/metadata/sidecar.rs, luminance.rs)."""
+    """The shots of a PQ sidecar v9, or v10 of a light measurement, with every frame's light level,
+    checked as mkvdovi checks it (mkvdovi/src/metadata/sidecar.rs, sampling.rs, luminance.rs)."""
     try:
         data = strict_json(path.read_bytes())
     except OSError as error:
@@ -282,11 +284,17 @@ def read_sidecar(path, input_path):
     if not isinstance(data, dict):
         refuse("is not a JSON object")
     version = data.get("version")
-    if version != SIDECAR_VERSION or not is_int(version):
-        refuse(f"is version {version}; the advisor reads version {SIDECAR_VERSION}")
+    if version not in (SIDECAR_VERSION, LIGHT_SIDECAR[0]) or not is_int(version):
+        refuse(
+            f"is version {version}; the advisor reads version {SIDECAR_VERSION}, and "
+            f"{LIGHT_SIDECAR[0]} of a light measurement"
+        )
     source, analysis, frames = (data.get(key) for key in ("source", "analysis", "frames"))
     if not all(isinstance(part, dict) for part in (source, analysis, frames)):
         refuse("lacks its source, analysis or frames")
+    sampling = analysis.get("sampling")
+    if (version, sampling) not in ((SIDECAR_VERSION, None), LIGHT_SIDECAR):
+        refuse(f"is version {version} with the sampling {sampling!r}, which the advisor does not know")
     size = input_path.stat().st_size
     if source.get("file_name") != input_path.name or source.get("size_bytes") != size:
         refuse(

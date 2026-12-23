@@ -168,6 +168,12 @@ fn the_advisor_script_mirrors_the_sidecar_version_and_the_dark_weight() {
         script_constant("SIDECAR_VERSION"),
         f64::from(crate::metadata::L1_SIDECAR_MAX_VERSION)
     );
+    use crate::metadata::{L1_SIDECAR_LIGHT_VERSION, LIGHT_SAMPLING};
+    let path =
+        Path::new(env!("CARGO_MANIFEST_DIR")).join("../scripts/look-advisor/look-advisor.py");
+    let light = format!("LIGHT_SIDECAR = ({L1_SIDECAR_LIGHT_VERSION}, \"{LIGHT_SAMPLING}\")");
+    let script = std::fs::read_to_string(&path).unwrap();
+    assert_eq!(script.lines().filter(|line| *line == light).count(), 1);
     assert_eq!(script_constant("LOOK_VERSION"), f64::from(file::VERSION));
     assert_eq!(script_constant("APL_FLOOR_NITS"), APL_FLOOR_NITS);
     assert_eq!(

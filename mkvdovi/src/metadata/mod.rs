@@ -2,6 +2,7 @@ mod format;
 mod luminance;
 mod probe;
 mod rpu_config;
+mod sampling;
 mod sidecar;
 mod stated;
 mod static_metadata;
@@ -9,6 +10,8 @@ mod static_metadata;
 pub use self::format::*;
 pub use self::probe::*;
 pub use self::rpu_config::*;
+#[cfg(test)]
+pub use self::sampling::{L1_SIDECAR_LIGHT_VERSION, LIGHT_SAMPLING};
 pub use self::sidecar::*;
 pub use self::stated::*;
 pub use self::static_metadata::*;

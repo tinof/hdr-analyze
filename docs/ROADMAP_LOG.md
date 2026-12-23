@@ -81,6 +81,18 @@ and a brighter HLG title in the development corpus for WS4.13.
   justifies builder, manifest, player and preview changes. No HDR10-trained residual model
   without held-out HLG references. Keep P14 reshaping and P16.6 separate.
 
+### 2026-12-23: WS4.27 The manifest of a graded film without a GPU (PR #236)
+
+- [WS4.27][desk] `mkvdovi manifest` asks for the light measurement and reads sidecar v10. Gate: a light sidecar never
+  passes as a full one, nor the reverse; HDR10 and HLG manifests byte-identical.
+- **Result:** `mkvdovi manifest --light` runs the analyzer's light measurement and writes the manifest and the look. The
+  sidecar is version 10 with `analysis.sampling`; mkvdovi reads it only in such a run, under the names
+  `<stem>_light.bin.*`, and any other run refuses it. The look advisor reads it too.
+- **Evidence:** `mkvdovi/tests/manifest_light.rs` puts each kind of measurement under the other's name: both are
+  measured again. Seven manifests of HDR10, HLG and Dolby Vision clips (looks `auto`, `l3` and off, CM v2.9, two
+  analysis qualities) have the same bytes, side files and messages as with `main`. One real Profile 7 cut of a minute
+  took 53 s on the loaded Oracle host and has the averages of WS4.26's acceptance run.
+
 ### 2026-12-23: E1.5 A stack overflow in the frame analysis (PR #235)
 
 - [E1.5][gpu] `every_chroma_pair_gets_the_same_hue_bin_on_the_gpu_and_the_cpu` once ended in a stack overflow on

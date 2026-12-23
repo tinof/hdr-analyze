@@ -96,6 +96,7 @@ pub(super) fn manifest_from_rpu(request: Request<'_>) -> Result<Result<Outcome, 
     let wanted = Wanted {
         rpu_import: true,
         live: false,
+        light: false,
     };
     if let Some(refusal) = confirm(request.film, request.args, wanted)? {
         return Ok(Err(refusal));

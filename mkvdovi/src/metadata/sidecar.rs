@@ -4,6 +4,7 @@ use std::fs::{self, File};
 use std::path::{Path, PathBuf};
 
 use super::luminance::{check_luminance_need, check_luminance_values};
+use super::sampling::check_sampling;
 use crate::rpu_check::Level5Offsets;
 
 /// Existing measurements files for `input_file`, most specific first. The analyzer's own output
@@ -65,7 +66,7 @@ pub fn find_details_file(input_file: &Path) -> Option<PathBuf> {
 /// field: its CPU analysis at downscale 1 reads NVDEC frames unconverted
 /// ([`L1_SIDECAR_EXACT_DECODE_VERSION`]). Version 9 adds the PQ light levels
 /// ([`L1_SIDECAR_LUMINANCE_VERSION`]).
-#[derive(Debug, Default, Deserialize)]
+#[derive(Debug, Default, PartialEq, Deserialize)]
 pub struct L1Sidecar {
     pub version: u32,
     pub scenes: Vec<L1SidecarScene>,
@@ -101,7 +102,7 @@ pub struct L1Sidecar {
     pub light_level: Option<L1SidecarLightLevel>,
 }
 
-#[derive(Debug, Clone, Copy, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Deserialize)]
 pub struct L1SidecarLightLevel {
     pub max_cll_nits: u32,
     pub max_fall_nits: u32,
@@ -116,7 +117,7 @@ pub struct MeasuredLightLevels {
     pub note: Option<String>,
 }
 
-#[derive(Debug, Clone, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Deserialize)]
 pub struct L1SidecarSource {
     pub file_name: String,
     pub size_bytes: u64,
@@ -134,7 +135,7 @@ pub struct L1SidecarSource {
     pub leading_skipped_frames: Option<u64>,
 }
 
-#[derive(Debug, Clone, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Deserialize)]
 pub struct L1SidecarAnalysis {
     pub downscale: u32,
     pub sample_rate: u32,
@@ -144,9 +145,13 @@ pub struct L1SidecarAnalysis {
     /// [`Composer::luminance_mapping`] of the Profile 8.4 composer measured through (version 3+).
     #[serde(default)]
     pub luminance_mapping: Option<String>,
+    /// Which pictures were measured, when not every one (`metadata::sampling`).
+    #[serde(default)]
+    pub sampling: Option<String>,
 }
 
-/// Newest sidecar version this build reads.
+/// Newest version this build reads of a sidecar that measures every picture. The light
+/// measurement has [`L1_SIDECAR_LIGHT_VERSION`](super::sampling::L1_SIDECAR_LIGHT_VERSION).
 pub const L1_SIDECAR_MAX_VERSION: u32 = 9;
 
 /// From this version on a PQ sidecar (any mapping outside the Dolby Vision 8.4 family) carries
@@ -205,7 +210,7 @@ impl L1Sidecar {
     }
 }
 
-#[derive(Debug, Clone, Copy, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Deserialize)]
 pub struct L1SidecarCrop {
     pub x: u32,
     pub y: u32,
@@ -213,7 +218,7 @@ pub struct L1SidecarCrop {
     pub height: u32,
 }
 
-#[derive(Debug, Default, Deserialize)]
+#[derive(Debug, Default, PartialEq, Deserialize)]
 pub struct L1SidecarFrames {
     pub min_pq_12bit: Vec<u16>,
     /// Unfiltered frame means of max-RGB PQ. Only the HDR10+ hybrid mode reads them, and it
@@ -234,6 +239,9 @@ impl L1Sidecar {
     /// analyzed (a skipped frame can hide a flash). MaxCLL also needs every pixel: a sampling
     /// stride can miss a small highlight, while a frame average is sound at any stride.
     pub fn measured_light_levels(&self) -> Result<MeasuredLightLevels, String> {
+        if self.is_light() {
+            return Err("the light measurement does not decode every picture".into());
+        }
         let Some(levels) = self.light_level else {
             return Err(
                 "the measurements carry no content light levels (older analyzer or luma peak domain; delete them to re-analyze)"
@@ -311,6 +319,9 @@ impl L1Sidecar {
                 if analysis.gpu { ", GPU" } else { "" }
             ));
         }
+        if self.is_light() {
+            parts.push("light measurement (keyframes and uncertain shots)".to_owned());
+        }
         if let Some(crop) = self.crop {
             parts.push(format!(
                 "crop {}x{}+{}+{}",
@@ -368,6 +379,10 @@ pub enum SidecarError {
     Unreadable { path: PathBuf, reason: String },
     #[error("unsupported L1 sidecar version {0}")]
     UnsupportedVersion(u32),
+    #[error("L1 sidecar is a light measurement of a part of the pictures, and this run needs every picture measured")]
+    Light,
+    #[error("L1 sidecar measures every picture, and this run asks for the light measurement")]
+    NotLight,
     #[error("L1 sidecar is invalid: {0}")]
     Invalid(String),
     #[error("L1 sidecar {0} (re-analysis required)")]
@@ -404,6 +419,9 @@ pub struct SidecarExpectation {
     /// True when this run needs the scene light levels: a sidecar older than
     /// [`L1_SIDECAR_LUMINANCE_VERSION`] is rejected, and an HLG one (which never has them) too.
     pub luminance: bool,
+    /// True when this run asked for the light measurement (`manifest --light`): only that kind of
+    /// sidecar passes then, and only the other kind otherwise.
+    pub light: bool,
 }
 
 impl SidecarExpectation {
@@ -418,6 +436,7 @@ impl SidecarExpectation {
             hlg_composer: None,
             nvdec_route: false,
             luminance: false,
+            light: false,
         }
     }
 
@@ -439,9 +458,15 @@ impl SidecarExpectation {
         self.luminance = luminance;
         self
     }
+
+    /// Set whether this run asked for the light measurement (see [`SidecarExpectation::light`]).
+    pub fn with_light(mut self, light: bool) -> Self {
+        self.light = light;
+        self
+    }
 }
 
-#[derive(Debug, Deserialize)]
+#[derive(Debug, PartialEq, Deserialize)]
 pub struct L1SidecarScene {
     pub start: u64,
     pub end: u64,
@@ -554,9 +579,7 @@ pub fn validate_l1_sidecar(
     sidecar: &L1Sidecar,
     expect: &SidecarExpectation,
 ) -> Result<Vec<String>, SidecarError> {
-    if !matches!(sidecar.version, 1..=L1_SIDECAR_MAX_VERSION) {
-        return Err(SidecarError::UnsupportedVersion(sidecar.version));
-    }
+    check_sampling(sidecar, expect.light)?;
     check_luminance_mapping(sidecar, expect.hlg_composer)?;
     check_decode_route(sidecar, expect.nvdec_route)?;
     check_histogram_peaks(sidecar)?;
@@ -581,7 +604,13 @@ pub fn validate_l1_sidecar(
             }
         }
     }
-    let mut advisories = ordering_advisories(sidecar);
+    // A light measurement's average is an estimate and its peak misses pictures, so their order
+    // says nothing.
+    let mut advisories = if sidecar.is_light() {
+        Vec::new()
+    } else {
+        ordering_advisories(sidecar)
+    };
     if sidecar.version < L1_SIDECAR_BIN_EDGES_VERSION && sidecar.peak_source.is_none() {
         advisories.push(format!(
             "L1 sidecar v{} does not record its peak source. If it was measured with --peak-source histogram99 or histogram999 (or --peak-domain luma), its peaks read low: delete the measurements file to re-measure with an hdr_analyzer_mvp that writes sidecar v{L1_SIDECAR_BIN_EDGES_VERSION}.",

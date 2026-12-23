@@ -119,7 +119,7 @@ pub(super) fn measurements_path_in(dir: &Path, input: &str) -> PathBuf {
 
 /// Runs the analyzer on `input` with the sampling of `args.analysis_quality`, writing `out_path`
 /// (and its sidecars) and the command log to `log_path`. True when it succeeded and wrote
-/// `out_path`.
+/// `out_path`, or for a light measurement, which has no such file, the sidecar.
 pub(super) fn run_hdr_analyzer_at(
     input: &str,
     out_path: &Path,
@@ -132,8 +132,14 @@ pub(super) fn run_hdr_analyzer_at(
 
     let mut cmd = Command::new(&exe);
     cmd.arg(input).arg("-o").arg(out_path);
-    cmd.arg("--downscale").arg(downscale.to_string());
-    cmd.arg("--sample-rate").arg(sample_rate.to_string());
+    let written = if args.light {
+        cmd.arg("--light");
+        metadata::l1_sidecar_path(out_path)
+    } else {
+        cmd.arg("--downscale").arg(downscale.to_string());
+        cmd.arg("--sample-rate").arg(sample_rate.to_string());
+        out_path.to_path_buf()
+    };
     cmd.args(extra_args);
 
     if args.hwaccel != HwAccel::None {
@@ -144,7 +150,7 @@ pub(super) fn run_hdr_analyzer_at(
     }
 
     // Use inherit_stderr so indicatif progress bar works correctly (detects TTY)
-    Ok(external::run_command_inherit_stderr(&mut cmd, log_path)? && out_path.exists())
+    Ok(external::run_command_inherit_stderr(&mut cmd, log_path)? && written.exists())
 }
 
 /// Print the advisory warnings that came back with a valid L1 sidecar.
