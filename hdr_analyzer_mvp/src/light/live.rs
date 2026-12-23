@@ -33,11 +33,29 @@ impl LiveShots {
         })
     }
 
+    /// Starts the log as soon as the leading pictures at the start of the film are counted, which
+    /// takes no measurement.
+    pub fn packet_recorded(&mut self, recorder: &AuRecorder) {
+        if self.started || !self.log.is_open() {
+            return;
+        }
+        if recorder
+            .recorded()
+            .is_ok_and(|recorded| !recorded.leading.is_settled())
+        {
+            return;
+        }
+        if let Err(reason) = self.start(recorder) {
+            self.log.stop(&reason);
+        }
+    }
+
     /// Writes the next shot and the rows recorded so far, those of its pictures among them.
     pub fn shot(&mut self, recorder: &AuRecorder, shot: &FinalShot) {
         if !self.log.is_open() {
             return;
         }
+        // A film of leading pictures only: they are counted once its end is known.
         if !self.started {
             if let Err(reason) = self.start(recorder) {
                 self.log.stop(&reason);
@@ -57,7 +75,6 @@ impl LiveShots {
         self.shots += 1;
     }
 
-    /// The first shot is complete, so the leading pictures at the start of the film are known.
     fn start(&mut self, recorder: &AuRecorder) -> Result<(), String> {
         let recorded = recorder.recorded()?;
         self.unmeasured.source.leading_skipped_frames = recorded.leading.skipped();

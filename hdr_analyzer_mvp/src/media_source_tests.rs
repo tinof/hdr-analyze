@@ -21,6 +21,7 @@ fn reader(server: &RangeServer, size: usize) -> LoopbackReader {
         position: 0,
         body: None,
         failure: ReadFailure::default(),
+        stopped: Arc::default(),
     }
 }
 

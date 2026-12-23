@@ -311,9 +311,12 @@ fn check_transfer(transfer: TransferFunction) -> Result<()> {
 /// the first frames it decodes; here those would depend on the workers.
 fn probe_active_area(media: &MediaSource, probes: u32) -> Result<CropRect> {
     println!("Probing active video area at {probes} positions...");
-    let vote = probe_crop(media, probes, 1)
-        .map_err(|error| refusal(error.context("its active video area was not found")))?;
-    let rect = vote.rect;
+    let vote = probe_crop(media, probes, 1);
+    // A read that failed says nothing about the film.
+    media.check()?;
+    let rect = vote
+        .map_err(|error| refusal(error.context("its active video area was not found")))?
+        .rect;
     println!(
         "Committed active video area: {}x{} at offset ({}, {})",
         rect.width, rect.height, rect.x, rect.y

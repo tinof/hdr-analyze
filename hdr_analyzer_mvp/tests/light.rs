@@ -638,9 +638,13 @@ fn a_cut_open_gop_start_lines_up_with_a_full_decode() {
         .arg(&clip)
         .args(["--split", "parts:00:00:01-00:00:10"])
         .arg(&whole));
-    let (_, light) = succeeded(analyze(directory, &clip, "light", &["--light"]));
+    let log = directory.join("light.jsonl");
+    let flags = ["--light", "--au-table", "--live-log", log.to_str().unwrap()];
+    let (_, light) = succeeded(analyze(directory, &clip, "light", &flags));
     let (_, full) = succeeded(analyze(directory, &clip, "full", &[]));
+    let table = json(&beside(&light, ".au.json"));
     let light = json(&beside(&light, ".l1.json"));
+    live_log::assert_log_matches(&read_log(&log), &light, &table);
     let full = json(&beside(&full, ".l1.json"));
     assert!(light["source"]["leading_skipped_frames"].as_u64() > Some(0));
     assert_eq!(light["source"], full["source"]);
@@ -730,6 +734,13 @@ fn a_file_the_studio_data_does_not_cover_is_refused_and_leaves_nothing() {
         })),
         "has no L4",
     );
+    // A live log starts before the first shot is measured. It ends with the reason.
+    let log = directory.join("refused.jsonl");
+    let flags = ["--light", "--au-table", "--live-log", log.to_str().unwrap()];
+    analyze(directory, &directory.join("clip.mkv"), "m", &flags);
+    let records: Vec<Value> = read_log(&log);
+    let kinds: Vec<&Value> = records.iter().map(|record| &record["record"]).collect();
+    assert_eq!(kinds, ["start", "stopped"]);
     refused(
         &clip_with(&rpus(&builder.shots, CmVersion::V29, |config| {
             config.shots[0].metadata_blocks.clear();
@@ -801,6 +812,135 @@ fn a_film_under_the_name_of_an_output_file_is_refused_and_kept() {
         std::fs::remove_file(&film).unwrap();
         assert_eq!(left_over(directory), Vec::<String>::new(), "{suffix}");
     }
+}
+
+/// The log is created before the first picture is measured, so a path that is taken would cost the
+/// film or an output.
+#[test]
+fn a_live_log_under_the_name_of_the_film_or_an_output_is_refused() {
+    require_tools!();
+    let directory = tempfile::tempdir().unwrap();
+    let directory = directory.path();
+    let clip = Builder::new(directory, vec![plain_shot(24)]).build();
+    let bytes = std::fs::read(&clip).unwrap();
+    let bin = directory.join("out/m.bin");
+    let mut logs = vec![clip.clone()];
+    for suffix in ["", ".l1.json", ".au.json", ".l1.json.tmp", ".au.json.tmp"] {
+        logs.push(beside(&bin, suffix));
+    }
+    for log in logs {
+        let log = log.to_str().unwrap();
+        let flags = ["--light", "--au-table", "--live-log", log];
+        let (output, _) = analyze(directory, &clip, "m", &flags);
+        let stderr = String::from_utf8_lossy(&output.stderr);
+        assert_eq!(output.status.code(), Some(1), "{log}: {stderr}");
+        assert!(stderr.contains("choose another path"), "{log}: {stderr}");
+        assert!(std::fs::read(&clip).unwrap() == bytes, "{log}");
+        assert_eq!(left_over(directory), Vec::<String>::new(), "{log}");
+    }
+}
+
+/// Without its bytes no read says anything about the film, wherever it fails.
+#[test]
+fn a_read_that_fails_is_not_taken_for_a_property_of_the_film() {
+    use range_server::{Behaviour, RangeServer};
+    require_tools!();
+    let directory = tempfile::tempdir().unwrap();
+    let directory = directory.path();
+    let clip = Builder::new(directory, vec![plain_shot(60)]).build();
+    let film = std::fs::read(&clip).unwrap();
+    let run = |name: &str, dropped| {
+        let behaviour = Behaviour {
+            dropped,
+            ..Behaviour::default()
+        };
+        let server = RangeServer::start(film.clone(), behaviour);
+        let url = server.url();
+        let flags = ["--light", "--analysis-threads", "1", "--read-url", &url];
+        let (output, bin) = analyze(directory, &clip, name, &flags);
+        (output, bin, server.requests().len())
+    };
+    let (output, bin, requests) = run("whole", None);
+    succeeded((output, bin.clone()));
+    std::fs::remove_dir_all(bin.parent().unwrap()).unwrap();
+    assert!(requests > 5, "{requests}");
+    for failed in 1..=requests {
+        let (output, _, _) = run("m", Some(failed..=failed));
+        let stderr = String::from_utf8_lossy(&output.stderr);
+        assert_eq!(output.status.code(), Some(1), "request {failed}: {stderr}");
+        let reason = "the connection ended in the response head";
+        assert!(stderr.contains(reason), "request {failed}: {stderr}");
+        assert!(!stderr.contains("A full measurement"), "{failed}: {stderr}");
+        assert_eq!(left_over(directory), Vec::<String>::new());
+    }
+}
+
+/// A picture that cannot be measured ends the run while the rest of the film has not arrived.
+#[test]
+fn a_refused_film_ends_the_run_while_a_read_still_waits() {
+    use range_server::{Behaviour, RangeServer};
+    require_tools!();
+    let directory = tempfile::tempdir().unwrap();
+    let directory = directory.path();
+    let shots: Vec<TestShot> = film().into_iter().map(|(shot, _)| shot).collect();
+    let builder = Builder::new(directory, shots);
+    // A few pictures before the byte where the server stops, so the run is refused only when the
+    // reader is there already.
+    let clip = builder.build();
+    let (_, bin) = succeeded(analyze(directory, &clip, "whole", &["--light"]));
+    let sizes = numbers(&json(&beside(&bin, ".au.json"))["aus"]["size"]);
+    let hold = std::fs::metadata(&clip).unwrap().len() * 4 / 5;
+    let mut arrived = 0.0;
+    let before_hold = sizes.iter().take_while(|&&size| {
+        arrived += size;
+        arrived < hold as f64
+    });
+    let mut frame = before_hold.count() - 12;
+    let shot = builder.shots.iter().position(|shot| {
+        let inside = frame < shot.levels.len();
+        if !inside {
+            frame -= shot.levels.len();
+        }
+        inside
+    });
+    let without_l4 = rpus(&builder.shots, CmVersion::V29, |config| {
+        config.shots[shot.unwrap()].frame_edits.remove(frame);
+    });
+    let clip = builder.mux(&builder.dolby_vision(&without_l4));
+
+    let held = Behaviour {
+        hold_at: Some(hold as usize),
+        ..Behaviour::default()
+    };
+    let server = RangeServer::start(std::fs::read(&clip).unwrap(), held);
+    let log = directory.join("held.jsonl");
+    #[allow(deprecated)]
+    let mut child = Command::cargo_bin("hdr_analyzer_mvp")
+        .unwrap()
+        .arg(&clip)
+        .arg("-o")
+        .arg(directory.join("held.bin"))
+        .args(["--light", "--au-table", "--read-url", &server.url()])
+        .arg("--live-log")
+        .arg(&log)
+        .stdout(Stdio::null())
+        .stderr(Stdio::piped())
+        .spawn()
+        .unwrap();
+    server.wait_until_held();
+    let started = std::time::Instant::now();
+    while child.try_wait().unwrap().is_none() {
+        if started.elapsed().as_secs() > 60 {
+            child.kill().unwrap();
+            panic!("the refused run still waits for the film");
+        }
+        std::thread::sleep(std::time::Duration::from_millis(50));
+    }
+    let output = child.wait_with_output().unwrap();
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert_eq!(output.status.code(), Some(1), "{stderr}");
+    assert!(stderr.contains("has no L4"), "{stderr}");
+    assert_eq!(read_log(&log).last().unwrap()["record"], "stopped");
 }
 
 #[test]

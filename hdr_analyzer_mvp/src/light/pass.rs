@@ -175,20 +175,9 @@ impl<'p, 'w> Pass<'p, 'w> {
                     return;
                 }
             });
-            loop {
-                match packets.recv_timeout(COLLECT_EVERY) {
-                    Ok(next) => match next? {
-                        Some(packet) => self.read(packet)?,
-                        None => return Ok(()),
-                    },
-                    Err(RecvTimeoutError::Timeout) => {}
-                    Err(RecvTimeoutError::Disconnected) => {
-                        anyhow::bail!("reading the file stopped before its end")
-                    }
-                }
-                self.collect(false)?;
-                progress(self.measurements.frames.min_pq_12bit.len());
-            }
+            // The scope waits for the thread, which may be waiting for bytes that never come.
+            self.read_all(packets, &progress)
+                .inspect_err(|_| media.stop())
         })?;
         self.take_shots(true)?;
         while let Some(next) = self.waiting.front() {
@@ -207,6 +196,28 @@ impl<'p, 'w> Pass<'p, 'w> {
             order: self.order,
             recorder: self.recorder,
         })
+    }
+
+    /// Takes the packets until the file ends.
+    fn read_all(
+        &mut self,
+        packets: mpsc::Receiver<Result<Option<Packet>>>,
+        progress: impl Fn(usize),
+    ) -> Result<()> {
+        loop {
+            match packets.recv_timeout(COLLECT_EVERY) {
+                Ok(next) => match next? {
+                    Some(packet) => self.read(packet)?,
+                    None => return Ok(()),
+                },
+                Err(RecvTimeoutError::Timeout) => {}
+                Err(RecvTimeoutError::Disconnected) => {
+                    anyhow::bail!("reading the file stopped before its end")
+                }
+            }
+            self.collect(false)?;
+            progress(self.measurements.frames.min_pq_12bit.len());
+        }
     }
 
     fn read(&mut self, packet: Packet) -> Result<()> {
@@ -246,6 +257,9 @@ impl<'p, 'w> Pass<'p, 'w> {
             });
             self.effort.keyframes += 1;
             self.pool.submit(Job::Keyframe { packet, sets })?;
+        }
+        if let Some(live) = &mut self.live {
+            live.packet_recorded(&self.recorder);
         }
         self.take_shots(false)
     }
