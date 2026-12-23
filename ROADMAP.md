@@ -72,7 +72,8 @@ same item stay startable. `/ship:roadmap-next` reads this list; remove an entry 
 
 - **WS6.9: metered, on the "Metered tests (later)" list below** (owner, 2026-10-29).
 - **FEL:** offline work reopened (owner, 2026-11-12); no step or gate on `main` yet.
-- **E21.2: a host with an AMD or Intel GPU** that decodes 10-bit HEVC through Vulkan.
+- **E21.2: a rented host or a tester with an AMD or Intel GPU** that decodes 10-bit HEVC through
+  Vulkan. The owner has no such machine (2026-12-23); decide after E21.1.
 
 ### Metered tests (later)
 

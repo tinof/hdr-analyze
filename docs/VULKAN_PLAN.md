@@ -90,6 +90,8 @@ into Vulkan, the fallback on Linux where a driver decodes through VAAPI only.
 
 Open questions:
 
+- Where E21.2 runs. The owner has no AMD or Intel GPU (2026-12-23) and Modal rents only NVIDIA. It
+  needs a rented host of another kind or a tester. This is decided after E21.1.
 - How reliable 10-bit HEVC decoding is in the AMD and Intel drivers, on Linux and on Windows. Intel's
   Linux driver reportedly needed an H.265 fix as late as Mesa 26.3.
 - Whether a Modal container exposes Vulkan and Vulkan decoding on its NVIDIA GPUs. If it does, it
