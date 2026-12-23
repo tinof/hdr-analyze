@@ -339,8 +339,9 @@ pub fn next_packet(
     reader: &mut format::context::Input,
     stream: usize,
 ) -> Result<Option<Packet>> {
-    let mut packet = Packet::empty();
     loop {
+        // A new one each time: FFmpeg writes over a packet without freeing what it holds.
+        let mut packet = Packet::empty();
         let read = packet.read(reader);
         media.check()?;
         match read {
