@@ -308,7 +308,7 @@ impl<'p, 'w> Pass<'p, 'w> {
             let anchors: Vec<u16> = pictures.iter().map(|p| p.studio.anchor).collect();
             let decision = self.estimator.decide(&ShotFacts {
                 anchors: &anchors,
-                studio_avg: pictures[0].studio.l1[1],
+                studio_avg: waiting.shot.studio_avg(),
                 keyframes: &keyframes,
             });
             let ranges = match decision {

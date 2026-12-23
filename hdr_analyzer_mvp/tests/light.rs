@@ -498,6 +498,52 @@ fn the_au_table_is_the_one_of_a_full_decode() {
     assert_eq!(light_table["sidecar_sha256"], digest);
 }
 
+/// The L1 of a picture that the studio blends into the next shot.
+fn blended_l1(avg_pq: u16) -> ExtMetadataBlock {
+    ExtMetadataBlock::Level1(ExtMetadataBlockLevel1 {
+        min_pq: 0,
+        max_pq: 3000,
+        avg_pq,
+    })
+}
+
+/// A studio can blend its values into the next shot without a flag. The shot stays one, with
+/// every picture measured, and the others are decided as if nothing had changed.
+#[test]
+fn a_shot_that_the_studio_blends_into_the_next_is_decoded_in_full() {
+    require_tools!();
+    const BLENDED: usize = 4; // its keyframes would be enough
+    let directory = tempfile::tempdir().unwrap();
+    let directory = directory.path();
+    let film = film();
+    assert_eq!(film[BLENDED].1, Expected::Keyframes);
+    let shots: Vec<TestShot> = film.iter().map(|(shot, _)| shot.clone()).collect();
+    let builder = Builder::new(directory, shots);
+    let (_, plain) = succeeded(analyze(directory, &builder.build(), "plain", &["--light"]));
+    let blended = rpus(&builder.shots, CmVersion::V29, |config| {
+        for (step, edit) in (1..).zip(&mut config.shots[BLENDED].frame_edits[30..]) {
+            edit.metadata_blocks.push(blended_l1(1000 + 20 * step));
+        }
+    });
+    let clip = builder.mux(&builder.dolby_vision(&blended));
+    let (_, light) = succeeded(analyze(directory, &clip, "light", &["--light"]));
+    let (_, full) = succeeded(analyze(directory, &clip, "full", &[]));
+    let [plain, light, full] = [plain, light, full].map(|bin| json(&beside(&bin, ".l1.json")));
+
+    let scenes = |sidecar: &Value| sidecar["scenes"].as_array().unwrap().clone();
+    for (index, (scene, expected)) in scenes(&light).iter().zip(scenes(&plain)).enumerate() {
+        assert_eq!(scene["start"], expected["start"], "shot {index}");
+        assert_eq!(scene == &expected, index != BLENDED, "shot {index}");
+    }
+    let scene = &scenes(&light)[BLENDED];
+    let [start, end] = ["start", "end"].map(|key| scene[key].as_u64().unwrap() as usize);
+    for name in ["avg_max_rgb_pq_12bit", "max_pq_12bit", "luminance_nits"] {
+        let [light, full] = [&light, &full].map(|sidecar| numbers(&sidecar["frames"][name]));
+        assert_eq!(light[start..=end], full[start..=end], "{name}");
+    }
+    assert_eq!(scenes(&light).len(), film.len());
+}
+
 /// The records of a live log that may still grow: whole lines only.
 fn read_log(path: &Path) -> Vec<Value> {
     let text = std::fs::read_to_string(path).unwrap_or_default();
@@ -746,20 +792,6 @@ fn a_file_the_studio_data_does_not_cover_is_refused_and_leaves_nothing() {
             config.shots[0].metadata_blocks.clear();
         })),
         "has no L1",
-    );
-    // The studio's average moves at frame 30, and no flag says that a shot starts there.
-    refused(
-        &clip_with(&rpus(&builder.shots, CmVersion::V29, |config| {
-            for edit in &mut config.shots[0].frame_edits[30..] {
-                edit.metadata_blocks
-                    .push(ExtMetadataBlock::Level1(ExtMetadataBlockLevel1 {
-                        min_pq: 0,
-                        max_pq: 3000,
-                        avg_pq: 900,
-                    }));
-            }
-        })),
-        "L1 changes at frame 30 without a new shot",
     );
 }
 
