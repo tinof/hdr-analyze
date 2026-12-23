@@ -72,6 +72,7 @@ same item stay startable. `/ship:roadmap-next` reads this list; remove an entry 
 
 - **WS6.9: metered, on the "Metered tests (later)" list below** (owner, 2026-10-29).
 - **FEL:** offline work reopened (owner, 2026-11-12); no step or gate on `main` yet.
+- **E21.2: a host with an AMD or Intel GPU** that decodes 10-bit HEVC through Vulkan.
 
 ### Metered tests (later)
 
@@ -170,13 +171,13 @@ the corpus most steps wait for, and the partial-output defect.
     Outcome: a Profile 7 FEL disc plays as Profile 8.1 with as much of the FEL's picture gain as
     metadata can carry, never re-encoded.
     Gate: none until a step states one.
-12. **Engineering backlog** (E13, E14, E12, E1, E2, E3, E6, E11, E18, E19, E20, P3, WS0, WS6): the
-    remaining E13 PRs (E13.6–E13.22), the E14 test audit, remote GPU
+12. **Engineering backlog** (E13, E14, E12, E1, E2, E3, E6, E11, E18, E19, E20, E21, P3, WS0,
+    WS6): the remaining E13 PRs (E13.6–E13.22), the E14 test audit, remote GPU
     measurement (E19, owner, 2026-11-25), CI and corpus
     gates (E1, WS0, WS6.1), crop and L5 per scene (E2, P3), debug options,
     provenance and open-GOP scoring (E3, E6, E11), hot-file
-    byte budgets (E18), delivery throughput (E20, owner, 2026-12-03). Ranked below 1–11; added
-    2026-10-18 so `/ship:roadmap-next` can reach them (owner).
+    byte budgets (E18), delivery throughput (E20, owner, 2026-12-03), Vulkan (E21).
+    Ranked below 1–11; added 2026-10-18 so `/ship:roadmap-next` can reach them (owner).
     Outcome: the tools stay safe to change and release: CPU and GPU give the same result, and
     tests catch a regression before a file does.
     Gate: per item.
@@ -895,6 +896,20 @@ The detailed gap table and validation method live in
   the count runs no extraction of its own and still fails on an RPU that differs from the
   expectation; the reused file byte-identical to the one `--verify`'s own pipe writes, on the
   test clips and the episode; the episode's per-step wall time before and after.
+
+### E21: GPU analysis on Vulkan
+
+- **Status:** Open (owner, 2026-12-23). GPU analysis is CUDA only. Design, limits and rejected
+  options: [`docs/VULKAN_PLAN.md`](docs/VULKAN_PLAN.md). CUDA stays the default on NVIDIA.
+- **Gate:** output equal to the CPU path bit for bit on an AMD or Intel GPU, decoded on that GPU.
+- [E21.1][gpu][reassess] Vulkan compute backend for the PQ kernel, on frames uploaded from host
+  memory, behind a feature that is off by default. Gate: on the PQ parity clips, with crop and
+  `--no-crop`, `.bin`, PQ histogram dump and sidecar L1 equal `--hwaccel none` on software Vulkan,
+  in CI.
+- [E21.2][gpu][owner] Analyze FFmpeg's Vulkan-decoded frames in place. Gate: the E21.1 comparison on
+  an AMD or Intel GPU, with no per-frame download, and frames ÷ wall time recorded. Needs: E21.1.
+- [E21.3][gpu] HLG and the `robust` and `st2094-10` estimators. Gate: the E21.1 comparison for both
+  HLG composers and both estimators. Needs: E21.1.
 
 ## Explicit non-goals
 
