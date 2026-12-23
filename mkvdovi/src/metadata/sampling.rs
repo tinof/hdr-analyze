@@ -25,7 +25,7 @@ impl L1Sidecar {
 
 /// The sidecar has a version this build reads and is of the kind the run asked for (`light`,
 /// [`SidecarExpectation::light`](super::SidecarExpectation::light)).
-pub(super) fn check_sampling(sidecar: &L1Sidecar, light: bool) -> Result<(), SidecarError> {
+pub fn check_sampling(sidecar: &L1Sidecar, light: bool) -> Result<(), SidecarError> {
     let version = sidecar.version;
     let is_light = match (version, sidecar.sampling()) {
         (1..=L1_SIDECAR_MAX_VERSION, None) => false,

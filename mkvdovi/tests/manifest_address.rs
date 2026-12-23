@@ -391,10 +391,10 @@ fn dolby_vision_and_other_codecs_are_judged_through_the_address_as_from_the_file
         .args(["-hide_banner", "-loglevel", "error", "-f", "lavfi", "-i"])
         .args(["testsrc=s=64x64:r=24", "-frames:v", "24", "-c:v", "libx264"])
         .arg(film("avc")));
-    for (name, status, live_status, live_reason) in [
-        ("V29", 0, 1, "--live-dir covers HDR10 and HLG films only"),
-        ("V40", 65, 65, "already carries CM v4.0 metadata"),
-        ("avc", 1, 1, "this file is Unsupported"),
+    for (name, status, reason) in [
+        ("V29", 0, ""),
+        ("V40", 65, "already carries CM v4.0 metadata"),
+        ("avc", 1, "this file is Unsupported"),
     ] {
         let server = FilmServer::start(std::fs::read(film(name)).unwrap(), Behaviour::default());
         let dir = dir.join(name);
@@ -407,15 +407,17 @@ fn dolby_vision_and_other_codecs_are_judged_through_the_address_as_from_the_file
             "{}",
             address.text()
         );
+        let live = run_live(&dir, "live", &["--read-url", &server.url()]);
         if status == 0 {
             assert!(file.manifest() == address.manifest(), "{name}");
+            live.assert_live();
+            assert!(file.manifest() == live.manifest(), "{name}");
         } else {
             assert_eq!(file.last_line(), address.last_line());
+            live.assert_no_manifest(status);
+            assert!(live.last_line().contains(reason), "{}", live.text());
+            assert!(!live.live.exists() && !live.work.exists());
         }
-        let live = run_live(&dir, "live", &["--read-url", &server.url()]);
-        live.assert_no_manifest(live_status);
-        assert!(live.last_line().contains(live_reason), "{}", live.text());
-        assert!(!live.live.exists() && !live.work.exists());
     }
 }
 

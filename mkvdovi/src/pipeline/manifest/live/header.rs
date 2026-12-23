@@ -65,13 +65,8 @@ pub(super) fn from_start(
     let sidecar: L1Sidecar = serde_json::from_value(fields)
         .map_err(|error| format!("the live log's sidecar does not parse ({error})"))?;
     // The finished one is refused for this too, but only after the whole film.
-    if !(1..=metadata::L1_SIDECAR_MAX_VERSION).contains(&sidecar.version) {
-        return Err(format!(
-            "the live log's L1 sidecar has version {}, and this mkvdovi reads up to {}; update mkvdovi",
-            sidecar.version,
-            metadata::L1_SIDECAR_MAX_VERSION
-        ));
-    }
+    metadata::check_sampling(&sidecar, args.light)
+        .map_err(|error| format!("the live log cannot be used: {error}"))?;
     let mut measured = unmeasured(*film, *hdr_type, None, look.is_some_and(Look::needs_light));
     measured.l1_sidecar = Some(sidecar);
     // The finished manifest's configuration prints the same messages, with the measured values.
@@ -82,14 +77,15 @@ pub(super) fn from_start(
         return Err(refusals.join(" "));
     };
 
-    // What the source states stays; what it does not state is measured by the end of the film.
+    // What the source states stays; what it does not state is measured by the end of the film, but
+    // not from a part of its pictures.
     let stated = metadata::read_static_metadata(*film);
     let mut provisional = Vec::new();
     for (key, field) in [
         ("max_cll", ProvisionalField::MaxContentLightLevel),
         ("max_fall", ProvisionalField::MaxFrameAverageLightLevel),
     ] {
-        if !stated.contains_key(key) {
+        if !args.light && !stated.contains_key(key) {
             provisional.push(field);
         }
     }

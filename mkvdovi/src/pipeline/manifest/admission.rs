@@ -144,11 +144,6 @@ fn admit_film(film: Film<'_>, args: &Args, wanted: Wanted) -> Result<Admitted, R
             reason: dolby_vision::no_look_refusal(args, wanted.rpu_import),
         });
     }
-    if dolby_vision && wanted.live {
-        return Err(Refusal::new(
-            "--live-dir covers HDR10 and HLG films only, and this one is Dolby Vision; run without --live-dir.",
-        ));
-    }
     let hlg_composer = (hdr_type == HdrFormat::Hlg).then_some(args.hlg_composer);
     if hlg_composer.is_some() {
         metadata::check_hlg_colour_contract(film)

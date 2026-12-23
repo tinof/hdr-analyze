@@ -10,6 +10,7 @@ mod static_metadata;
 pub use self::format::*;
 pub use self::probe::*;
 pub use self::rpu_config::*;
+pub use self::sampling::check_sampling;
 #[cfg(test)]
 pub use self::sampling::{L1_SIDECAR_LIGHT_VERSION, LIGHT_SAMPLING};
 pub use self::sidecar::*;
