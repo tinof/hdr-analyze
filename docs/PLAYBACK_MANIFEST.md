@@ -381,8 +381,9 @@ the studio's RPUs, so it takes only each shot's average and look from the manife
 - Refused with exit status 1: an HDR10 or HLG film, before any analysis; an analyzer whose `--help`
   does not name `light-measurement-v1`; `--hwaccel cuda`; and a film the analyzer cannot measure this
   way, for example without L4. Without `--light` such a film can still get its manifest.
-- It cannot be combined with `--rpu`, `--live-dir`, `--read-url`, `--analysis-quality` or
-  `--require-gpu`.
+- With `--read-url` it measures while the film arrives, and with `--live-dir` it also writes the
+  manifest in parts ([`LIVE_MANIFEST.md`](LIVE_MANIFEST.md#dolby-vision-films)).
+- It cannot be combined with `--rpu`, `--analysis-quality` or `--require-gpu`.
 
 ### `RPU.bin` import (`--rpu`, P15.4)
 
