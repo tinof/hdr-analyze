@@ -65,8 +65,9 @@ pub struct KeyframeLight {
 pub struct ShotFacts<'a> {
     /// The L4 anchor of every frame, in presentation order; never empty.
     pub anchors: &'a [u16],
-    /// The studio's L1 average.
-    pub studio_avg: u16,
+    /// The studio's L1 average, `None` when it changes inside the shot. Its lift then changes from
+    /// picture to picture, and an estimate cannot be tested against it.
+    pub studio_avg: Option<u16>,
     /// In presentation order.
     pub keyframes: &'a [KeyframeLight],
 }
@@ -125,6 +126,9 @@ impl Estimator {
     }
 
     fn estimate(&self, shot: &ShotFacts<'_>, first: usize) -> Decision {
+        let Some(studio_avg) = shot.studio_avg else {
+            return Decision::Full;
+        };
         if shot.keyframes.is_empty() || self.keyframes.len() < WARM_UP_KEYFRAMES {
             return Decision::Full;
         }
@@ -157,7 +161,7 @@ impl Estimator {
         let variance = (squared_deviations(&residuals) + PRIOR_WEIGHT * self.typical_square(slope))
             / (count - 1.0 + PRIOR_WEIGHT);
         let error = (variance / count).sqrt();
-        if lift_spread(mean_code, error, shot.studio_avg) > MAX_LIFT_SPREAD {
+        if lift_spread(mean_code, error, studio_avg) > MAX_LIFT_SPREAD {
             return Decision::Full;
         }
 

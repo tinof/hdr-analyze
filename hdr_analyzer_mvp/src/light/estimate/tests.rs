@@ -14,7 +14,7 @@ struct TestShot {
 fn decide(estimator: &mut Estimator, shot: &TestShot) -> Decision {
     estimator.decide(&ShotFacts {
         anchors: &shot.anchors,
-        studio_avg: shot.studio_avg,
+        studio_avg: Some(shot.studio_avg),
         keyframes: &shot.keyframes,
     })
 }
@@ -229,6 +229,27 @@ fn a_still_opening_does_not_make_a_single_keyframe_certain() {
     assert_eq!(decide_all(&[warm_up(0.0), single])[1], Decision::Full);
     let two = decide_all(&[warm_up(0.0), pair()])[1];
     assert!(matches!(two, Decision::Estimated { .. }));
+}
+
+/// Its keyframes still count for the shots after it.
+#[test]
+fn a_shot_whose_studio_average_changes_needs_every_frame() {
+    let mut estimator = Estimator::default();
+    let first = warm_up(10.0);
+    let blended = ShotFacts {
+        anchors: &first.anchors,
+        studio_avg: None,
+        keyframes: &first.keyframes,
+    };
+    assert_eq!(estimator.decide(&blended), Decision::Full);
+    let sure = decide(&mut estimator, &pair());
+    assert!(matches!(sure, Decision::Estimated { .. }));
+    let blended = ShotFacts {
+        anchors: &[1000; 4],
+        studio_avg: None,
+        keyframes: &pair().keyframes,
+    };
+    assert_eq!(estimator.decide(&blended), Decision::Full);
 }
 
 /// The one keyframe has L4 1000, the slope is 1, and at 2000 codes no error moves the lift. So

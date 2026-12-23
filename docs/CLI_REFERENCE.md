@@ -83,6 +83,7 @@ keyframes, and decodes a shot in full only when it is not known well enough. Tha
 - a shot whose keyframes leave the lift of the look uncertain by more than 20 PQ codes;
 - a shot that the studio's metadata puts far from its keyframes: by more than 40 codes on average,
   or by more than 150 codes at its brightest or darkest picture;
+- a shot inside which the studio's L1 changes, as when a studio blends its values into the next shot;
 - every shot until 20 keyframes of the file are read.
 
 `--light` measures one pixel of every 2x2 block, and which one changes from block to block. It runs
@@ -92,11 +93,12 @@ the files are the same for every thread count.
 It needs Matroska with one HEVC video track in 10-bit 4:2:0 PQ (an untagged track is read as PQ).
 Every picture needs a CM v2.9 RPU with L1 and L4, and the timestamps must provably follow the
 picture order. Anything else is refused with exit status 1 and one line with the reason, and no file
-is written. Examples are CM v4.0 metadata, Profile 5, HLG, an L1 that changes inside a shot, spliced
-streams, or an active area that the crop probes do not find. The line also says when a full
-measurement without `--light` still works. A damaged film, with a picture missing that others refer
-to, is refused with FFmpeg 8. FFmpeg 7.1 and older fill such a gap with grey and do not say so;
-`--light` then measures what a full measurement would.
+is written. Examples are CM v4.0 metadata, Profile 5, HLG, an L1 that changes inside so many shots
+that a tenth of the film would need a full decode, spliced streams, or an active area that the crop
+probes do not find. The line also says when a full measurement without `--light` still works. A
+damaged film, with a picture missing that others refer to, is refused with FFmpeg 8. FFmpeg 7.1 and
+older fill such a gap with grey and do not say so; `--light` then measures what a full measurement
+would.
 
 A `.bin` at the output path stops the run before it changes anything, because its readers would take
 the two for one measurement. So does an option that `--light` does not take, or an input that has
