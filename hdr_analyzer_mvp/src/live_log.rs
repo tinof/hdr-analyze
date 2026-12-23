@@ -13,7 +13,7 @@ use std::path::{Path, PathBuf};
 use anyhow::{Context, Result};
 use serde::Serialize;
 
-use crate::au_table::{AuSource, AuTrack, Aus, SceneSettings};
+use crate::au_table::{AuSource, AuTrack, Aus, RecordedAus, SceneSettings, AU_TABLE_VERSION};
 use crate::l1_sidecar::{L1Sidecar, SceneL1Metadata};
 
 pub const LIVE_LOG_FORMAT: &str = "hdr-analyze.live-log";
@@ -41,6 +41,54 @@ pub struct LiveAus {
     pub start: u64,
     #[serde(flatten)]
     pub rows: Aus,
+}
+
+impl LiveStart {
+    /// The record once the leading pictures are counted. `sidecar` is one without measurements.
+    pub fn new(
+        recorded: &RecordedAus<'_>,
+        scene: SceneSettings,
+        sidecar: &L1Sidecar,
+    ) -> Result<Self> {
+        Ok(Self {
+            format: LIVE_LOG_FORMAT,
+            version: LIVE_LOG_VERSION,
+            analyzer_version: crate::cli::VERSION.to_owned(),
+            au_table_version: AU_TABLE_VERSION,
+            source: recorded.source.clone(),
+            track: recorded.track.clone(),
+            leading_skipped: recorded.leading.skipped(),
+            scene,
+            sidecar: sidecar_head(sidecar)?,
+        })
+    }
+}
+
+impl LiveAus {
+    /// The recorded rows from decode index `start` on; `None` when there is none.
+    pub fn from_recorded(recorded: &RecordedAus<'_>, start: usize) -> Option<Self> {
+        let pts = &recorded.pts[start..];
+        let &pts_first = pts.first()?;
+        let from = start as u64;
+        let non_picture = recorded.non_picture.partition_point(|&index| index < from);
+        let irap = recorded
+            .irap_crc32
+            .partition_point(|&(index, _)| index < from);
+        Some(Self {
+            start: from,
+            rows: Aus {
+                count: pts.len() as u64,
+                pts_first,
+                pts_delta: pts
+                    .windows(2)
+                    .map(|pair| pair[1].wrapping_sub(pair[0]))
+                    .collect(),
+                size: recorded.size[start..].to_vec(),
+                non_picture: recorded.non_picture[non_picture..].to_vec(),
+                irap_crc32: recorded.irap_crc32[irap..].to_vec(),
+            },
+        })
+    }
 }
 
 /// One final shot, in measured frames like the sidecar.
