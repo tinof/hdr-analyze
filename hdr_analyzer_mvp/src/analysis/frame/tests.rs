@@ -181,7 +181,13 @@ fn frame_luminance_is_the_linear_mean_inside_the_crop() {
 fn a_frame_is_measured_on_a_small_stack() {
     const WIDTH: u32 = 16;
     const HEIGHT: u32 = 2048;
-    let frame = frame::Video::new(ffmpeg_next::format::Pixel::YUV420P10LE, WIDTH, HEIGHT);
+    // Every row has a level of its own, so a part of the frame that got lost would show.
+    let frame = planar_frame(
+        WIDTH,
+        HEIGHT,
+        |_, y| 100 + (y % 800) as u16,
+        |_, _| (512, 512),
+    );
     let crop = CropRect {
         x: 0,
         y: 0,
@@ -195,8 +201,12 @@ fn a_frame_is_measured_on_a_small_stack() {
         .unwrap();
     for transfer_function in [TransferFunction::Pq, TransferFunction::Hlg] {
         let options = light_options(transfer_function);
+        let expected = analyze_native_frame_cropped(&frame, &crop, &options).unwrap();
+        let pixels: u64 = expected.pq_hist.iter().sum();
+        assert_eq!(pixels, u64::from(WIDTH * HEIGHT));
         for _ in 0..50 {
-            pool.install(|| analyze_native_frame_cropped(&frame, &crop, &options).unwrap());
+            let measured = pool.install(|| analyze_native_frame_cropped(&frame, &crop, &options));
+            assert!(measured.unwrap().pq_hist == expected.pq_hist);
         }
     }
 }
