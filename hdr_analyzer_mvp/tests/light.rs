@@ -943,6 +943,61 @@ fn a_refused_film_ends_the_run_while_a_read_still_waits() {
     assert_eq!(read_log(&log).last().unwrap()["record"], "stopped");
 }
 
+/// After the end of the file the workers read shots again. One of them fails while another waits
+/// for its bytes: the run must not wait for that one.
+#[test]
+fn a_read_that_fails_ends_the_run_while_another_worker_waits() {
+    use range_server::{Behaviour, RangeServer};
+    require_tools!();
+    let directory = tempfile::tempdir().unwrap();
+    let directory = directory.path();
+    // One shot with too few keyframes to trust, so all of it is decoded, in more than one part.
+    let clip = Builder::new(directory, vec![plain_shot(72)]).build();
+    let film = std::fs::read(&clip).unwrap();
+    let start = |threads: &str, behaviour| {
+        let server = RangeServer::start(film.clone(), behaviour);
+        #[allow(deprecated)]
+        let child = Command::cargo_bin("hdr_analyzer_mvp")
+            .unwrap()
+            .arg(&clip)
+            .arg("-o")
+            .arg(directory.join(format!("{threads}.bin")))
+            .args(["--light", "--analysis-threads", threads])
+            .args(["--read-url", &server.url()])
+            .stdout(Stdio::null())
+            .stderr(Stdio::piped())
+            .spawn()
+            .unwrap();
+        (server, child)
+    };
+    // The last time the file is opened, by the one worker, comes after everything else.
+    let (server, child) = start("1", Behaviour::default());
+    assert!(child.wait_with_output().unwrap().status.success());
+    let requests = server.requests();
+    let first_of_workers = 1 + requests.iter().rposition(|&start| start == 0).unwrap();
+
+    let behaviour = Behaviour {
+        unanswered: Some(first_of_workers),
+        dropped: Some(first_of_workers + 1..=first_of_workers + 1),
+        ..Behaviour::default()
+    };
+    let (server, mut child) = start("2", behaviour);
+    let started = std::time::Instant::now();
+    while child.try_wait().unwrap().is_none() {
+        if started.elapsed().as_secs() > 60 {
+            child.kill().unwrap();
+            panic!("the failed run still waits: {:?}", server.requests());
+        }
+        std::thread::sleep(std::time::Duration::from_millis(50));
+    }
+    let output = child.wait_with_output().unwrap();
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert_eq!(output.status.code(), Some(1), "{stderr}");
+    let reason = "the connection ended in the response head";
+    assert!(stderr.contains(reason), "{stderr}");
+    assert_eq!(server.requests().len(), first_of_workers + 1);
+}
+
 #[test]
 fn files_of_another_run_are_replaced_and_a_bin_stops_it() {
     require_tools!();

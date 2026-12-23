@@ -159,9 +159,11 @@ fn measure(
     };
     let bar = progress_bar(video_info.total_frames);
     let finished = with_workers(&source, workers, |pool| {
-        Pass::new(pool, recorder, order, live.as_mut()).run(media, &mut input, stream, |frames| {
-            bar.set_position(frames as u64);
-        })
+        let pass = Pass::new(pool, recorder, order, live.as_mut());
+        let progress = |frames| bar.set_position(frames as u64);
+        // The workers are joined next, and one may be waiting for bytes that never come.
+        pass.run(media, &mut input, stream, progress)
+            .inspect_err(|_| media.stop())
     })?;
     bar.finish_and_clear();
     write_files(cli, video_info, input_path, output, crop, finished, live)
