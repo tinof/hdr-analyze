@@ -111,16 +111,16 @@ fn the_film_is_decided_like_the_prototype_decides_it() {
     let expected = [
         None, // 12 keyframes
         None, // 18
-        Some((845.493262, false)),
+        Some((845.493262, true)),
         None, // no keyframe
-        Some((2202.212467, false)),
-        Some((1362.142111, false)),
+        Some((2202.212467, true)),
+        Some((1362.142111, true)),
         Some((1335.144232, true)),
-        // The same L4 distance, but the picture is bright.
-        Some((1338.885452, false)),
+        Some((1338.885452, true)),
+        // Too bright for the look to follow it.
         Some((2808.0, false)),
         None, // the keyframes scatter too much
-        Some((864.982549, false)),
+        Some((864.982549, true)),
         None, // L4 falls far below that of the last keyframe
     ];
     for (index, (decision, expected)) in decide_all(&film()).iter().zip(expected).enumerate() {
@@ -201,7 +201,7 @@ fn an_estimate_below_black_is_black() {
     let dark = shot(anchors, &[(0, 20.0)], 819, 50.0);
     let expected = Decision::Estimated {
         mean_code: 0.0,
-        decode_middle: false,
+        decode_middle: true,
     };
     assert_eq!(decide_all(&[warm_up(0.0), dark])[1], expected);
 }
@@ -301,7 +301,7 @@ fn the_scatter_is_assumed_until_six_residuals_are_known() {
 
 /// The slope is 1 here (all keyframes have L4 1000), so the L4 difference is the difference.
 #[test]
-fn the_middle_frame_is_decoded_when_it_is_dark_and_far_from_the_keyframe() {
+fn the_middle_frame_is_decoded_where_the_look_follows_it_or_l4_says_it_may() {
     let middle = |anchor: u16, nits: f64| {
         let second = shot(vec![1000, anchor, 1000], &[(0, 2000.0)], 819, nits);
         match decide_all(&[warm_up(0.0), second])[1] {
@@ -309,10 +309,23 @@ fn the_middle_frame_is_decoded_when_it_is_dark_and_far_from_the_keyframe() {
             Decision::Full => panic!("the shot should be certain"),
         }
     };
-    assert!(!middle(1060, 59.9));
-    assert!(middle(1061, 59.9));
-    assert!(middle(939, 59.9), "darker counts as well");
-    assert!(!middle(1061, 60.0));
+    for nits in [1.0, 99.9] {
+        assert!(middle(1000, nits), "{nits} nits, whatever L4 says");
+    }
+    for nits in [0.99, 100.0] {
+        assert!(!middle(1060, nits), "{nits}");
+        assert!(middle(1061, nits), "{nits}: it may lie in the range");
+        assert!(middle(939, nits), "{nits}: darker counts as well");
+    }
+    // The keyframe is the middle frame itself.
+    let own = shot(vec![1000; 3], &[(1, 2000.0)], 819, 20.0);
+    assert!(matches!(
+        decide_all(&[warm_up(0.0), own])[1],
+        Decision::Estimated {
+            decode_middle: false,
+            ..
+        }
+    ));
 }
 
 #[test]

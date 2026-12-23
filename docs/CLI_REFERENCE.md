@@ -86,6 +86,9 @@ keyframes, and decodes a shot in full only when it is not known well enough. Tha
 - a shot inside which the studio's L1 changes, as when a studio blends its values into the next shot;
 - every shot until 20 keyframes of the file are read.
 
+Of the other shots it also decodes the middle picture, whose light level the look reads: in every shot
+whose nearest keyframe has a mean between 1 and 100 nits, and in one whose L4 changes much up to there.
+
 `--light` measures one pixel of every 2x2 block, and which one changes from block to block. It runs
 on the CPU. `--analysis-threads` sets the number of decode threads (default: all cores but one), and
 the files are the same for every thread count.

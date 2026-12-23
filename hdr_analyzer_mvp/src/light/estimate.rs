@@ -41,11 +41,16 @@ const MAX_ANCHOR_OVERREACH: f64 = 150.0;
 const LIFT_SAMPLES: u32 = 9;
 /// A shot is uncertain when the lift differs by more than this over that range.
 const MAX_LIFT_SPREAD: f64 = 20.0;
-/// The middle picture is decoded for the light value when its L4 says it differs from the
-/// nearest keyframe by more than this many codes, and only in the dark, where the look depends
-/// on the light value.
+/// The look reads the light level of a shot's middle picture (docs/LOOK.md) and follows it in the
+/// dark: `auto` between 6 and 30 nits, and a look file may move those limits. The middle picture is
+/// decoded when the nearest keyframe lies in this range, which leaves room on both sides. L4 cannot
+/// say it: on the first whole film the light level was up to 2 times off where L4 was the same.
+const LOOK_NITS: Range<f64> = 1.0..100.0;
+
+/// Outside that range it is decoded when its L4 differs from the keyframe's by more than this many
+/// codes, so it may lie inside.
 const MAX_MIDDLE_DIFFERENCE: f64 = 60.0;
-const DARK_NITS: f64 = 60.0;
+
 /// The highest 12-bit code.
 const WHITE: f64 = 4095.0;
 
@@ -172,7 +177,8 @@ impl Estimator {
             // L4 can fall further than a picture that is already black, and the estimate then ends
             // below 0. The lift is read inside the limits too, so this moves no decision.
             mean_code: mean_code.clamp(0.0, WHITE),
-            decode_middle: slope * difference > MAX_MIDDLE_DIFFERENCE && key.nits < DARK_NITS,
+            decode_middle: key.frame != middle
+                && (LOOK_NITS.contains(&key.nits) || slope * difference > MAX_MIDDLE_DIFFERENCE),
         }
     }
 
