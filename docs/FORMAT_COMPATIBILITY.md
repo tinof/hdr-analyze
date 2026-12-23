@@ -221,7 +221,8 @@ warning, and refuses an HLG one. The default look (`--look auto`) and a look fil
 default conversion re-analyzes measurements older than version 9; `--look l3` and `--look off` reuse
 them. The look reads `frames.luminance_nits` at each scene's middle frame ([LOOK.md](LOOK.md)). In
 the HDR10+ hybrid, each piece takes the mean of its frames' light levels. The look advisor script
-(`scripts/look-advisor/`, [LOOK.md](LOOK.md)) reads version 9 only and refuses any other.
+(`scripts/look-advisor/`, [LOOK.md](LOOK.md)) reads version 9, and version 10
+of a light measurement (below), and refuses any other.
 
 Version 10 is written by `--light` only ([CLI_REFERENCE.md](CLI_REFERENCE.md#light-measurement)).
 It is version 9 with `analysis.sampling`: `"studio-keyframes-v1"` and these meanings:

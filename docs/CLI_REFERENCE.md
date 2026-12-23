@@ -403,8 +403,8 @@ mkvdovi manifest film.mkv --light --work-dir work
 ```
 
 `--light` measures a Dolby Vision film with CM v2.9 RPUs from its keyframes and the studio's shot
-list, on the CPU and without decoding every picture. HDR10 and HLG films are refused with exit status
-1. The measurements get names of their own, and no other run reads them
+list, on the CPU and without decoding every picture. HDR10 and HLG films are refused (exit status 1).
+The measurements get names of their own, and no other run reads them
 ([details](PLAYBACK_MANIFEST.md#a-dolby-vision-film-without-a-gpu---light-ws427)).
 
 ### Examples
