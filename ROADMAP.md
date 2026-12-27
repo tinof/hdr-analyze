@@ -459,8 +459,8 @@ The detailed gap table and validation method live in
 
 ### WS4: generated L3 and trims (the look)
 
-- **Status:** Open; Focus. WS4.1–WS4.4, WS4.7–WS4.11, WS4.19 and WS4.25–WS4.27 are in, among them the stop on a
-  failed look step ([log](docs/ROADMAP_LOG.md)); open: CPU cost, review, HLG grading, the colourist.
+- **Status:** Open; Focus. WS4.1–WS4.4, WS4.7–WS4.11, WS4.19, WS4.25–WS4.27 and WS4.30 are in, among them the stop
+  on a failed look step ([log](docs/ROADMAP_LOG.md)); open: CPU cost, review, HLG grading, the colourist.
 - **Gate:** HDR10 default validated on one title and one display (owner). WS4.16 widens it. HLG requires WS4.22 and WS4.23.
 - [WS4.5][owner][reassess] Weekly review of the conversion records and advised looks; refit
   `auto` when they agree. Gate: the owner's verdict, in the log.
@@ -493,9 +493,6 @@ The detailed gap table and validation method live in
 - [WS4.17][desk] The owner's verdicts reach the advisor's prompt. Gate: tests red on the parent.
 - [WS4.18][desk] Look file version 2: a look per sequence of shots, in `mkvdovi` and the advisor.
   Gate: tests red on the parent; a version 1 file gives the same RPU. Needs: WS4.16.
-- [WS4.30][desk] The advisor sees the measured minimum, average and peak and, for a graded film, the studio's L2
-  trims: of each shot on the sheets, and as a summary over all shots (owner, 2026-12-27). Gate: tests red on the parent with hand-worked trims on a B-frame clip;
-  unreadable trims still give a look, and stderr, the prompt and the note say so; the look file is unchanged.
 - **Light measurement (owner, 2026-12-22):** a CM v2.9 Dolby Vision film gets its look manifest on a host
   without a GPU, and feeds the player while it is measured.
 - **Decided 2026-12-22 (agent, recommended; owner may override):** no shot's lift more than 20 codes from a full
