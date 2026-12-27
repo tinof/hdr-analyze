@@ -203,7 +203,8 @@ pieces for HDR10+). Code: `mkvdovi/src/look/` (the formula, the look file, the r
 `scripts/look-advisor/look-advisor.py` suggests a look file for one HDR10 or CM v2.9
 Dolby Vision title. It runs outside the binaries and uses the Python standard library only. It
 needs `ffmpeg` with the `zscale`, `tonemap`, `drawtext` and `tile` filters, `ffprobe`,
-and `claude` on `PATH` (not for `--sheets-only`).
+and `claude` on `PATH` (not for `--sheets-only`). For a title with a Dolby Vision record it also
+uses `dovi_tool` 2.3.3 or newer, to read the studio's trims.
 
 ```
 look-advisor.py INPUT.mkv --out LOOK.json [--sidecar FILE] [--sheets-dir DIR]
@@ -219,13 +220,30 @@ look-advisor.py INPUT.mkv --sheets-only --sheets-dir DIR
   bright by the dark weight `w` that `mkvdovi` computes. `--max-sheets` caps the sheets per group.
 - Each dark sheet gets a lifted twin, `dark-N-lifted.png`: the same tiles, with light below 30
   nits shown five times brighter. `sheets.tsv` names it in its `lifted_sheet` column.
+- The prompt lists the measured minimum, average and peak of each shot on the sheets, in nits
+  (WS4.30). For each group it also gives the median, lowest and highest over all shots, shown or not.
+  - The values are the sidecar's `min_pq_12bit`, `avg_max_rgb_pq_12bit` and `max_pq_12bit`. The
+    average is a mean of PQ codes turned into nits, so it is not the shot's mean light.
+  - For a light measurement the prompt adds that a peak between the measured pictures can be missing.
+  - `sheets.tsv` holds the values in its columns `min_nits`, `pq_average_nits` and `peak_nits`.
 - The prompt asks for the title's own look. It shows `auto` as one dark, vivid episode's look,
   not as a starting point.
 - A title with a Dolby Vision configuration record (ffprobe's `DOVI configuration record`) gets
   another opening (WS4.25). The script checks for the record only, not for the CM version.
   - The prompt says the player keeps the studio's light levels and adds the look's 100-nit values
-    to the studio's 100-nit trims. The 600-nit trims are the look's alone.
-  - It also says the sheets do not show the studio's trims, and that `auto` can be too strong here.
+    to the 100-nit trims it keeps. Those are saturation and chroma weight only: by default the player
+    drops the studio's lift, gain and gamma. The 600-nit trims are the look's alone.
+  - It also says the sheets show the picture before any trim, and that `auto` can be too strong here.
+- For such a title the prompt also shows the studio's L2 trims at 100 and 600 nits (WS4.30).
+  - Each shot on the sheets gets the trims of its middle picture: lift, gain, gamma, saturation and
+    chroma weight. The summary per group covers the 100-nit trims, without the chroma weight.
+  - The prompt calls them evidence of what the studio wanted, and asks Claude not to copy their size.
+  - The script reads them with `dovi_tool extract-rpu` and `dovi_tool export --levels`, also under
+    `--sheets-only`. The title must have one RPU for each picture the sidecar counts.
+  - `sheets.tsv` holds them in its last columns, `studio_100_lift` to `studio_600_chroma_weight`. A
+    `-` means the studio set none there. Without trims to show there are no `studio_` columns.
+  - Trims that cannot be read do not stop the run. stderr, the prompt and the note say so, and only
+    stderr and the note give the reason.
 - It takes one answer from a headless `claude -p` call (default: the `opus` alias at effort
   `high`; the alias meant Opus 5.6 on 2026-12-21). `--timeout` (600 s) and `--max-budget-usd` (USD 2)
   apply to each call. A call may only read the sheets and answers the controls of a version 1 look
@@ -237,15 +255,17 @@ look-advisor.py INPUT.mkv --sheets-only --sheets-dir DIR
 - Ctrl-C ends the running `claude` call too.
 - The script checks the answer against `scripts/look-advisor/bounds.json` and writes its controls
   as the look file. Beside it goes `<out stem>.advice.json`: the model, the effort, the sheet
-  count, `lifted_sheets`, `studio_grade` (whether the title carries a Dolby Vision record), the
-  reasons, `failed_calls` (each with its `result`, `failed` or `refused`, `cost_usd` and `usage`), and
-  the look's name in the record (`file:` and 12 hex digits of the file's SHA-256). Its `cost_usd`
+  count, `lifted_sheets`, `studio_grade` (whether the title carries a Dolby Vision record),
+  `studio_trims` (below), the reasons, `failed_calls` (each with its `result`, `failed` or
+  `refused`, `cost_usd` and `usage`), and the look's name in the record (`file:` and 12 hex digits of the file's SHA-256). Its `cost_usd`
   is the sum of every call, failed ones included, or null when one is missing. `usage` holds,
   per model a call billed (Claude Code can bill a small model beside the one asked for), the
   call's `input_tokens`, `output_tokens`,
   `cache_read_input_tokens`, `cache_creation_input_tokens`, `thinking_tokens` and `cost_usd`,
   from the `modelUsage` of `claude -p`'s JSON result, summed over every call, or null when a call
   reported none.
+- The note's `studio_trims` is `shown`, `none` (no trim at 100 or 600 nits), `unreadable: <reason>`,
+  or null for a title without a Dolby Vision record.
 - Neither file, the prompt nor the sheets name a file, title or path.
 - Exit status 0: the file is written. Exit 1: a sheet, a Claude call or an answer failed, or
   `claude` is not on `PATH`, and no file is written. The message says what the calls so far cost,

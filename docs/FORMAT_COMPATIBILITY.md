@@ -246,7 +246,9 @@ Two readers accept version 10, and only when `analysis.sampling` is exactly that
   versions 1–9 in turn. Every other load in `mkvdovi` asks for the other kind, so a conversion, its reuse
   of measurements, the HDR10+ hybrid, `--verify` and an ordinary manifest refuse version 10 and say why.
   A live log (`--live-dir`) with version 10 is refused too.
-- `scripts/look-advisor/look-advisor.py`, which reads the light level of each shot's middle frame.
+- `scripts/look-advisor/look-advisor.py`, which reads the light level of each shot's middle frame
+  and each scene's `min_pq_12bit`, `avg_max_rgb_pq_12bit` and `max_pq_12bit`. It refuses a sidecar
+  where one of the three is missing or outside 0 to 4095.
 
 `tools/l1_diff` refuses version 10, because it scores every frame. `convert-with-look.py` passes it over.
 
