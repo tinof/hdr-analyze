@@ -504,6 +504,36 @@ fn a_graded_title_whose_trims_cannot_be_read_still_gets_its_look() {
     }
 }
 
+/// A scratch disk that is full once the sheets are rendered takes no folder for the trims. An
+/// ffmpeg that puts a file in that folder's place gives the same error where the script makes it.
+#[test]
+fn a_scratch_folder_that_cannot_be_made_costs_the_trims_and_not_the_look() {
+    require_tools!();
+    let temp = tempfile::tempdir().unwrap();
+    let dir = temp.path();
+    graded_clip(dir, &|_| vec![level2(NITS_100, DECOY)]);
+    write_sidecar(dir, &sidecar(dir, &[(0, 47, 1.0)], 0));
+    let path = with_dovi_tool(dir);
+    let ffmpeg = Path::new(&path).join("ffmpeg");
+    std::fs::remove_file(&ffmpeg).unwrap();
+    executable(
+        &ffmpeg,
+        &format!(
+            "#!/bin/sh\nfor last; do :; done\ncase \"$last\" in\n  \
+             */tiles/*) : > \"${{last%%/tiles/*}}/trims\" ;;\nesac\nexec '{}' \"$@\"\n",
+            which("ffmpeg").display()
+        ),
+    );
+    let run = advised(dir, &path, &[]);
+    let reason = "no folder could be made for them";
+    assert_eq!(run.note["studio_trims"], format!("unreadable: {reason}"));
+    assert_has(
+        &run.stderr,
+        &[&format!("The studio's trims could not be read ({reason}: ")],
+    );
+    assert_has(&run.prompt, &["The studio's trims could not be read"]);
+}
+
 #[test]
 fn an_hdr10_title_shows_its_measured_levels_by_class_and_no_studio() {
     require_tools!();

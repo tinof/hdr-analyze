@@ -558,6 +558,10 @@ def studio_trims(input_path, pictures, wanted, work):
     the title has a trim at 100 or 600 nits. `pictures` is how many the sidecar counts."""
     if shutil.which("dovi_tool") is None:
         raise TrimsUnreadable("dovi_tool is not on PATH")
+    try:
+        work.mkdir()
+    except OSError as error:
+        raise TrimsUnreadable("no folder could be made for them", error.strerror or "")
     rpus, export = work / "RPU.bin", work / "level2.json"
     found = {}
     any_target = False
@@ -598,7 +602,6 @@ def studio_trims(input_path, pictures, wanted, work):
 def add_studio_trims(input_path, shots, work):
     """Gives each shot the studio's trims of its middle picture (`shot["studio"]`), and returns
     the note's `studio_trims`. A title whose trims cannot be read still gets its look."""
-    work.mkdir()
     print("Reading the studio's trims.", file=sys.stderr)
     pictures = shots[-1]["last_stream_frame"] + 1
     try:
