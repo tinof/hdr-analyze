@@ -81,6 +81,21 @@ and a brighter HLG title in the development corpus for WS4.13.
   justifies builder, manifest, player and preview changes. No HDR10-trained residual model
   without held-out HLG references. Keep P14 reshaping and P16.6 separate.
 
+### 2026-12-27: WS4.30 The look advisor sees the studio's trims and the measured light (PR #240)
+
+- [WS4.30][desk] The advisor sees the measured minimum, average and peak and, for a graded film, the studio's L2
+  trims: of each shot on the sheets, and as a summary over all shots (owner, 2026-12-27). Gate: tests red on the parent with hand-worked trims on a B-frame clip;
+  unreadable trims still give a look, and stderr, the prompt and the note say so; the look file is unchanged.
+- **Why:** the player drops the studio's lift, gain and gamma when it adds CM v4.0 to a CM v2.9 film, and Claude
+  was not told what they were. It judged every title from contact sheets and one light level a shot.
+- **Result:** the prompt lists each shown shot's minimum, average and peak in nits and, for a graded film, the
+  studio's five trims at 100 and 600 nits, with a summary over all shots. `sheets.tsv` has the same values. The
+  note's `studio_trims` says whether they were shown. The look file and the command line did not change.
+- **Evidence:** `mkvdovi/tests/look_advisor_numbers.rs`. Its trims are worked out by hand on a clip with B-frames,
+  where decode order and presentation order differ; its first seven tests failed on the parent. The gate passed on
+  the Oracle host with `dovi_tool` 2.3.5.
+- **Not measured:** a real graded film, whether Claude's choices change, and the time to read a whole film's RPUs.
+
 ### 2026-12-23: WS4.27 The manifest of a graded film without a GPU (PR #236)
 
 - [WS4.27][desk] `mkvdovi manifest` asks for the light measurement and reads sidecar v10. Gate: a light sidecar never

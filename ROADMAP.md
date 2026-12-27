@@ -459,8 +459,8 @@ The detailed gap table and validation method live in
 
 ### WS4: generated L3 and trims (the look)
 
-- **Status:** Open; Focus. WS4.1–WS4.4, WS4.7–WS4.11, WS4.19 and WS4.25–WS4.27 are in, among them the stop on a
-  failed look step ([log](docs/ROADMAP_LOG.md)); open: CPU cost, review, HLG grading, the colourist.
+- **Status:** Open; Focus. WS4.1–WS4.4, WS4.7–WS4.11, WS4.19, WS4.25–WS4.27 and WS4.30 are in, among them the stop
+  on a failed look step ([log](docs/ROADMAP_LOG.md)); open: CPU cost, review, HLG grading, the colourist.
 - **Gate:** HDR10 default validated on one title and one display (owner). WS4.16 widens it. HLG requires WS4.22 and WS4.23.
 - [WS4.5][owner][reassess] Weekly review of the conversion records and advised looks; refit
   `auto` when they agree. Gate: the owner's verdict, in the log.

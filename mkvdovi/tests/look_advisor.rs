@@ -27,7 +27,7 @@ mod conversion;
 use std::collections::HashMap;
 use std::os::unix::fs::symlink;
 use std::path::Path;
-use std::process::{Command, Output};
+use std::process::Command;
 use std::time::{Duration, Instant};
 
 use serde_json::{json, Value};
@@ -65,18 +65,6 @@ fn one_frame_scenes(light: &[f64]) -> Vec<(u32, u32, f64)> {
         .collect()
 }
 
-/// The advisor in `dir` with this PATH; CLAUDECODE is set, as in a Claude Code session.
-fn advise(dir: &Path, path: &str, args: &[&str]) -> Output {
-    Command::new(python3())
-        .arg(script())
-        .args(args)
-        .current_dir(dir)
-        .env("PATH", path)
-        .env("CLAUDECODE", "1")
-        .output()
-        .unwrap()
-}
-
 /// `answer()` with the value at `pointer` replaced.
 fn answer_with(pointer: &str, value: Value) -> Value {
     let mut answer = answer();
@@ -93,23 +81,6 @@ fn assert_nothing_written(dir: &Path, context: &str) {
         let name = entry.unwrap().file_name().to_string_lossy().into_owned();
         assert!(!name.ends_with(".part"), "{context}: {name}");
     }
-}
-
-/// `sheets.tsv` as one map per tile.
-fn index(sheets: &Path) -> Vec<HashMap<String, String>> {
-    let text = std::fs::read_to_string(sheets.join("sheets.tsv")).unwrap();
-    let mut lines = text.lines();
-    let header: Vec<&str> = lines.next().unwrap().split('\t').collect();
-    lines
-        .map(|line| {
-            let values = line.split('\t').map(str::to_owned);
-            header
-                .iter()
-                .map(|key| (*key).to_owned())
-                .zip(values)
-                .collect()
-        })
-        .collect()
 }
 
 fn number(row: &HashMap<String, String>, key: &str) -> f64 {
@@ -542,7 +513,7 @@ fn the_answer_becomes_a_look_file_and_a_note_and_claude_sees_only_the_sheets() {
 }
 
 /// WS4.25: a Dolby Vision title's look goes on top of the studio's trims, which the sheets do not
-/// show, so the prompt says so and the note records it.
+/// show, so the prompt says what the player keeps of them and the note records the grade.
 #[test]
 fn a_dolby_vision_title_s_prompt_says_the_studio_s_grade_stays() {
     require_tools!();
@@ -564,7 +535,7 @@ fn a_dolby_vision_title_s_prompt_says_the_studio_s_grade_stays() {
         "The studio's grade stays:",
         "adds your 100-nit values to the 100-nit trims it",
         "The 600-nit trims are yours alone.",
-        "You do not see the studio's trims",
+        "by default it drops the\n  studio's lift, gain and gamma",
         // Both shots' light levels are averaged with their neighbour's, so both are mid shots.
         "mid-1.png",
         "target_100.gamma.dark: -0.15 to 0.4 (auto 0.18)",

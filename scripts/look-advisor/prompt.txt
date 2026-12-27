@@ -41,6 +41,8 @@ tiles in the same places, with all light below 30 nits shown five times brighter
 faces and detail in the shadows that are near black on the plain sheet. Judge how dark a shot is
 from the plain sheet, and what its shadows hold from the lifted one.
 
+{{SHOTS}}
+
 Read every sheet with the Read tool. Then answer with the JSON object the schema asks for: the
 numbers, and in "reasons" one sentence for each of dark_weight, target_100.gamma,
 target_100.saturation, target_600.gamma and target_600.saturation. Each reason is one line of at
