@@ -493,8 +493,8 @@ The detailed gap table and validation method live in
 - [WS4.17][desk] The owner's verdicts reach the advisor's prompt. Gate: tests red on the parent.
 - [WS4.18][desk] Look file version 2: a look per sequence of shots, in `mkvdovi` and the advisor.
   Gate: tests red on the parent; a version 1 file gives the same RPU. Needs: WS4.16.
-- [WS4.30][desk] The advisor sees each shot's measured minimum, average and peak and, for a graded film, the
-  studio's L2 trims (owner, 2026-12-27). Gate: tests red on the parent with hand-worked trims on a B-frame clip;
+- [WS4.30][desk] The advisor sees the measured minimum, average and peak and, for a graded film, the studio's L2
+  trims: of each shot on the sheets, and as a summary over all shots (owner, 2026-12-27). Gate: tests red on the parent with hand-worked trims on a B-frame clip;
   unreadable trims still give a look, and stderr, the prompt and the note say so; the look file is unchanged.
 - **Light measurement (owner, 2026-12-22):** a CM v2.9 Dolby Vision film gets its look manifest on a host
   without a GPU, and feeds the player while it is measured.

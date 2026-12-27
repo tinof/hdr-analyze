@@ -102,7 +102,11 @@ fn advised(dir: &Path, path: &str, extra: &[&str]) -> Advised {
     let args = [&[SOURCE, "--out", LOOK, "--overwrite"], extra].concat();
     let output = advise(dir, path, &args);
     assert_eq!(status_of(&output), 0, "{}", log_of(&output));
-    assert!(dir.join(LOOK).is_file());
+    // The numbers only inform Claude: the look file is its answer, whatever the trims are.
+    let mut expected = answer();
+    expected.as_object_mut().unwrap().remove("reasons");
+    expected["version"] = json!(1);
+    assert_eq!(read_json(&dir.join(LOOK)), expected);
     let advised = Advised {
         prompt: std::fs::read_to_string(dir.join("claude.stdin")).unwrap(),
         note: read_json(&dir.join(NOTE)),
@@ -154,8 +158,9 @@ fn trims_per_picture(picture: u32) -> Vec<Value> {
         9 => vec![level2(NITS_100, [2048; 5])],
         // None at 100 or 600 nits, but one for another display.
         12 => vec![level2(NITS_1000, DECOY)],
-        // Only 600 nits: gamma -0.22 (x = 0.25: 4 / 2.25 - 2), saturation 0.
-        16 => vec![level2(NITS_600, [2048, 2048, 2560, 2048, 2048])],
+        // Only 600 nits: gain -0.25, gamma -0.22 (x = 0.25: 4 / 2.25 - 2), saturation 0, chroma
+        // weight 0.13 (0.125).
+        16 => vec![level2(NITS_600, [1536, 2048, 2560, 2048, 2304])],
         // Lift -0.13 (2 x -0.125 / 1.875) and gain -0.13 (-0.125), gamma 0.13 (x = -0.125).
         33 => vec![level2(NITS_100, [2048, 1792, 1792, 2048, 2304])],
         _ => vec![level2(NITS_100, DECOY), level2(NITS_600, DECOY)],
@@ -195,13 +200,14 @@ fn each_shot_gets_the_studio_s_trims_of_its_own_middle_picture() {
     assert_eq!(
         table(&run.prompt),
         [
-            "shot | min avg peak | lift gain gamma sat chroma | gamma600 sat600",
-            "0 | 0 1.00 100 | 0 0.25 0.29 0.25 0 | - -",
-            "1 | 0.005 10.0 1001 | 0.25 0 -0.40 -0.10 -0.12 | 0.67 0.12",
-            "2 | 0 0 0 | 0 0 0 0 0 | - -",
-            "3 | 0 0 0 | - - - - - | - -",
-            "4 | 0 0 0 | - - - - - | -0.22 0",
-            "5 | 0.50 50 10000 | -0.13 -0.12 0.13 0 0.12 | - -",
+            "shot | min avg peak | lift gain gamma sat chroma | \
+             lift600 gain600 gamma600 sat600 chroma600",
+            "0 | 0 1.00 100 | 0 0.25 0.29 0.25 0 | - - - - -",
+            "1 | 0.005 10.0 1001 | 0.25 0 -0.40 -0.10 -0.12 | 0 0 0.67 0.12 0",
+            "2 | 0 0 0 | 0 0 0 0 0 | - - - - -",
+            "3 | 0 0 0 | - - - - - | - - - - -",
+            "4 | 0 0 0 | - - - - - | 0 -0.25 -0.22 0 0.12",
+            "5 | 0.50 50 10000 | -0.13 -0.12 0.13 0 0.12 | - - - - -",
         ]
     );
     assert_has(
@@ -209,10 +215,11 @@ fn each_shot_gets_the_studio_s_trims_of_its_own_middle_picture() {
         &[
             "evidence of what the studio wanted, not numbers to copy",
             "by default it drops the\n  studio's lift, gain and gamma",
-            "Judge the\n  sum: where the studio already adds colour, add less or nothing.",
-            // The medians of the four trimmed shots' gammas (-0.40, 0, 0.13, 0.29) and
-            // saturations (-0.10, 0, 0, 0.25).
-            "studio gamma 0.07 (-0.40 to 0.29); studio saturation 0 (-0.10 to 0.25); \
+            "Judge the sum: where the studio already adds colour, add less or nothing.",
+            "It drops all of the studio's 600-nit trims, saturation too.",
+            // The medians of the four trimmed shots' lifts (-0.13, 0, 0, 0.25), gains (-0.125,
+            // 0, 0, 0.25), gammas (-0.40, 0, 0.13, 0.29) and saturations (-0.10, 0, 0, 0.25).
+            "studio lift 0 (-0.13 to 0.25); studio gain 0 (-0.12 to 0.25); studio gamma 0.07 (-0.40 to 0.29); studio saturation 0 (-0.10 to 0.25); \
              no 100-nit studio trim on 2",
         ],
     );
@@ -231,7 +238,8 @@ fn each_shot_gets_the_studio_s_trims_of_its_own_middle_picture() {
                    dark_weight lifted_sheet";
     let added = "min_nits pq_average_nits peak_nits studio_100_lift studio_100_gain \
                  studio_100_gamma studio_100_saturation studio_100_chroma_weight \
-                 studio_600_gamma studio_600_saturation";
+                 studio_600_lift studio_600_gain studio_600_gamma studio_600_saturation \
+                 studio_600_chroma_weight";
     assert_eq!(header.join(" "), format!("{earlier} {added}"));
     let rows = index(&dir.join("sheets"));
     let trims = |shot: usize| -> Vec<&str> {
@@ -244,12 +252,15 @@ fn each_shot_gets_the_studio_s_trims_of_its_own_middle_picture() {
     assert_eq!(rows.len(), 6);
     assert_eq!(
         trims(1),
-        ["0.2500", "0.0000", "-0.4000", "-0.1001", "-0.1250", "0.6667", "0.1250"]
+        [
+            "0.2500", "0.0000", "-0.4000", "-0.1001", "-0.1250", "0.0000", "0.0000", "0.6667",
+            "0.1250", "0.0000"
+        ]
     );
-    assert_eq!(trims(3), ["-"; 7]);
+    assert_eq!(trims(3), ["-"; 10]);
     assert_eq!(
         trims(4),
-        ["-", "-", "-", "-", "-", "-0.2222", "0.0000"],
+        ["-", "-", "-", "-", "-", "0.0000", "-0.2500", "-0.2222", "0.0000", "0.1250"],
         "a 600-nit trim stays out of the 100-nit columns"
     );
     let nits = |name: &str| rows[5][name].parse::<f64>().unwrap();
@@ -282,11 +293,11 @@ fn the_summary_covers_the_shots_the_sheets_leave_out() {
     require_tools!();
     let temp = tempfile::tempdir().unwrap();
     let dir = temp.path();
-    // Gamma -0.40 and saturation -0.10 on shot 1 alone; of the others 24 have gamma 0.13 and 23
+    // Gain -0.25, gamma -0.40 and saturation -0.10 on shot 1 alone; of the others 24 have gamma 0.13 and 23
     // have 0.29, all with saturation 0.25. No trim at 600 nits.
     graded_clip(dir, &|picture| {
         let codes = match picture {
-            1 => [2048, 2048, 3072, 1843, 2048],
+            1 => [1536, 2048, 3072, 1843, 2048],
             0 | 2..=24 => [2048, 2048, 1792, 2560, 2048],
             _ => [2048, 2048, 1536, 2560, 2048],
         };
@@ -311,7 +322,8 @@ fn the_summary_covers_the_shots_the_sheets_leave_out() {
         line,
         &[
             "avg 1.00 (1.00 to 1.00); peak 100 (100 to ",
-            "; studio gamma 0.13 (-0.40 to 0.29); studio saturation 0.25 (-0.10 to 0.25)",
+            "; studio lift 0 (0 to 0); studio gain 0 (-0.25 to 0); studio gamma 0.13 (-0.40 to \
+             0.29); studio saturation 0.25 (-0.10 to 0.25)",
         ],
     );
     let (_, highest) = line.split_once("peak 100 (100 to ").unwrap();
@@ -321,6 +333,10 @@ fn the_summary_covers_the_shots_the_sheets_leave_out() {
     // One sheet of 24 spreads over the 48 shots: every second one.
     let rows = table(&run.prompt);
     assert_eq!(rows[0], "shot | min avg peak | lift gain gamma sat chroma");
+    assert_has_none(
+        &run.prompt,
+        &["ends in 600", "end in 600", "600-nit trims, saturation"],
+    );
     let shown: Vec<u32> = rows[1..]
         .iter()
         .map(|row| row.split(' ').next().unwrap().parse().unwrap())
@@ -463,6 +479,20 @@ fn a_graded_title_whose_trims_cannot_be_read_still_gets_its_look() {
     for path in [&inside, &whole] {
         assert_eq!(advised(dir, path, &[]).note["studio_trims"], "shown");
     }
+
+    // The lowest slope and offset give a gain of -2, at which every lift gives the same codes: the
+    // lift is not known, and that is no reason to lose the other trims.
+    let lowest = one_row("9", "2048")
+        .replace(r#""trim_slope":2048"#, r#""trim_slope":0"#)
+        .replace(r#""trim_offset":2048"#, r#""trim_offset":0"#);
+    let run = advised(dir, &export_as("lowest", &lowest), &[]);
+    assert_eq!(run.note["studio_trims"], "shown");
+    assert_eq!(table(&run.prompt)[1], "0 | 0 0 0 | - -2.00 0 0 0");
+    assert_has(
+        &run.prompt,
+        &["; studio gain -2.00 (-2.00 to -2.00); studio gamma 0"],
+    );
+    assert_has_none(&run.prompt, &["studio lift"]);
 
     // A sidecar that counts fewer or more pictures than the title has RPUs: no picture can be
     // told from its neighbour.

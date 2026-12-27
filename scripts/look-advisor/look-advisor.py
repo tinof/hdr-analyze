@@ -652,8 +652,8 @@ def number_columns(shots):
                 f"studio_{target}_{control}",
                 lambda shot, key=(target, control): studio_value(shot, *key),
             )
-            for target, controls in ((100, STUDIO_CONTROLS), (600, ("gamma", "saturation")))
-            for control in controls
+            for target in STUDIO_TARGETS.values()
+            for control in STUDIO_CONTROLS
         ]
     return columns
 
@@ -684,8 +684,10 @@ they are evidence of what the studio wanted, not numbers to copy:
   needs other values in the CM v4.0 trims you choose.
 - The player drops the studio's lift, gain and gamma, so what they did for a shot is lost unless
   your gamma brings it back.
-- It keeps the studio's saturation and chroma weight and adds your 100-nit saturation. Judge the
-  sum: where the studio already adds colour, add less or nothing."""
+- It keeps the studio's 100-nit saturation and chroma weight and adds your 100-nit saturation.
+  Judge the sum: where the studio already adds colour, add less or nothing."""
+TRIMS_600_HELP = """
+- It drops all of the studio's 600-nit trims, saturation too."""
 NO_TRIMS_HELP = """
 
 The studio made no trims for a 100-nit or a 600-nit display, so yours are the only ones."""
@@ -707,9 +709,11 @@ def class_summary(shots):
         ]
         if "studio" in shots[0]:
             trimmed = [shot for shot in members if 100 in shot["studio"]]
-            for control in ("gamma", "saturation") if trimmed else ():
+            for control in ("lift", "gain", "gamma", "saturation"):
                 values = [studio_value(shot, 100, control) for shot in trimmed]
-                parts.append(f"studio {control} {spread_text(values, trim_text)}")
+                values = [value for value in values if value is not None]
+                if values:
+                    parts.append(f"studio {control} {spread_text(values, trim_text)}")
             if len(trimmed) < len(members):
                 parts.append(f"no 100-nit studio trim on {len(members) - len(trimmed)}")
         lines.append(f"- {len(members)} {name}: {'; '.join(parts)}")
@@ -721,20 +725,15 @@ def shot_table(shots, with_600):
     trims = "studio" in shots[0]
     header = "shot | min avg peak"
     if trims:
-        header += " | lift gain gamma sat chroma" + (" | gamma600 sat600" if with_600 else "")
+        header += " | lift gain gamma sat chroma"
+        header += " | lift600 gain600 gamma600 sat600 chroma600" if with_600 else ""
     rows = [header]
     for shot in sorted(shots, key=lambda shot: shot["shot"]):
         cells = [str(shot["shot"]), " ".join(level_text(nits) for nits in shot["levels"])]
-        if trims:
+        for target in ((100, 600) if with_600 else (100,)) if trims else ():
             cells.append(
-                " ".join(trim_text(studio_value(shot, 100, name)) for name in STUDIO_CONTROLS)
+                " ".join(trim_text(studio_value(shot, target, name)) for name in STUDIO_CONTROLS)
             )
-            if with_600:
-                cells.append(
-                    " ".join(
-                        trim_text(studio_value(shot, 600, name)) for name in ("gamma", "saturation")
-                    )
-                )
         rows.append(" | ".join(cells))
     return "\n".join(rows)
 
@@ -745,8 +744,9 @@ def numbers_text(shots, sheets, trims):
     with_600 = trims == "shown" and any(600 in shot["studio"] for shot in shots)
     text = LEVELS_HELP + (SAMPLED_HELP if shots[0]["sampled"] else "")
     if trims == "shown":
-        more = ", and gamma and\nsaturation for a 600-nit one (gamma600, sat600)"
+        more = ", and for a 600-nit one\n(the names that end in 600)"
         text += TRIMS_HELP.format(more=more if with_600 else "")
+        text += TRIMS_600_HELP if with_600 else ""
     elif trims == "none":
         text += NO_TRIMS_HELP
     elif trims is not None:
