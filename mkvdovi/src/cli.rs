@@ -47,8 +47,8 @@ pub struct ManifestArgs {
 
     /// Also write the manifest in parts into this empty or new directory while the analysis runs
     /// (docs/LIVE_MANIFEST.md): `header.json`, then `chunk-NNNNNN.json` as shots become final. The
-    /// last chunk follows the manifest itself. HDR10 and HLG only, always with a fresh analysis,
-    /// and not with --analysis-quality fast. A problem with the parts does not fail the run.
+    /// last chunk follows the manifest itself. Always with a fresh analysis, and not with
+    /// --analysis-quality fast. A problem with the parts does not fail the run.
     #[arg(long, value_name = "DIR", conflicts_with = "rpu")]
     pub live_dir: Option<std::path::PathBuf>,
 
@@ -59,7 +59,7 @@ pub struct ManifestArgs {
     /// `approximate`.
     #[arg(
         long,
-        conflicts_with_all = ["rpu", "live_dir", "read_url", "analysis_quality", "require_gpu"]
+        conflicts_with_all = ["rpu", "analysis_quality", "require_gpu"]
     )]
     pub light: bool,
 

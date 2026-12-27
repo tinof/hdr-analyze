@@ -171,7 +171,7 @@ pub struct CropMetadata {
     pub height: u32,
 }
 
-#[derive(Debug, Deserialize, Serialize)]
+#[derive(Clone, Debug, Deserialize, Serialize)]
 pub struct SceneL1Metadata {
     pub start: u32,
     pub end: u32,

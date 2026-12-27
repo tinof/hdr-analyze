@@ -169,6 +169,10 @@ the flag. With `--read-url` this starts while the film is still being downloaded
 | `chunk-000000.json`, `chunk-000001.json`, ... | once every shot of the chunk is final |
 | the chunk with `last: true` | after the finished manifest is written |
 
+- Before the header the analyzer looks for the active picture area at places between 15 and 85 % of
+  the film. So with `--read-url` the server must fetch a read far ahead of the download at once, as the
+  subtitles add-on's does. Behind a server that only loads from front to back, nothing is written until
+  the download has passed the last of these places.
 - Each file is written under `<name>.tmp` and then renamed. A `.json` file is complete from the
   moment its name is there.
 - A chunk closes at the first final shot that brings it to 240 pictures or more. The film's last
@@ -193,7 +197,7 @@ stays in the work directory as `<stem>.live-<n>.jsonl`. These runs are refused b
 - `<dir>` cannot be read, is not empty, another run has taken it, or another file of the run would go
   into it. A rerun needs a new directory. The empty `header.json.tmp` marks a directory as taken until
   the header is written.
-- The film is Dolby Vision, or the shots come from `--rpu`.
+- The shots come from `--rpu`.
 - `--analysis-quality fast`, which skips frames.
 
 The last line of the output says how it ended. `--quiet` leaves it out.
@@ -206,6 +210,22 @@ The last line of the output says how it ended. `--quiet` leaves it out.
 | the reason of a final refusal, after that line | not written | 65 |
 
 A run that is refused before the analysis prints only its reason and writes nothing into `<dir>`.
+
+### Dolby Vision films
+
+A film of [Dolby Vision input](PLAYBACK_MANIFEST.md#dolby-vision-input-ws49) gets its parts like an
+HDR10 film, and so does a run with `--light`
+([details](PLAYBACK_MANIFEST.md#a-dolby-vision-film-without-a-gpu---light-ws427)), WS4.28:
+
+- With `--light` a shot is final once its keyframes are measured and, where they do not settle it, its
+  other pictures too. The shots are the studio's, so no later picture can move a cut.
+- With `--light` the header's `class` is `approximate` and `analysis.sampling` names the sampling. A
+  full measurement has the class of an HDR10 film's. Either way the header is made only when the
+  analyzer's log is of the kind of measurement the run asked for.
+- `provisional` is empty with `--light`: a part of the pictures says nothing about the film's MaxCLL
+  and MaxFALL, so the header has the values of the finished manifest.
+- The look is the one the run was started with. A look that an advisor chooses from the whole film
+  comes with a later manifest.
 
 ## Matching
 

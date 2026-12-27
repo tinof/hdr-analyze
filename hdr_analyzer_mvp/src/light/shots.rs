@@ -11,6 +11,13 @@ use super::rpu::StudioData;
 /// read, no earlier picture can still come.
 const PICTURES_THAT_CLOSE: usize = 16;
 
+/// A studio can blend its values into the next shot, which changes them with every picture and
+/// sets no flag. Such a shot is decoded in full. In a film that does so all the time that would
+/// be most of the work of a full measurement without a GPU: more than one picture in this many
+/// is too much, once there are [`FEW_PICTURES`] of them (about 10 minutes of decoding).
+const BLENDED_SHARE: usize = 10;
+const FEW_PICTURES: usize = 5_000;
+
 /// A picture a decoder outputs.
 #[derive(Clone, Copy, Debug)]
 pub struct Picture {
@@ -32,6 +39,8 @@ pub struct ShotList {
     closed_before: Option<i64>,
     /// Frames of the closed shots.
     closed_frames: usize,
+    /// Those of them in shots whose L1 changes.
+    blended_frames: usize,
 }
 
 /// A complete shot: every picture from one start to the next, in presentation order.
@@ -40,6 +49,15 @@ pub struct Shot {
     /// The first frame, counted from the first frame a decoder outputs.
     pub start: usize,
     pub pictures: Vec<Picture>,
+}
+
+impl Shot {
+    /// The studio's L1 average, or `None` when its L1 changes inside the shot.
+    pub fn studio_avg(&self) -> Option<u16> {
+        let l1 = self.pictures[0].studio.l1;
+        let steady = self.pictures.iter().all(|picture| picture.studio.l1 == l1);
+        steady.then_some(l1[1])
+    }
 }
 
 impl ShotList {
@@ -80,16 +98,20 @@ impl ShotList {
         self.closed_before = next_start.or(self.closed_before);
         let start = self.closed_frames;
         self.closed_frames += pictures.len();
-        if let Some(offset) = pictures
-            .iter()
-            .position(|picture| picture.studio.l1 != pictures[0].studio.l1)
-        {
-            anyhow::bail!(
-                "the studio's L1 changes at frame {} without a new shot",
-                start + offset
-            );
+        let shot = Shot { start, pictures };
+        if shot.studio_avg().is_none() {
+            self.blended_frames += shot.pictures.len();
+            if self.blended_frames > FEW_PICTURES
+                && self.blended_frames * BLENDED_SHARE > self.closed_frames
+            {
+                anyhow::bail!(
+                    "the studio's L1 changes inside shots with {} of the first {} pictures",
+                    self.blended_frames,
+                    self.closed_frames
+                );
+            }
         }
-        Ok(Some(Shot { start, pictures }))
+        Ok(Some(shot))
     }
 }
 
@@ -172,14 +194,47 @@ mod tests {
     }
 
     #[test]
-    fn an_l1_change_inside_a_shot_is_refused_and_one_at_its_start_is_not() {
+    fn a_shot_whose_l1_changes_inside_has_no_average_of_its_own() {
         let mut list = ShotList::default();
         for (pts, start, average) in [(0, true, 500), (1, false, 500), (2, true, 700)] {
             list.push(picture(pts, start, average)).unwrap();
         }
         list.push(picture(3, false, 701)).unwrap();
-        assert_eq!(times(list.next_complete(true).unwrap()).unwrap().0, 0);
-        let error = list.next_complete(true).unwrap_err().to_string();
-        assert!(error.contains("L1 changes at frame 3"), "{error}");
+        let averages: Vec<_> = std::iter::from_fn(|| {
+            list.next_complete(true)
+                .unwrap()
+                .map(|shot| shot.studio_avg())
+        })
+        .collect();
+        assert_eq!(averages, [Some(500), None]);
+    }
+
+    /// Shots of 100 pictures, of which every `blended`th changes its L1: the first picture count
+    /// at which the film is refused, within 60,000.
+    fn refused_at(blended: usize) -> Option<String> {
+        let mut list = ShotList::default();
+        for shot in 0..600 {
+            for frame in 0..100 {
+                let average = 500 + u16::from(shot % blended == 0 && frame == 99);
+                let pts = shot as i64 * 100 + frame;
+                list.push(picture(pts, frame == 0, average)).unwrap();
+            }
+            while let Some(result) = list.next_complete(false).transpose() {
+                if let Err(error) = result {
+                    return Some(error.to_string());
+                }
+            }
+        }
+        None
+    }
+
+    #[test]
+    fn a_film_that_blends_a_few_shots_is_measured_and_one_that_always_does_is_refused() {
+        assert_eq!(refused_at(11), None);
+        // 5,000 pictures are few, whatever their share.
+        let always = "changes inside shots with 5100 of the first 5100 pictures";
+        assert!(refused_at(1).unwrap().ends_with(always));
+        let often = "changes inside shots with 5100 of the first 25100 pictures";
+        assert!(refused_at(5).unwrap().ends_with(often));
     }
 }

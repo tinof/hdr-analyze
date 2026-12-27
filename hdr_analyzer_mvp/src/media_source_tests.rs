@@ -21,6 +21,7 @@ fn reader(server: &RangeServer, size: usize) -> LoopbackReader {
         position: 0,
         body: None,
         failure: ReadFailure::default(),
+        stopped: Arc::default(),
     }
 }
 
@@ -238,6 +239,33 @@ fn a_read_waits_for_bytes_that_have_not_arrived() {
     server.release();
     let rest = waiting.join().unwrap();
     assert!([first, rest].concat() == data);
+}
+
+/// Bytes that keep coming, however slowly, must not keep the reads of a failed run alive.
+#[test]
+fn a_failed_run_ends_a_read_whose_bytes_come_slowly() {
+    let data = film(100_000);
+    let pace = Some((1, Duration::from_millis(20))); // over half an hour for all of it
+    let server = RangeServer::start(
+        data.clone(),
+        Behaviour {
+            pace,
+            ..Behaviour::default()
+        },
+    );
+    let mut reader = reader(&server, data.len());
+    let stopped = Arc::clone(&reader.stopped);
+    let (sender, receiver) = std::sync::mpsc::channel();
+    std::thread::spawn(move || {
+        let first = reader.read_exact(&mut [0; 1]);
+        sender.send(first).unwrap();
+        let _ = sender.send(reader.read_exact(&mut vec![0; 90_000]));
+    });
+    receiver.recv().unwrap().unwrap();
+    stopped.store(true, Ordering::Release);
+    let ended = receiver.recv_timeout(Duration::from_secs(30));
+    let error = ended.expect("the read goes on").unwrap_err();
+    assert!(error.to_string().contains("the run has ended"), "{error}");
 }
 
 /// A WAV file on a disk that fails at byte `fail_at`.
