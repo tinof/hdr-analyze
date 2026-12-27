@@ -4,6 +4,7 @@
 
 #![allow(dead_code)]
 
+use std::collections::HashMap;
 use std::os::unix::fs::{symlink, PermissionsExt};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
@@ -212,4 +213,33 @@ pub fn one_shot_title(dir: &Path) -> String {
     write_sidecar(dir, &sidecar(dir, &[(0, 23, 5.0)], 0));
     reply(dir, &envelope(&answer()).to_string(), 0);
     sandbox(dir, "bin", true, None)
+}
+
+/// The advisor in `dir` with this PATH; CLAUDECODE is set, as in a Claude Code session.
+pub fn advise(dir: &Path, path: &str, args: &[&str]) -> Output {
+    Command::new(python3())
+        .arg(script())
+        .args(args)
+        .current_dir(dir)
+        .env("PATH", path)
+        .env("CLAUDECODE", "1")
+        .output()
+        .unwrap()
+}
+
+/// `sheets.tsv` as one map per tile.
+pub fn index(sheets: &Path) -> Vec<HashMap<String, String>> {
+    let text = std::fs::read_to_string(sheets.join("sheets.tsv")).unwrap();
+    let mut lines = text.lines();
+    let header: Vec<&str> = lines.next().unwrap().split('\t').collect();
+    lines
+        .map(|line| {
+            let values = line.split('\t').map(str::to_owned);
+            header
+                .iter()
+                .map(|key| (*key).to_owned())
+                .zip(values)
+                .collect()
+        })
+        .collect()
 }

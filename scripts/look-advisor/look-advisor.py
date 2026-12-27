@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Advise a look file for one HDR10 or CM v2.9 Dolby Vision title from contact sheets of its shots
-(ROADMAP WS4.4, WS4.15, WS4.25).
+(ROADMAP WS4.4, WS4.15, WS4.25, WS4.30).
 
 Reads the source and the L1 sidecar (version 9, or 10 of a light measurement) that
 hdr_analyzer_mvp wrote for it, renders the middle frame of each shot into labelled contact sheets
@@ -11,6 +11,11 @@ answer against bounds.json and writes it as the look file, plus a note beside it
 and what the calls cost. `mkvdovi --look FILE` reads the file; no model runs inside mkvdovi.
 convert-with-look.py beside this script runs the analysis, this advisor and the conversion in one
 command.
+
+The prompt also lists each shown shot's measured minimum, average and peak from the sidecar and, for
+a title with a Dolby Vision record, the studio's own trims (L2 at 100 and 600 nits) of the shot's
+middle picture, read with dovi_tool. sheets.tsv holds the same values in its last columns. When the
+trims cannot be read the look is made without them: stderr, the prompt and the note say so.
 
 A run asks again after a timeout or a claude error (at most twice, after --retry-wait seconds) and
 once after an answer the check refuses, with the refusal in the prompt. A call that ran out of its
@@ -24,17 +29,18 @@ names: --sheets-dir, or a new <out stem>.failed-* beside --out.
 
 The sidecar defaults to <input stem>_measurements.bin.l1.json beside the input, where mkvdovi
 leaves it. --timeout and --max-budget-usd hold for each call. The note
-<out stem>.advice.json holds the model, the effort, the sheet count, studio_grade, the reasons, the
-cost and usage of every call, the failed calls and the look's name in the conversion record (file:<12 hex
-digits of the file's SHA-256>). Neither file, the prompt nor the sheets hold a file name, title or
-path.
+<out stem>.advice.json holds the model, the effort, the sheet count, studio_grade, studio_trims
+("shown", "none" when the title has none at 100 or 600 nits, "unreadable: <reason>", or null without
+a studio's grade), the reasons, the cost and usage of every call, the failed calls and the look's
+name in the conversion record (file:<12 hex digits of the file's SHA-256>). Neither file, the
+prompt nor the sheets hold a file name, title or path.
 
 Exit status: 0 written (or, with --sheets-only, sheets rendered); 1 no look file written (a sheet,
 a Claude call or an answer failed, or claude is not on PATH); 2 refused before any work
 (arguments, input, sidecar, ffmpeg or ffprobe).
 
 Standard library only. Needs ffmpeg (with zscale, tonemap, drawtext and tile), ffprobe and, unless
---sheets-only, claude on PATH.
+--sheets-only, claude on PATH; dovi_tool 2.3.3 or newer for the studio's trims.
 """
 
 import argparse
@@ -45,6 +51,7 @@ import math
 import os
 import shutil
 import signal
+import statistics
 import subprocess
 import sys
 import tempfile
@@ -268,6 +275,18 @@ def load_data_file(path):
         raise Refused(f"{path} cannot be read ({error.strerror})")
 
 
+# A scene's minimum, average and peak in the sidecar: 12-bit PQ codes.
+LEVEL_CODES = ("min_pq_12bit", "avg_max_rgb_pq_12bit", "max_pq_12bit")
+MAX_PQ_CODE = 4095
+
+
+def pq_nits(code):
+    """The light of a 12-bit PQ code in nits (SMPTE ST 2084)."""
+    signal_level = (code / MAX_PQ_CODE) ** (32 / 2523)
+    linear = max(signal_level - 3424 / 4096, 0) / (2413 / 128 - 2392 / 128 * signal_level)
+    return MAX_NITS * linear ** (8192 / 1305)
+
+
 def read_sidecar(path, input_path):
     """The shots of a PQ sidecar v9, or v10 of a light measurement, with every frame's light level,
     checked as mkvdovi checks it (mkvdovi/src/metadata/sidecar.rs, sampling.rs, luminance.rs)."""
@@ -319,6 +338,11 @@ def read_sidecar(path, input_path):
         mean = scene.get("mean_luminance_nits")
         if not (is_number(mean) and 0 <= mean <= MAX_NITS):
             refuse(f"has no valid light level for scene {index}")
+        # Their order is no reason to refuse: mkvdovi only warns about it, since a percentile peak
+        # or a light measurement can put one past another.
+        codes = [scene.get(key) for key in LEVEL_CODES]
+        if not all(is_int(code) and 0 <= code <= MAX_PQ_CODE for code in codes):
+            refuse(f"has no valid minimum, average and peak for scene {index}")
         expected_start = end + 1
     covered = expected_start
     light = frames.get("luminance_nits")
@@ -336,6 +360,10 @@ def read_sidecar(path, input_path):
     for index, scene in enumerate(scenes):
         middle = (scene["start"] + scene["end"]) // 2
         shots.append({"shot": index, "frame": middle, "middle_nits": float(light[middle])})
+        shots[-1]["levels"] = tuple(pq_nits(scene[key]) for key in LEVEL_CODES)
+        # Whether only a part of the shot's pictures was measured, and the picture it ends on.
+        shots[-1]["sampled"] = version == LIGHT_SIDECAR[0]
+        shots[-1]["last_stream_frame"] = scene["end"] + leading
     return shots, leading
 
 
@@ -418,8 +446,11 @@ into the metadata of every shot during playback, as trims a Dolby Vision TV appl
 STUDIO_GRADE = """
 The studio's grade stays:
 - The player keeps the studio's light levels and adds your 100-nit values to the 100-nit trims it
-  keeps from the studio. The 600-nit trims are yours alone. A 0 adds nothing to a trim.
-- You do not see the studio's trims: the sheets show the picture before any trim.
+  keeps from the studio. Those are saturation and chroma weight only: by default it drops the
+  studio's lift, gain and gamma, so your gamma is the only one at 100 nits.
+- The 600-nit trims are yours alone. A 0 adds nothing to a trim.
+- The sheets show the picture before any trim. The studio's saturation is not in them, and yours is
+  added to it, so do not add again what the studio already added.
 - So change only what the pictures call for, and prefer the smaller step. The "auto" below was
   judged on a title without a studio's grade and can be too strong here.
 """
@@ -477,6 +508,254 @@ def nits_text(nits):
     if nits < 10:
         return f"{nits:.1f}"
     return f"{nits:.0f}"
+
+
+# The studio's trims: the L2 blocks of the title's RPUs, by their target's PQ code. The names are
+# the look's controls and, in this order, what `studio_controls` gives.
+STUDIO_TARGETS = {2081: 100, 2851: 600}
+STUDIO_CONTROLS = ("lift", "gain", "gamma", "saturation", "chroma_weight")
+L2_CODES = ("trim_slope", "trim_offset", "trim_power", "trim_saturation_gain", "trim_chroma_weight")
+# dovi_tool reads the whole film; past this it is not coming back.
+DOVI_TIMEOUT = 1800
+
+
+class TrimsUnreadable(Exception):
+    """Why the studio's trims are not shown. The reason goes into the note, so it names no file;
+    `detail` is the tool's own message, for stderr only."""
+
+    def __init__(self, reason, detail=""):
+        super().__init__(reason)
+        self.detail = detail
+
+
+def studio_controls(row):
+    """An L2 block's codes as the colourist's controls: the inverse of how dovi_tool turns the
+    controls of a CM v2.9 XML into codes. None for the lift when the gain is its lowest, -2: then
+    every lift gives the same codes."""
+    slope, offset, power, saturation, chroma = ((row[key] - 2048) / 2048 for key in L2_CODES)
+    gain = slope + offset
+    lift = 2 * offset / (gain + 2) if gain > -2 else None
+    return dict(zip(STUDIO_CONTROLS, (lift, gain, 4 / (power + 2) - 2, saturation, chroma)))
+
+
+def run_dovi_tool(command, argv, output):
+    name = f"dovi_tool {command}"
+    try:
+        done = subprocess.run(
+            ["dovi_tool", command, *argv], capture_output=True, text=True, errors="replace",
+            stdin=subprocess.DEVNULL, timeout=DOVI_TIMEOUT, check=False,
+        )
+    except OSError as error:
+        raise TrimsUnreadable("dovi_tool cannot be run", error.strerror or "")
+    except subprocess.TimeoutExpired:
+        raise TrimsUnreadable(f"{name} took over {DOVI_TIMEOUT} s")
+    if done.returncode != 0 or not output.is_file():
+        raise TrimsUnreadable(f"{name} failed", last_line(done.stderr or done.stdout))
+
+
+def studio_trims(input_path, pictures, wanted, work):
+    """{stream frame: {target nits: controls}} of the `wanted` pictures, or None when no picture of
+    the title has a trim at 100 or 600 nits. `pictures` is how many the sidecar counts."""
+    if shutil.which("dovi_tool") is None:
+        raise TrimsUnreadable("dovi_tool is not on PATH")
+    rpus, export = work / "RPU.bin", work / "level2.json"
+    found = {}
+    any_target = False
+
+    def row_of(row):
+        # Every row is checked and only the wanted ones are kept: a film has some 100,000.
+        nonlocal any_target
+        numbers = [row.get(key) for key in ("frame", "target_max_pq", *L2_CODES)]
+        if not all(is_int(number) and number >= 0 for number in numbers):
+            raise ValueError("a row lacks a number")
+        if row["frame"] >= pictures or max(numbers[1:]) > MAX_PQ_CODE:
+            raise ValueError("a number is out of range")
+        target = STUDIO_TARGETS.get(row["target_max_pq"])
+        if target is not None:
+            any_target = True
+            if row["frame"] in wanted:
+                found.setdefault(row["frame"], {})[target] = studio_controls(row)
+
+    try:
+        run_dovi_tool("extract-rpu", ["-i", str(input_path), "-o", str(rpus)], rpus)
+        # One RPU for each picture, in presentation order, each behind a start code that cannot
+        # occur inside one. The export numbers them but skips a picture without L2.
+        count = rpus.read_bytes().count(b"\0\0\0\1")
+        if count != pictures:
+            raise TrimsUnreadable(f"the title has {count} RPUs for {pictures} pictures")
+        argv = ["-i", str(rpus), "--levels", f"level2={export}", "-f", "json"]
+        run_dovi_tool("export", argv, export)
+        rows = json.loads(export.read_text(encoding="utf-8"), object_hook=row_of)
+        if not isinstance(rows, list) or any(row is not None for row in rows):
+            raise ValueError("no list of rows")
+    except OSError as error:
+        raise TrimsUnreadable("dovi_tool's output cannot be read", error.strerror or "")
+    except (ValueError, RecursionError) as error:
+        raise TrimsUnreadable("dovi_tool's export is not a list of trims", str(error))
+    return found if any_target else None
+
+
+def add_studio_trims(input_path, shots, work):
+    """Gives each shot the studio's trims of its middle picture (`shot["studio"]`), and returns
+    the note's `studio_trims`. A title whose trims cannot be read still gets its look."""
+    work.mkdir()
+    print("Reading the studio's trims.", file=sys.stderr)
+    pictures = shots[-1]["last_stream_frame"] + 1
+    try:
+        found = studio_trims(input_path, pictures, {shot["stream_frame"] for shot in shots}, work)
+    except TrimsUnreadable as error:
+        detail = f": {error.detail}" if error.detail else ""
+        print(
+            f"The studio's trims could not be read ({error}{detail}); going on without them.",
+            file=sys.stderr,
+        )
+        return f"unreadable: {error}"
+    if found is None:
+        return "none"
+    for shot in shots:
+        shot["studio"] = found.get(shot["stream_frame"], {})
+    return "shown"
+
+
+def studio_value(shot, target, control):
+    return shot["studio"].get(target, {}).get(control)
+
+
+def level_text(nits):
+    """As `nits_text`, with the thousandths a black level needs."""
+    if nits < 0.0005:
+        return "0"
+    return f"{nits:.3f}" if nits < 0.1 else nits_text(nits)
+
+
+def trim_text(value):
+    if value is None:
+        return "-"
+    text = f"{value:.2f}"
+    return "0" if float(text) == 0 else text
+
+
+def spread_text(values, text):
+    """The median and, in brackets, the lowest and highest."""
+    return f"{text(statistics.median(values))} ({text(min(values))} to {text(max(values))})"
+
+
+def number_columns(shots):
+    """(sheets.tsv column, value of a shot) of the measured levels and, when shown, the trims."""
+    columns = [
+        (name, lambda shot, index=index: shot["levels"][index])
+        for index, name in enumerate(("min_nits", "pq_average_nits", "peak_nits"))
+    ]
+    if "studio" in shots[0]:
+        columns += [
+            (
+                f"studio_{target}_{control}",
+                lambda shot, key=(target, control): studio_value(shot, *key),
+            )
+            for target, controls in ((100, STUDIO_CONTROLS), (600, ("gamma", "saturation")))
+            for control in controls
+        ]
+    return columns
+
+
+def number_cells(columns, shot):
+    values = [value(shot) for _, value in columns]
+    # Adding 0.0 turns a negative zero into a plain one.
+    return ["-" if value is None else f"{round(value, 4) + 0.0:.4f}" for value in values]
+
+
+LEVELS_HELP = """\
+The shots in numbers. What the analysis measured in each shot, in nits:
+- min and peak are the darkest and the brightest level in the shot.
+- avg is the mean of the PQ signal turned into nits. It is not the shot's mean light, so do not
+  compare it with the APL."""
+SAMPLED_HELP = """
+- Only keyframes and some more pictures of this title were measured. A flash or a highlight
+  between them can be missing, so a shot's true peak can be higher, and its min lower."""
+TRIMS_HELP = """
+
+The studio's trims, as set on the shot's middle picture: lift, gain, gamma, saturation (sat) and
+chroma weight (chroma) for a 100-nit display{more}.
+0 is neutral, and - means the studio set none there. They are in the units of your controls, but
+they are evidence of what the studio wanted, not numbers to copy:
+- Compare the shots with each other. Where the studio's lift, gain or gamma is higher than in other
+  shots, it wanted that shot brighter on a 100-nit display; where it is lower, darker.
+- Do not take over their size. They were set for the older CM v2.9 processing, and the same grade
+  needs other values in the CM v4.0 trims you choose.
+- The player drops the studio's lift, gain and gamma, so what they did for a shot is lost unless
+  your gamma brings it back.
+- It keeps the studio's saturation and chroma weight and adds your 100-nit saturation. Judge the
+  sum: where the studio already adds colour, add less or nothing."""
+NO_TRIMS_HELP = """
+
+The studio made no trims for a 100-nit or a 600-nit display, so yours are the only ones."""
+UNREADABLE_HELP = """
+
+The studio's trims could not be read, so you do not see them. Assume it made some."""
+
+
+def class_summary(shots):
+    """One line for each class over all of its shots, shown on a sheet or not."""
+    lines = []
+    for name in CLASSES:
+        members = [shot for shot in shots if shot["class"] == name]
+        if not members:
+            continue
+        parts = [
+            f"{label} {spread_text([shot['levels'][index] for shot in members], level_text)}"
+            for index, label in enumerate(("min", "avg", "peak"))
+        ]
+        if "studio" in shots[0]:
+            trimmed = [shot for shot in members if 100 in shot["studio"]]
+            for control in ("gamma", "saturation") if trimmed else ():
+                values = [studio_value(shot, 100, control) for shot in trimmed]
+                parts.append(f"studio {control} {spread_text(values, trim_text)}")
+            if len(trimmed) < len(members):
+                parts.append(f"no 100-nit studio trim on {len(members) - len(trimmed)}")
+        lines.append(f"- {len(members)} {name}: {'; '.join(parts)}")
+    return "\n".join(lines)
+
+
+def shot_table(shots, with_600):
+    """A row for each of these shots, in the order of their numbers."""
+    trims = "studio" in shots[0]
+    header = "shot | min avg peak"
+    if trims:
+        header += " | lift gain gamma sat chroma" + (" | gamma600 sat600" if with_600 else "")
+    rows = [header]
+    for shot in sorted(shots, key=lambda shot: shot["shot"]):
+        cells = [str(shot["shot"]), " ".join(level_text(nits) for nits in shot["levels"])]
+        if trims:
+            cells.append(
+                " ".join(trim_text(studio_value(shot, 100, name)) for name in STUDIO_CONTROLS)
+            )
+            if with_600:
+                cells.append(
+                    " ".join(
+                        trim_text(studio_value(shot, 600, name)) for name in ("gamma", "saturation")
+                    )
+                )
+        rows.append(" | ".join(cells))
+    return "\n".join(rows)
+
+
+def numbers_text(shots, sheets, trims):
+    """The prompt's measured levels and, for a graded title (`trims` not None), what is known of
+    the studio's trims. It names no file, and no reason why the trims are missing."""
+    with_600 = trims == "shown" and any(600 in shot["studio"] for shot in shots)
+    text = LEVELS_HELP + (SAMPLED_HELP if shots[0]["sampled"] else "")
+    if trims == "shown":
+        more = ", and gamma and\nsaturation for a 600-nit one (gamma600, sat600)"
+        text += TRIMS_HELP.format(more=more if with_600 else "")
+    elif trims == "none":
+        text += NO_TRIMS_HELP
+    elif trims is not None:
+        text += UNREADABLE_HELP
+    shown = [shot for sheet in sheets for shot in sheet["shots"]]
+    return (
+        f"{text}\n\nEach class over all its shots, as the median (lowest to highest):\n"
+        f"{class_summary(shots)}\n\nEach shot on the sheets:\n{shot_table(shown, with_600)}"
+    )
 
 
 def plan_sheets(shots, max_sheets):
@@ -566,7 +845,8 @@ def write_index(sheets, path):
         "sheet", "tile", "shot", "class", "frame", "stream_frame", "seconds",
         "middle_nits", "median_nits", "dark_weight", "lifted_sheet",
     )
-    lines = ["\t".join(columns)]
+    numbers = number_columns(sheets[0]["shots"])
+    lines = ["\t".join((*columns, *(name for name, _ in numbers)))]
     for sheet in sheets:
         for tile, shot in enumerate(sheet["shots"], start=1):
             lines.append(
@@ -576,6 +856,7 @@ def write_index(sheets, path):
                         str(shot["frame"]), str(shot["stream_frame"]), f"{shot['seconds']:.6f}",
                         repr(shot["middle_nits"]), repr(shot["median_nits"]),
                         repr(shot["dark_weight"]), sheet["lifted"] or "",
+                        *number_cells(numbers, shot),
                     )
                 )
             )
@@ -1071,11 +1352,13 @@ def run(args):
             file=sys.stderr,
         )
         render_sheets(args.input, sheets, sheets_dir, work, font)
+        trims = add_studio_trims(args.input, shots, Path(scratch) / "trims") if graded else None
         write_index(sheets, sheets_dir / "sheets.tsv")
         if args.sheets_only:
             names = [name for sheet in sheets for _, name in sheet_views(sheet)]
             print(f"Sheets in {sheets_dir}: {', '.join(names)}")
             return 0
+        template = template.replace("{{SHOTS}}", numbers_text(shots, sheets, trims))
         prompt = build_prompt(template, bounds, shots, sheets, args.max_sheets, graded)
         calls = []
         try:
@@ -1084,6 +1367,7 @@ def run(args):
             )
             shown_sheets = {
                 "studio_grade": graded,
+                "studio_trims": trims,
                 "sheets": len(sheets), "lifted_sheets": lifted, "shots": len(shots),
                 "shots_shown": shown,
             }
