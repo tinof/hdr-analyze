@@ -1,5 +1,5 @@
 //! In-process RPU injection (ROADMAP E20.1): writes `RPU.bin` into the raw HEVC base layer byte
-//! for byte as `dovi_tool inject-rpu` 2.3.4 does, so the base layer can come from an ffmpeg pipe
+//! for byte as `dovi_tool inject-rpu` 2.3.5 does, so the base layer can come from an ffmpeg pipe
 //! and the full-size `BL.hevc` is never written.
 //!
 //! It drives the parser dovi_tool uses (`hevc_parser`, pinned to 0.6.12 in `Cargo.toml`) the way

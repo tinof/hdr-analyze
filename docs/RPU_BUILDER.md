@@ -1,7 +1,7 @@
 # In-process RPU builders (`dovi_rpu_builder`)
 
 `dovi_rpu_builder` builds Dolby Vision Profile 8.1 and 8.4 RPUs in-process, one complete RPU NAL
-unit per access unit (AU). Its output is byte-identical to `dovi_tool generate` 2.3.4 for the same
+unit per access unit (AU). Its output is byte-identical to `dovi_tool generate` 2.3.5 for the same
 configuration. It was made for the NuvioTV fork (`tinof/NuvioTV-Fork`, `ROADMAP.md` Appendix A,
 steps DV2.1 and DV2.2). The fork adds an RPU to each AU during playback on a Shield TV Pro and
 wraps this crate in a JNI staticlib; JNI, Gradle and APK code stay in the fork. mkvdovi uses the
@@ -46,7 +46,7 @@ step: E16.1. The playback manifest that carries measured shots to the fork is de
   (the fork's DV7.3, `scene_refresh_flag` cleared on a borrowed RPU) needs the E15.1 pre-scan
   first and belongs next to the builder, not inside it.
 - `rust-version` 1.88 (the `dolby_vision` 3.4 minimum); `hdr10plus` is pinned to `=2.1.5`, the
-  version in dovi_tool 2.3.4's lock, without its `json` feature.
+  version in dovi_tool 2.3.5's lock, without its `json` feature.
 
 ## API
 
@@ -249,7 +249,7 @@ bt2100 output (fixtures `p84_canary_shots` and `static_84_canary`).
 ## Verification
 
 - **Fixtures** (`dovi_rpu_builder/tests/fixtures`, written by `make_fixtures.sh`):
-  - every expected RPU comes from `dovi_tool` 2.3.4, and for the bt2100 and canary composers also
+  - every expected RPU comes from `dovi_tool` 2.3.5, and for the bt2100 and canary composers also
     from `fit_hlg_composer`
   - the cases: 8.1 with shots (V40 with the V29 floor, V40 with the V40 floor, V29), 8.4 preset,
     bt2100 and canary, static 8.1, static 8.4 bt2100 and canary, and two synthetic HDR10+
@@ -260,7 +260,7 @@ bt2100 output (fixtures `p84_canary_shots` and `static_84_canary`).
     two frames that clamp to the same L1, and a Bezier-only change
   - `tests/dovi_tool_fixtures.rs` compares the builders with them without running a tool
 - **Live** (`tests/dovi_tool_live.rs`): writes today's `extra.json`, runs `dovi_tool generate`,
-  and compares. It prints `Skipping` without dovi_tool 2.3.4, which the test gate counts as a
+  and compares. It prints `Skipping` without dovi_tool 2.3.5, which the test gate counts as a
   failure; CI installs the pinned version.
 - **Equivalence** (`tools/rpu_builder_check`, outside the workspace): `extra_json` read the way
   `dovi_tool` reads a config (serde, `fixup_l1`, `generate_rpu_list`), over 96 parameter

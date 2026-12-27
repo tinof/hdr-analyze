@@ -1,6 +1,6 @@
 //! The builders against `dovi_tool generate` run now, on the `extra.json` this crate writes
 //! today: catches a change to the parameters that the committed fixtures would only show after
-//! `make_fixtures.sh`. Skips (with "Skipping") without `dovi_tool` 2.3.4 on PATH; CI installs it.
+//! `make_fixtures.sh`. Skips (with "Skipping") without `dovi_tool` 2.3.5 on PATH; CI installs it.
 
 mod cases;
 
@@ -12,7 +12,7 @@ use dolby_vision::rpu::utils::parse_rpu_file;
 use dovi84_composer::{canary_mapping, rewrite_rpu_file, Composer, DEFAULT_CANARY_OFFSET};
 use dovi_rpu_builder::{CmVersion, Hdr10PlusFrame, Hdr10PlusHold, RpuBuilder};
 
-const DOVI_TOOL_VERSION: &str = "2.3.4";
+const DOVI_TOOL_VERSION: &str = "2.3.5";
 
 fn dovi_tool_ready() -> bool {
     match Command::new("dovi_tool").arg("--version").output() {

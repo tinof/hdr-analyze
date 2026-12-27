@@ -1,6 +1,6 @@
 //! The playback manifest against the fixture cases (ROADMAP P15.2): its `rpu` object round-trips
 //! every case's params, and RPUs built from a manifest through `AuMatcher` equal `dovi_tool`
-//! 2.3.4's committed output byte for byte. Hermetic: no tool runs here.
+//! 2.3.5's committed output byte for byte. Hermetic: no tool runs here.
 
 mod cases;
 

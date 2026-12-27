@@ -51,7 +51,7 @@ pub fn first_clipped_bin(ceiling: f64) -> usize {
 /// `candidate / reference - 1`, or `None` when the reference is not positive.
 pub fn change(candidate: f64, reference: f64) -> Option<f64> {
     (reference > 0.0 && reference.is_finite() && candidate.is_finite())
-        .then(|| candidate / reference - 1.0)
+        .then_some(candidate / reference - 1.0)
 }
 
 /// One frame on one curve and display.
