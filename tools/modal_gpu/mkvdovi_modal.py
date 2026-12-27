@@ -60,7 +60,7 @@ BUILD_INPUTS = (
 OWN_OPTIONS = ("--hwaccel", "--require-gpu", "--require-measurements", "--legacy-madvr-l1")
 # The pins of .github/actions/setup-test-tools: name, version and SHA-256 of the archive.
 TOOLS = (
-    ("dovi_tool", "2.3.4", "1844258e13c26607b32224bf1fa82b595d3b35949f5467405fda560daad32b3f"),
+    ("dovi_tool", "2.3.5", "4b4aec111b84c2784a39468d5c23261a54c3acd33dd6a46bcc1572bc46318f87"),
     ("hdr10plus_tool", "1.7.2", "06385f37a639d61ba21d4be3150c863846933bc3b58110e094d8fc8f1c2249f2"),
 )
 

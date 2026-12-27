@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Regenerate the dovi_rpu_builder fixtures from dovi_tool 2.3.4: every expected RPU here is
+# Regenerate the dovi_rpu_builder fixtures from dovi_tool 2.3.5: every expected RPU here is
 # written by dovi_tool (and, for the bt2100 and canary composers, by fit_hlg_composer), never by
 # the library under test.
 #
@@ -11,15 +11,17 @@
 #                                           synthetic HDR10+ payloads and their hdr10plus_tool JSON
 #   hdr10plus.{v29,v40}.extra.json, profile_{a,b}.<peak>.<cm>.RPU.bin
 #                                           dovi_tool generate --hdr10plus-json, per peak source
-# Needs: dovi_tool 2.3.4 on PATH, cargo.
+# Needs: dovi_tool 2.3.5 on PATH, cargo.
 set -euo pipefail
+# SHA256SUMS lists the files in the same order on every host.
+export LC_ALL=C
 
 here=$(cd "$(dirname "$0")" && pwd)
 root=$(cd "$here/../../.." && pwd)
 
 version=$(dovi_tool --version | awk '{print $2}')
-if [[ $version != 2.3.4 ]]; then
-    echo "error: dovi_tool $version on PATH; the fixtures pin 2.3.4" >&2
+if [[ $version != 2.3.5 ]]; then
+    echo "error: dovi_tool $version on PATH; the fixtures pin 2.3.5" >&2
     exit 2
 fi
 

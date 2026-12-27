@@ -25,7 +25,7 @@ the reasons and the code paths. What users see: [FORMAT_COMPATIBILITY.md](FORMAT
   (ROADMAP P15.8). The probes take `impl Into<Film>`, so a plain path gives the calls it always gave.
   `Address::run` records a failed read. `admission::admit_input` asks for it before any verdict.
 - `inject/`: the in-process RPU injection (ROADMAP E20.1, "RPU injection" below). `inject::inject`
-  writes an `RPU.bin` into a raw HEVC stream byte for byte as `dovi_tool inject-rpu` 2.3.4 does,
+  writes an `RPU.bin` into a raw HEVC stream byte for byte as `dovi_tool inject-rpu` 2.3.5 does,
   on the same parser (`hevc_parser`, pinned `=0.6.12` in `mkvdovi/Cargo.toml`) and the same
   100,000-byte chunks. Pass 1 reads the frame order (`frame_index.rs`); pass 2 writes each access
   unit with an AUD first and its RPU last (`interleave.rs`, a port of dovi_tool's

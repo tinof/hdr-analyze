@@ -1,5 +1,5 @@
 //! Dolby Vision Profile 8.1 and 8.4 RPU builders, in-process and without I/O: one complete RPU
-//! NAL unit per access unit, byte-identical to what `dovi_tool generate` 2.3.4 writes for the
+//! NAL unit per access unit, byte-identical to what `dovi_tool generate` 2.3.5 writes for the
 //! same configuration. Built for the NuvioTV fork, which adds an RPU to each access unit during
 //! playback (its steps DV2.1 / DV2.2; JNI stays in the fork), and shared with mkvdovi, which
 //! still runs `dovi_tool generate` but takes its `extra.json` from [`RpuParams::extra_json`].

@@ -27,8 +27,8 @@ runs:
         # mkvdovi/tests/fixtures/inject/ with its make_fixtures.sh.
         # tools/modal_gpu/mkvdovi_modal.py (TOOLS) pins both tools for its GPU image; CI's lint job
         # fails when it differs.
-        DOVI_TOOL_VERSION: 2.3.4
-        DOVI_TOOL_SHA256: 1844258e13c26607b32224bf1fa82b595d3b35949f5467405fda560daad32b3f
+        DOVI_TOOL_VERSION: 2.3.5
+        DOVI_TOOL_SHA256: 4b4aec111b84c2784a39468d5c23261a54c3acd33dd6a46bcc1572bc46318f87
         # hdr10plus_tool for the HDR10+ integration test (mkvdovi/tests/hdr10plus_hybrid.rs);
         # bump both together.
         HDR10PLUS_TOOL_VERSION: 1.7.2

@@ -363,7 +363,7 @@ pub struct Args {
     pub peak_estimator: PeakEstimatorChoice,
 
     /// How the RPU is written into the base layer. internal (default) = inside mkvdovi, byte
-    /// for byte as dovi_tool inject-rpu 2.3.4 writes it, reading ffmpeg's HEVC through a pipe
+    /// for byte as dovi_tool inject-rpu 2.3.5 writes it, reading ffmpeg's HEVC through a pipe
     /// twice, so the full-size BL.hevc is never written. external = the previous path: ffmpeg
     /// extracts BL.hevc and dovi_tool inject-rpu writes BL_RPU.hevc; kept for one release. An
     /// RPU.bin the internal path cannot read falls back to external with a warning.

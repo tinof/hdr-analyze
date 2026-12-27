@@ -27,6 +27,7 @@ This document provides a historical record of completed milestones, feature impl
 
 ### Developer and internal
 
+- **CI, the test fixtures and the Modal image use `dovi_tool` 2.3.5.** Its `generate` and `inject-rpu` write the same bytes as 2.3.4 for every committed fixture. `mkvdovi` still accepts 2.3.2 and newer.
 - **Convert a title with its own advised look in one command (`scripts/look-advisor/convert-with-look.py`).** It measures the title, asks the look advisor for a look file and converts with it. When the advisor fails, it asks on a terminal whether to try again, convert with `auto` or stop; without a terminal it stops. A successful conversion deletes the source unless you pass `-- --keep-source`. Usage: `docs/LOOK.md`.
 - **The look advisor takes one answer at effort `high`.** It asked three times at `low` and wrote each control's median. `--effort low` restores the old effort. The `.advice.json` note no longer has `answers` and `spread`, and a kept raw answer is now `call-<n>.json`.
 - **The look advisor tells Claude when a studio has already graded the title.** For a file with a Dolby Vision configuration record, the prompt says the studio's light levels and 100-nit trims stay and the look adds to them. The note's new `studio_grade` says which prompt was used. HDR10 titles get the same prompt as before.

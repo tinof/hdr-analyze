@@ -1,4 +1,4 @@
-//! The builders against committed `dovi_tool` 2.3.4 output (`tests/fixtures`, written by
+//! The builders against committed `dovi_tool` 2.3.5 output (`tests/fixtures`, written by
 //! `make_fixtures.sh`; the bt2100 and canary RPUs went through `fit_hlg_composer`). Hermetic: no
 //! tool runs here.
 

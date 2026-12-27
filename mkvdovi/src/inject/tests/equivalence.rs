@@ -1,4 +1,4 @@
-//! The in-process injector against `dovi_tool inject-rpu` 2.3.4 (ROADMAP E20.1). Each case
+//! The in-process injector against `dovi_tool inject-rpu` 2.3.5 (ROADMAP E20.1). Each case
 //! encodes a stream with x265 (through ffmpeg), gives one `RPU.bin` from `dovi_tool generate`
 //! to both injectors and needs the same bytes: once from the raw file, once from ffmpeg's pipe
 //! out of an MKV that mkvmerge muxed, against dovi_tool on the file ffmpeg extracts with the
